@@ -43,7 +43,7 @@ describe("server actions", () => {
       for (const body of parts) {
         const name = body.match(/export async function (\w+)/)![1];
         if (ALLOWED.has(name)) continue;
-        if (!/requireCtx\(|getCtx\(|getSession\(|manager\(\)|admin\(\)|requirePlatformAdmin\(|auth\.api\.getSession/.test(body)) bad.push(`${path.relative(process.cwd(), f)}: ${name}`);
+        if (!/requireCtx\(|getCtx\(|getSession\(|manager\(\)|admin\(\)|requirePlatformAdmin\(|assertPlatformAdmin\(|auth\.api\.getSession/.test(body)) bad.push(`${path.relative(process.cwd(), f)}: ${name}`);
       }
     }
     expect(bad).toEqual([]);
