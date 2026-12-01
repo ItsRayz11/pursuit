@@ -21,7 +21,14 @@ function explain(e: AuthError, ctx: "signin" | "signup" | "reset"): string {
 
 /** Only same-site paths are allowed as a post-login destination. */
 function safeNext(v: string | null) {
-  return v && v.startsWith("/") && !v.startsWith("//") ? v : "/";
+  // Browsers read "\" as "/", so "/\evil.com" would leave the site; control characters can smuggle the same trick.
+  if (!v || !v.startsWith("/") || v.startsWith("//") || /[\\\x00-\x1f]/.test(v)) return "/";
+  try {
+    const u = new URL(v, window.location.origin);
+    return u.origin === window.location.origin ? u.pathname + u.search + u.hash : "/";
+  } catch {
+    return "/";
+  }
 }
 
 function GoogleButton({ next }: { next: string }) {

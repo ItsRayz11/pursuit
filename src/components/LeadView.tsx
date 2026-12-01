@@ -1,82 +1,121 @@
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import { and, desc, eq } from "drizzle-orm";
+import { ExternalLink, Sparkles } from "lucide-react";
 import { db, schema } from "@/db";
 import { canManage, canWrite, requireCtx } from "@/lib/session";
-import { relTime, scope } from "@/lib/leads";
+import { relTime, scopeAny } from "@/lib/leads";
 import { ActionForm, Submit } from "@/components/ActionForm";
 import { AssignControl, QuickActions, RescheduleButton } from "@/components/FollowUpActions";
 import { closeAction, milestoneAction, noteAction, reopenAction, updateLeadAction } from "@/app/(app)/actions";
+import { listPath, outcomeLabel, outcomeOptions, statusLabel, statusOptions } from "@/lib/labels";
+import { DIMENSION_HINTS, DIMENSION_LABELS, type Dimension, type ScoreResult } from "@/lib/scoring/score";
 
 const MS = [
   ["appDownloadedAt", "App downloaded"], ["referralSharedAt", "Referral shared"], ["cardPurchasedAt", "Card purchased"], ["spendingStartedAt", "Spending started"],
 ] as const;
-const STATUS = [["new", "New"], ["contacted", "Contacted"], ["interested", "Interested"], ["proposal_sent", "Proposal sent"], ["cold", "Cold"]] as const;
-const OUTCOMES = [["converted", "Converted"], ["not_interested", "Not interested"], ["no_response", "No response"], ["dropped", "Dropped"], ["duplicate", "Duplicate"], ["invalid", "Invalid lead"], ["other", "Other"]] as const;
-const STEP: Record<string, string> = { contact_started: "First contact", h24: "24H follow-up", h48: "48H follow-up", final: "Final follow-up", completed: "Sequence complete" };
+const EDITABLE = ["new", "contacted", "interested", "proposal_sent", "cold"];
+const STEP: Record<"client" | "application", Record<string, string>> = {
+  client: { contact_started: "First contact", h24: "24H follow-up", h48: "48H follow-up", final: "Final follow-up", completed: "Sequence complete" },
+  application: { contact_started: "Apply / first contact", h24: "First nudge", h48: "Second nudge", final: "Final check-in", completed: "Sequence complete" },
+};
 
-/** The lead detail, shared by the full page and the pop-up. The pop-up has its own close button, so it hides "Back to leads". */
+/** The lead or application detail, shared by the full page and the pop-up. The pop-up has its own close button, so it hides "Back". */
 export async function LeadView({ id, modal = false }: { id: string; modal?: boolean }) {
   const c = await requireCtx();
   if (!/^[0-9a-f-]{36}$/i.test(id)) notFound();
-  const [l] = await db.select().from(schema.lead).where(and(scope(c), eq(schema.lead.id, id))).limit(1);
+  const [l] = await db.select().from(schema.lead).where(and(scopeAny(c), eq(schema.lead.id, id))).limit(1);
   if (!l) notFound();
+  const kind = l.kind;
+  const app = kind === "application";
 
-  const [owner, acts, tasks, owners] = await Promise.all([
+  const [owner, acts, tasks, owners, ws] = await Promise.all([
     l.ownerId ? db.select({ n: schema.workspaceMember.displayName }).from(schema.workspaceMember).where(eq(schema.workspaceMember.id, l.ownerId)).then((r) => r[0]) : undefined,
     db.select().from(schema.leadActivity).where(eq(schema.leadActivity.leadId, l.id)).orderBy(desc(schema.leadActivity.occurredAt)).limit(100),
     db.select().from(schema.followUpTask).where(eq(schema.followUpTask.leadId, l.id)).orderBy(desc(schema.followUpTask.createdAt)).limit(30),
     db.select({ id: schema.workspaceMember.id, name: schema.workspaceMember.displayName }).from(schema.workspaceMember)
       .where(and(eq(schema.workspaceMember.workspaceId, c.workspaceId), eq(schema.workspaceMember.active, true))),
+    db.select({ s: schema.workspace.settings }).from(schema.workspace).where(eq(schema.workspace.id, c.workspaceId)).then((r) => r[0]),
   ]);
+  const showMilestones = !app && Boolean((ws?.s as { milestones?: boolean } | undefined)?.milestones);
   const write = canWrite(c) && (canManage(c) || l.ownerId === c.memberId);
   const mgr = canManage(c);
   const fmt = (d: Date) => d.toLocaleString([], { timeZone: c.tz, month: "short", day: "numeric", hour: "numeric", minute: "2-digit" });
   const pending = tasks.find((t) => t.status === "pending");
   const hid = <input type="hidden" name="leadId" value={l.id} />;
+  const sc = l.scoreBreakdown as ScoreResult | null;
+  const heading = app ? (l.title || l.name) : l.name;
+  const subhead = app ? [l.company, l.location].filter(Boolean).join(", ") : [l.company, l.phoneRaw, l.email].filter(Boolean).join(" · ");
 
   return (
     <>
       <header className="top">
-        <div><h1>{l.name}</h1><p className="num">{l.phoneRaw ?? "No phone"} · {l.source ?? "No source"}</p></div>
-        {!modal && <Link className="chip" href="/leads">Back to leads</Link>}
+        <div><h1>{heading}</h1><p className="num">{subhead || l.source || ""}</p></div>
+        <div className="acts">
+          {app && <Link className="chip" href={`/documents/new?lead=${l.id}`}><Sparkles size={16} aria-hidden />Apply kit</Link>}
+          {!app && <Link className="chip" href={`/documents/new?lead=${l.id}&kind=outreach`}><Sparkles size={16} aria-hidden />Draft outreach</Link>}
+          {(l.sourceUrl || l.website) && <a className="chip" href={(l.sourceUrl || l.website)!} target="_blank" rel="noopener noreferrer nofollow"><ExternalLink size={16} aria-hidden />{app ? "Job post" : "Website"}</a>}
+          {!modal && <Link className="chip" href={listPath(kind)}>Back</Link>}
+        </div>
       </header>
 
       <section className="panel glass">
         <div>
-          <span className="pill acc">{l.status.replace("_", " ")}</span>{" "}
-          {l.closedAt ? <span className="pill ok">Closed: {l.outcome?.replace("_", " ")}</span>
-            : pending ? <span className={`pill ${pending.dueAt.getTime() < Date.now() ? "crit" : "warn"}`}>{STEP[pending.step]} · {relTime(pending.dueAt)}</span>
+          <span className="pill acc">{statusLabel(kind, l.status)}</span>{" "}
+          {l.closedAt ? <span className="pill ok">Closed: {l.outcome ? outcomeLabel(kind, l.outcome) : ""}</span>
+            : pending ? <span className={`pill ${pending.dueAt.getTime() < Date.now() ? "crit" : "warn"}`}>{STEP[kind][pending.step]} · {relTime(pending.dueAt)}</span>
             : <span className="pill warn">{l.followUpStep === "completed" ? "Decide outcome" : "No follow-up scheduled"}</span>}
           {pending?.firstMissedAt && <span className="pill mute" style={{ marginLeft: 4 }}>deadline missed</span>}
+          {l.tier && <span className={`pill tier-${l.tier.replace(/\W/g, "")}`} style={{ marginLeft: 4 }}>{l.tier} · {l.score}</span>}
         </div>
         {write && !l.closedAt && <QuickActions leadId={l.id} name={l.name} phone={l.phoneRaw} />}
         {write && !l.closedAt && <div className="acts"><RescheduleButton leadId={l.id} name={l.name} /></div>}
         <dl className="kv">
-          <dt>Owner</dt><dd>{mgr ? <AssignControl leadId={l.id} ownerId={l.ownerId} owners={owners} /> : owner?.n ?? "Unassigned"}</dd>
-          <dt>Acquired</dt><dd>{fmt(l.acquiredAt)}</dd>
-          <dt>Imported</dt><dd>{fmt(l.importedAt)}</dd>
+          {!app && <><dt>Owner</dt><dd>{mgr ? <AssignControl leadId={l.id} ownerId={l.ownerId} owners={owners} /> : owner?.n ?? "Unassigned"}</dd></>}
+          {app && l.name && l.name !== l.company && <><dt>Contact</dt><dd>{l.name}</dd></>}
+          <dt>{app ? "Saved" : "Acquired"}</dt><dd>{fmt(l.acquiredAt)}</dd>
           <dt>Attempts</dt><dd>{l.followUpAttempts}</dd>
-          <dt>First contact</dt><dd>{l.firstContactedAt ? fmt(l.firstContactedAt) : "Not yet"}</dd>
+          <dt>{app ? "First contact" : "First contact"}</dt><dd>{l.firstContactedAt ? fmt(l.firstContactedAt) : "Not yet"}</dd>
           <dt>Last contact</dt><dd>{l.lastContactedAt ? fmt(l.lastContactedAt) : "Not yet"}</dd>
-          <dt>Last result</dt><dd>{l.lastResult?.replace("_", " ") ?? "None"}</dd>
+          <dt>Last result</dt><dd>{l.lastResult?.replace(/_/g, " ") ?? "None"}</dd>
           <dt>Email</dt><dd>{l.email ?? "None"}</dd>
+          <dt>Source</dt><dd>{l.source ?? "None"}</dd>
           {l.closureReason && <><dt>Closure reason</dt><dd>{l.closureReason}</dd></>}
         </dl>
+        {l.notes && <p className="prose notes">{l.notes}</p>}
       </section>
 
-      <section className="panel glass">
-        <h2>Activation</h2>
-        <div className="acts">{MS.map(([k, label]) => {
-          const on = Boolean(l[k]);
-          return write ? (
-            <ActionForm key={k} action={milestoneAction}>
-              {hid}<input type="hidden" name="milestone" value={k} /><input type="hidden" name="on" value={on ? "0" : "1"} />
-              <button className={`mbtn ${on ? "on" : ""}`} aria-pressed={on}>{label}{on ? " ✓" : ""}</button>
-            </ActionForm>
-          ) : <span key={k} className={`pill ${on ? "ok" : ""}`}>{label}{on ? "" : " (not yet)"}</span>;
-        })}</div>
-      </section>
+      {sc && (
+        <section className="panel glass">
+          <h2>Why this score</h2>
+          <div className="dims">
+            {(Object.keys(DIMENSION_LABELS) as Dimension[]).map((d) => sc.dimensions[d] === null ? null : (
+              <div key={d} className="dim" title={DIMENSION_HINTS[d]}>
+                <span>{DIMENSION_LABELS[d]}</span>
+                <div className="track"><div style={{ width: `${sc.dimensions[d]}%` }} /></div>
+                <b className="num">{sc.dimensions[d]}</b>
+              </div>
+            ))}
+          </div>
+          <ul className="reasons">{sc.breakdown.map((b) => <li key={b.id}>{b.label}</li>)}</ul>
+          {sc.dimensions.fit === null && <p className="sub">Add what you sell in <Link href="/settings">Settings</Link> to score fit as well.</p>}
+        </section>
+      )}
+
+      {showMilestones && (
+        <section className="panel glass">
+          <h2>Activation</h2>
+          <div className="acts">{MS.map(([k, label]) => {
+            const on = Boolean(l[k]);
+            return write ? (
+              <ActionForm key={k} action={milestoneAction}>
+                {hid}<input type="hidden" name="milestone" value={k} /><input type="hidden" name="on" value={on ? "0" : "1"} />
+                <button className={`mbtn ${on ? "on" : ""}`} aria-pressed={on}>{label}</button>
+              </ActionForm>
+            ) : <span key={k} className={`pill ${on ? "ok" : ""}`}>{label}{on ? "" : " (not yet)"}</span>;
+          })}</div>
+        </section>
+      )}
 
       {write && (
         <section className="panel glass">
@@ -84,14 +123,29 @@ export async function LeadView({ id, modal = false }: { id: string; modal?: bool
           <ActionForm action={updateLeadAction} className="panel">
             {hid}
             <div className="grid2" style={{ gap: 10 }}>
-              <label className="field"><span>Name</span><input type="text" name="name" defaultValue={l.name} /></label>
-              <label className="field"><span>Phone</span><input type="text" name="phone" defaultValue={l.phoneRaw ?? ""} /></label>
-              <label className="field"><span>Email</span><input type="text" name="email" defaultValue={l.email ?? ""} /></label>
-              <label className="field"><span>Source</span><input type="text" name="source" defaultValue={l.source ?? ""} /></label>
-              <label className="field"><span>Campaign</span><input type="text" name="campaign" defaultValue={l.campaign ?? ""} /></label>
+              {app ? (
+                <>
+                  <label className="field"><span>Role</span><input type="text" name="title" defaultValue={l.title ?? ""} /></label>
+                  <label className="field"><span>Company</span><input type="text" name="company" defaultValue={l.company ?? ""} /></label>
+                  <label className="field"><span>Contact or recruiter</span><input type="text" name="name" defaultValue={l.name} /></label>
+                  <label className="field"><span>Recruiter email</span><input type="email" name="email" defaultValue={l.email ?? ""} /></label>
+                  <label className="field"><span>Location</span><input type="text" name="location" defaultValue={l.location ?? ""} /></label>
+                  <label className="field"><span>Job post link</span><input type="text" name="website" defaultValue={l.website ?? ""} /></label>
+                </>
+              ) : (
+                <>
+                  <label className="field"><span>Name</span><input type="text" name="name" defaultValue={l.name} /></label>
+                  <label className="field"><span>Company</span><input type="text" name="company" defaultValue={l.company ?? ""} /></label>
+                  <label className="field"><span>Phone</span><input type="tel" name="phone" defaultValue={l.phoneRaw ?? ""} /></label>
+                  <label className="field"><span>Email</span><input type="email" name="email" defaultValue={l.email ?? ""} /></label>
+                  <label className="field"><span>Website</span><input type="text" name="website" defaultValue={l.website ?? ""} /></label>
+                  <label className="field"><span>Source</span><input type="text" name="source" defaultValue={l.source ?? ""} /></label>
+                </>
+              )}
               <label className="field"><span>Priority</span><select name="priority" defaultValue={l.priority}>{["low", "normal", "high", "urgent"].map((p) => <option key={p}>{p}</option>)}</select></label>
-              {!l.closedAt && <label className="field"><span>Stage</span><select name="status" defaultValue={l.status}>{STATUS.map(([v, t]) => <option key={v} value={v}>{t}</option>)}</select></label>}
+              {!l.closedAt && <label className="field"><span>Stage</span><select name="status" defaultValue={l.status}>{statusOptions(kind, EDITABLE).map(([v, t]) => <option key={v} value={v}>{t}</option>)}</select></label>}
             </div>
+            <label className="field"><span>Notes</span><textarea name="notes" rows={4} defaultValue={l.notes ?? ""} maxLength={4000} /></label>
             <Submit>Save changes</Submit>
           </ActionForm>
         </section>
@@ -99,15 +153,15 @@ export async function LeadView({ id, modal = false }: { id: string; modal?: bool
 
       {write && (
         <section className="panel glass">
-          <h2>{l.closedAt ? "Reopen" : "Close lead"}</h2>
+          <h2>{l.closedAt ? "Reopen" : app ? "Close application" : "Close lead"}</h2>
           {l.closedAt ? (
-            <ActionForm action={reopenAction}>{hid}<Submit className="chip primary">Reopen lead</Submit></ActionForm>
+            <ActionForm action={reopenAction}>{hid}<Submit className="chip primary">Reopen</Submit></ActionForm>
           ) : (
             <ActionForm action={closeAction} className="acts">
               {hid}
-              <select name="outcome" aria-label="Outcome" required defaultValue="">{<option value="" disabled>Outcome</option>}{OUTCOMES.map(([v, t]) => <option key={v} value={v}>{t}</option>)}</select>
+              <select name="outcome" aria-label="Outcome" required defaultValue=""><option value="" disabled>Outcome</option>{outcomeOptions(kind).map(([v, t]) => <option key={v} value={v}>{t}</option>)}</select>
               <input type="text" name="reason" placeholder="Reason (optional)" maxLength={500} style={{ flex: 1, minWidth: 160 }} aria-label="Reason" />
-              <Submit className="chip" pendingText="Closing">Close lead</Submit>
+              <Submit className="chip" pendingText="Closing">Close</Submit>
             </ActionForm>
           )}
         </section>

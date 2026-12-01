@@ -13,6 +13,16 @@ export function scope(c: Ctx): SQL {
   return and(...parts)!;
 }
 
+/** Workspace + BD ownership, any lead kind. For opening one lead by id (links from alerts work in either mode). */
+export function scopeAny(c: Ctx): SQL {
+  const parts = [eq(L.workspaceId, c.workspaceId), isNull(L.mergedIntoId)];
+  if (c.role === "bd") parts.push(eq(L.ownerId, c.memberId));
+  return and(...parts)!;
+}
+
+/** The same context, working on a given lead kind (pages whose address decides the kind, like /applications). */
+export const withKind = (c: Ctx, kind: Ctx["kind"]): Ctx => ({ ...c, kind, mode: kind === "application" ? "work" : "clients" });
+
 const dayOf = (col: unknown, tz: string) => sql`(${col} at time zone ${tz})::date`;
 const today = (tz: string) => sql`(now() at time zone ${tz})::date`;
 
@@ -107,12 +117,13 @@ export async function listLeads(c: Ctx, seg: Seg, q: string, tab: string | strin
     tabFilter(tab),
     segFilter(seg, c.tz),
     search
-      ? or(ilike(L.name, `%${search}%`), digits.length >= 3 ? ilike(L.phoneNorm, `%${digits}%`) : undefined)
+      ? or(ilike(L.name, `%${search}%`), ilike(L.company, `%${search}%`), ilike(L.title, `%${search}%`), ilike(L.emailNorm, `%${search.toLowerCase()}%`), digits.length >= 3 ? ilike(L.phoneNorm, `%${digits}%`) : undefined)
       : undefined,
   );
   return db
     .select({
-      id: L.id, name: L.name, phone: L.phoneRaw, source: L.source, status: L.status, outcome: L.outcome,
+      id: L.id, name: L.name, phone: L.phoneRaw, email: L.email, source: L.source, status: L.status, outcome: L.outcome,
+      company: L.company, title: L.title, location: L.location, score: L.score, tier: L.tier, kind: L.kind,
       nextFollowUpAt: L.nextFollowUpAt, acquiredAt: L.acquiredAt, closedAt: L.closedAt,
       owner: schema.workspaceMember.displayName, tabTitle: schema.worksheetMapping.sheetTitle,
       ms: sql<number>`(${L.appDownloadedAt} is not null)::int + (${L.referralSharedAt} is not null)::int + (${L.cardPurchasedAt} is not null)::int + (${L.spendingStartedAt} is not null)::int`,

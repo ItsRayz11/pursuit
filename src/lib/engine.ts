@@ -298,6 +298,7 @@ export async function updateLead(ctx: Ctx, i: {
   leadId: string; requestId: string;
   name?: string; phone?: string | null; email?: string | null; source?: string | null; campaign?: string | null;
   status?: string; priority?: "low" | "normal" | "high" | "urgent";
+  company?: string | null; title?: string | null; website?: string | null; location?: string | null; notes?: string | null;
 }) {
   return dbTx.transaction(async (tx) => {
     const lead = await loadLead(tx, ctx, i.leadId);
@@ -318,6 +319,15 @@ export async function updateLead(ctx: Ctx, i: {
     if (i.email !== undefined) { const e = i.email?.trim() || null; set("email", e); if (e !== lead.email) upd.emailNorm = e ? e.toLowerCase() : null; }
     if (i.source !== undefined) set("source", i.source?.trim() || null);
     if (i.campaign !== undefined) set("campaign", i.campaign?.trim() || null);
+    if (i.company !== undefined) set("company", i.company?.trim() || null);
+    if (i.title !== undefined) set("title", i.title?.trim() || null);
+    if (i.location !== undefined) set("location", i.location?.trim() || null);
+    if (i.notes !== undefined) set("notes", i.notes?.trim() || null);
+    if (i.website !== undefined) {
+      const w = i.website?.trim() || null;
+      set("website", w);
+      if (w !== lead.website) { const { normalizeDomain } = await import("@/lib/signals/normalize"); upd.companyDomain = normalizeDomain(w); }
+    }
     if (i.priority) set("priority", i.priority);
     let statusChange = false;
     if (i.status && i.status !== lead.status) {

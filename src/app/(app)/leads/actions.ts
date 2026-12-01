@@ -7,9 +7,11 @@ import { z } from "zod";
 import { db, schema } from "@/db";
 import { canManage, canWrite, requireCtx } from "@/lib/session";
 import { findDuplicate, insertLead } from "@/lib/leadcreate";
+import { withKind } from "@/lib/leads";
 
 const opt = (n: number) => z.string().trim().max(n).optional();
 const Input = z.object({
+  kind: z.enum(["client", "application"]),
   name: z.string().trim().min(1, "Enter a name").max(200),
   phone: opt(60), email: opt(200), source: opt(100), campaign: opt(100),
   company: opt(200), title: opt(200), website: opt(300), location: opt(200), notes: opt(4000),
@@ -21,11 +23,12 @@ export type FormState = { error?: string; dupId?: string; dupName?: string } | u
 
 /** Adds a client lead (Clients mode) or a job application (Work mode) by hand. Never merges a duplicate automatically. */
 export async function createLead(_prev: FormState, fd: FormData): Promise<FormState> {
-  const c = await requireCtx();
-  if (!canWrite(c)) return { error: "Your role is read-only." };
+  const base = await requireCtx();
+  if (!canWrite(base)) return { error: "Your role is read-only." };
   const parsed = Input.safeParse(Object.fromEntries(fd));
   if (!parsed.success) return { error: parsed.error.issues[0].message };
   const v = parsed.data;
+  const c = withKind(base, v.kind);
 
   if (!v.force) {
     const dup = await findDuplicate(c, { kind: c.kind, phone: v.phone, email: v.email, company: v.company, title: v.title });

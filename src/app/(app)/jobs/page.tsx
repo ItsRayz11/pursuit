@@ -1,0 +1,85 @@
+import type { Metadata } from "next";
+import Link from "next/link";
+import { ExternalLink } from "lucide-react";
+import { requireCtx } from "@/lib/session";
+import { SECTORS, WORK_TYPES, jobSources, savedSignalIds, searchJobs } from "@/lib/signals/query";
+import { ago } from "@/lib/publicstats";
+import { Pager } from "@/components/Pager";
+import { SaveButton } from "@/components/SaveButton";
+import { saveJobAction } from "./actions";
+
+export const dynamic = "force-dynamic";
+export const metadata: Metadata = { title: "Jobs" };
+
+const one = (v: string | string[] | undefined) => (Array.isArray(v) ? v[0] : v) ?? "";
+const cap = (s: string) => s.charAt(0).toUpperCase() + s.slice(1);
+
+export default async function JobsPage({ searchParams }: { searchParams: Promise<Record<string, string | string[] | undefined>> }) {
+  const c = await requireCtx();
+  const sp = await searchParams;
+  const f = { q: one(sp.q), sector: one(sp.sector), work: one(sp.work), source: one(sp.source), days: Number(one(sp.days)) || 30, page: Number(one(sp.page)) || 1 };
+  const [res, sources] = await Promise.all([searchJobs(f), jobSources()]);
+  const saved = await savedSignalIds(c.workspaceId, "application", res.rows.map((r) => r.id));
+  const now = Date.now();
+  const params = { q: f.q, sector: f.sector, work: f.work, source: f.source, days: f.days !== 30 ? String(f.days) : undefined };
+
+  return (
+    <>
+      <header className="top">
+        <div><h1>Jobs</h1><p>{res.total.toLocaleString("en-US")} posts from the last {f.days} days, newest first</p></div>
+        <Link className="chip" href="/applications/new">Track a job from elsewhere</Link>
+      </header>
+
+      <section className="panel glass">
+        <form className="jobfilters" action="/jobs" role="search">
+          <label className="field grow"><span>Role, skill or company</span><input type="search" name="q" defaultValue={f.q} placeholder="Solidity, community manager, Coinbase" /></label>
+          <label className="field"><span>Field</span>
+            <select name="sector" defaultValue={f.sector}><option value="">Any</option>{SECTORS.map((s) => <option key={s} value={s}>{cap(s)}</option>)}</select>
+          </label>
+          <label className="field"><span>Work type</span>
+            <select name="work" defaultValue={f.work}><option value="">Any</option>{WORK_TYPES.map((s) => <option key={s} value={s}>{cap(s)}</option>)}</select>
+          </label>
+          <label className="field"><span>Source</span>
+            <select name="source" defaultValue={f.source}><option value="">All sources</option>{sources.map((s) => <option key={s}>{s}</option>)}</select>
+          </label>
+          <label className="field"><span>Posted within</span>
+            <select name="days" defaultValue={String(f.days)}><option value="3">3 days</option><option value="7">7 days</option><option value="30">30 days</option><option value="90">90 days</option></select>
+          </label>
+          <button className="btn">Search</button>
+        </form>
+      </section>
+
+      {res.rows.length === 0 ? (
+        <section className="panel glass empty">
+          {f.q || f.sector || f.work || f.source ? <>No posts match these filters. <Link href="/jobs">Clear filters</Link></> : "The feed is empty right now. It refreshes on its own every 30 minutes."}
+        </section>
+      ) : (
+        <ul className="joblist">
+          {res.rows.map((j) => (
+            <li key={j.id} className="glass job">
+              <div className="job-main">
+                <Link href={`/jobs/${j.id}`} className="job-title">{j.title}</Link>
+                <div className="job-meta">
+                  <b>{j.company}</b>
+                  {j.location && <span>{j.location}</span>}
+                  {j.workType && <span className="pill">{cap(j.workType)}</span>}
+                  {j.salary && <span className="pill ok">{j.salary}</span>}
+                </div>
+                {j.description && <p className="job-desc">{j.description}</p>}
+                <div className="job-foot">
+                  <span className="sub">{j.source}{j.postedAt ? `, ${ago(j.postedAt.toISOString(), now)}` : `, seen ${ago(j.firstSeenAt.toISOString(), now)}`}</span>
+                  {j.skills.length > 0 && <span className="skills">{j.skills.slice(0, 5).map((s) => <span key={s}>{s}</span>)}</span>}
+                </div>
+              </div>
+              <div className="job-acts">
+                <SaveButton action={saveJobAction.bind(null, j.id)} label="Save" doneLabel="Saved" saved={saved.has(j.id)} savedHref="/applications" />
+                {j.url && <a className="chip" href={j.url} target="_blank" rel="noopener noreferrer nofollow"><ExternalLink size={15} aria-hidden />Open post</a>}
+              </div>
+            </li>
+          ))}
+        </ul>
+      )}
+      <Pager page={res.page} pages={res.pages} base="/jobs" params={params} />
+    </>
+  );
+}

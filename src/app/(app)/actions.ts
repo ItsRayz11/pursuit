@@ -87,6 +87,8 @@ export async function updateLeadAction(_p: R, fd: FormData): Promise<R> {
     leadId: uuid, requestId: req, name: z.string().max(200).optional(), phone: z.string().max(60).optional(),
     email: z.string().max(200).optional(), source: z.string().max(100).optional(), campaign: z.string().max(100).optional(),
     status: z.string().max(40).optional(), priority: z.enum(["low", "normal", "high", "urgent"]).optional(),
+    company: z.string().max(200).optional(), title: z.string().max(200).optional(), website: z.string().max(300).optional(),
+    location: z.string().max(200).optional(), notes: z.string().max(4000).optional(),
   }).safeParse(obj(fd));
   if (!p.success) return { error: "Check the fields and try again." };
   try {

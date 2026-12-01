@@ -19,6 +19,7 @@ export function NewLeadForm({ owners, me, kind, back }: { owners: { id: string; 
   return (
     <form action={action} className="panel glass" style={{ maxWidth: 640 }}>
       <h2>{app ? "Track an application" : "Add a lead"}</h2>
+      <input type="hidden" name="kind" value={kind} />
       {app ? (
         <>
           <div className="grid2" style={{ gap: 10 }}>
