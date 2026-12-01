@@ -1,7 +1,7 @@
 import type { Metadata } from "next";
 import { requireCtx } from "@/lib/session";
 import { ProfileEditor } from "@/components/ProfileEditor";
-import { loadCareer } from "../documents/actions";
+import { loadCareer } from "@/lib/workspace-settings";
 
 export const dynamic = "force-dynamic";
 export const metadata: Metadata = { title: "Career profile" };

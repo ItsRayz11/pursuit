@@ -7,16 +7,11 @@ import { requireCtx } from "@/lib/session";
 import { scopeAny } from "@/lib/leads";
 import { generate } from "@/lib/ai";
 import { getSignal } from "@/lib/signals/query";
-import { normalizeCareer, profileContext, type CareerData } from "@/lib/career/types";
+import { normalizeCareer, profileContext } from "@/lib/career/types";
 import { atsPrompt, coverLetterPrompt, cvPrompt, outreachPrompt, parseAts, type AtsResult, type Target, type Tone } from "@/lib/career/prompts";
-import { workspaceServices } from "../jobs/actions";
+import { loadCareer, workspaceServices } from "@/lib/workspace-settings";
 
 export type GenResult = { ok: true; docs: { id: string; kind: string; title: string; content: string }[]; ats?: AtsResult | null; note?: string } | { ok: false; error: string; needsKey?: boolean };
-
-export async function loadCareer(userId: string): Promise<CareerData> {
-  const [p] = await db.select({ d: schema.careerProfile.data }).from(schema.careerProfile).where(eq(schema.careerProfile.userId, userId));
-  return normalizeCareer(p?.d);
-}
 
 /** Saves the whole career profile (one JSON document per user). Target keywords feed job matching on Today. */
 export async function saveProfileAction(json: string): Promise<{ ok: boolean; error?: string }> {
@@ -145,7 +140,3 @@ export async function deleteDocumentAction(id: string): Promise<void> {
   revalidatePath("/documents");
 }
 
-export async function documentCount(userId: string) {
-  const [{ n }] = await db.select({ n: sql<number>`count(*)::int` }).from(schema.document).where(eq(schema.document.userId, userId));
-  return n;
-}

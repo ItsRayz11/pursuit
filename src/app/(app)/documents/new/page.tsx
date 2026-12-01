@@ -8,7 +8,7 @@ import { getSignal } from "@/lib/signals/query";
 import { platformDailyLimit, platformUsedToday } from "@/lib/ai";
 import { platformKeys } from "@/lib/ai/providers";
 import { Generator } from "@/components/docs/Generator";
-import { loadCareer } from "../actions";
+import { loadCareer } from "@/lib/workspace-settings";
 
 export const dynamic = "force-dynamic";
 export const metadata: Metadata = { title: "New document" };

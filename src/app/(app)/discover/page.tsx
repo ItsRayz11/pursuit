@@ -10,7 +10,8 @@ import { ago } from "@/lib/publicstats";
 import { Pager } from "@/components/Pager";
 import { SaveButton } from "@/components/SaveButton";
 import { RefreshFeedButton } from "@/components/RefreshFeedButton";
-import { addCompanyLeadAction, workspaceServices } from "../jobs/actions";
+import { addCompanyLeadAction } from "../jobs/actions";
+import { workspaceServices } from "@/lib/workspace-settings";
 
 export const dynamic = "force-dynamic";
 export const metadata: Metadata = { title: "Discover" };

@@ -1,0 +1,32 @@
+import "server-only";
+import { eq } from "drizzle-orm";
+import { db, schema } from "@/db";
+import { normalizeCareer, type CareerData } from "@/lib/career/types";
+
+/**
+ * Server-only readers. These take an id from trusted server code; they must never live in a "use server" file,
+ * where every export becomes a public endpoint that anyone could call with someone else's id.
+ */
+export type WorkspaceSettings = {
+  mode?: "work" | "clients";
+  services?: string[];
+  milestones?: boolean;
+  sheetsServiceAccount?: boolean;
+  [k: string]: unknown;
+};
+
+export async function workspaceSettings(workspaceId: string): Promise<WorkspaceSettings> {
+  const [w] = await db.select({ s: schema.workspace.settings }).from(schema.workspace).where(eq(schema.workspace.id, workspaceId));
+  return (w?.s ?? {}) as WorkspaceSettings;
+}
+
+/** "What we sell" keywords, used for the Fit part of the lead score. */
+export async function workspaceServices(workspaceId: string): Promise<string[]> {
+  const v = (await workspaceSettings(workspaceId)).services;
+  return Array.isArray(v) ? v.filter((x): x is string => typeof x === "string") : [];
+}
+
+export async function loadCareer(userId: string): Promise<CareerData> {
+  const [p] = await db.select({ d: schema.careerProfile.data }).from(schema.careerProfile).where(eq(schema.careerProfile.userId, userId));
+  return normalizeCareer(p?.d);
+}

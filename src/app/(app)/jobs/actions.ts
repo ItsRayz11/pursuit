@@ -8,6 +8,7 @@ import { findDuplicate, insertLead } from "@/lib/leadcreate";
 import { companyPosts, getSignal } from "@/lib/signals/query";
 import { scoreCompany } from "@/lib/scoring/score";
 import { normalizeDomain } from "@/lib/signals/normalize";
+import { workspaceServices } from "@/lib/workspace-settings";
 
 export type SaveResult = { ok?: boolean; leadId?: string; error?: string; already?: boolean };
 
@@ -27,13 +28,6 @@ export async function saveJobAction(signalId: string): Promise<SaveResult> {
   revalidatePath("/jobs");
   revalidatePath("/applications");
   return { ok: true, leadId: id };
-}
-
-/** Workspace "what we sell" keywords, used for the Fit part of the lead score. */
-export async function workspaceServices(workspaceId: string): Promise<string[]> {
-  const [w] = await db.select({ s: schema.workspace.settings }).from(schema.workspace).where(eq(schema.workspace.id, workspaceId));
-  const v = (w?.s as { services?: unknown } | undefined)?.services;
-  return Array.isArray(v) ? v.filter((x): x is string => typeof x === "string") : [];
 }
 
 /** Adds a hiring company as a scored client lead (Clients mode), with its open roles in the notes. */
