@@ -1,0 +1,68 @@
+/**
+ * Pure helpers shared by the signal feed, discovery and lead creation. Ported from Leads-Gen workers/pipeline/shared.ts.
+ */
+
+/**
+ * The company dedupe key. Returns null when there is no usable hostname, so callers fall back to the company name.
+ * The scheme test is case-insensitive and covers any scheme: prefixing "https://" onto "HTTP://acme.com" would make the
+ * scheme parse as the hostname and merge unrelated companies under one bogus domain.
+ */
+export function normalizeDomain(website: string | undefined | null): string | null {
+  const trimmed = website?.trim();
+  if (!trimmed) return null;
+  // "mailto:x@acme.com", "tel:+1..." and bare emails are not websites.
+  if (/^[a-z][a-z0-9+.-]*:(?!\/\/)/i.test(trimmed) || trimmed.includes("@")) return null;
+  const hasScheme = /^[a-z][a-z0-9+.-]*:\/\//i.test(trimmed);
+  try {
+    const url = new URL(hasScheme ? trimmed : `https://${trimmed}`);
+    if (url.protocol !== "http:" && url.protocol !== "https:") return null;
+    const host = url.hostname.replace(/^www\./, "").toLowerCase();
+    return host.includes(".") ? host : null;
+  } catch {
+    return null;
+  }
+}
+
+export type Freshness = "fresh" | "recent" | "aging" | "stale" | "unknown";
+const FRESHNESS_DAYS = { fresh: 7, recent: 30, aging: 90 } as const;
+
+export function freshnessFromDate(date: Date | string | null | undefined, now = Date.now()): Freshness {
+  if (!date) return "unknown";
+  const t = new Date(date).getTime();
+  if (Number.isNaN(t)) return "unknown";
+  const days = (now - t) / 86_400_000;
+  if (days <= FRESHNESS_DAYS.fresh) return "fresh";
+  if (days <= FRESHNESS_DAYS.recent) return "recent";
+  if (days <= FRESHNESS_DAYS.aging) return "aging";
+  return "stale";
+}
+
+/** Company names as feeds send them ("uniswap", "Uniswap Labs ", "UNISWAP") compared case- and space-insensitively. */
+export const companyKey = (name: string) => name.trim().toLowerCase().replace(/\s+/g, " ").replace(/[.,]+$/, "");
+
+/** ATS boards report the board token ("aptoslabs") as the company; show something readable. */
+export function prettyCompany(name: string): string {
+  const n = name.trim();
+  if (!n) return "Unknown company";
+  if (/[A-Z ]/.test(n)) return n;
+  return n.charAt(0).toUpperCase() + n.slice(1);
+}
+
+/** Decodes the few entities feeds use and strips tags; never returns more than `max` characters. */
+export function cleanText(html: string | null | undefined, max = 2000): string {
+  if (!html) return "";
+  return html
+    .replace(/<br\s*\/?>/gi, "\n").replace(/<[^>]+>/g, " ")
+    .replace(/&nbsp;/g, " ").replace(/&amp;/g, "&").replace(/&lt;/g, "<").replace(/&gt;/g, ">").replace(/&quot;/g, '"').replace(/&#39;|&apos;/g, "'")
+    .replace(/[ \t]+/g, " ").replace(/\n{3,}/g, "\n\n").trim().slice(0, max);
+}
+
+/** Parses a date a feed gave us; null for missing, invalid or future-dated values (a post cannot be from tomorrow). */
+export function safeDate(v: unknown, now = Date.now()): Date | null {
+  if (!v) return null;
+  const d = new Date(String(v));
+  const t = d.getTime();
+  if (Number.isNaN(t)) return null;
+  if (t > now + 36e5) return null;
+  return d;
+}

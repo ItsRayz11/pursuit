@@ -12,7 +12,8 @@
     "db:migrate": "tsx scripts/migrate.mts",
     "test": "vitest run",
     "e2e": "playwright test",
-    "typecheck": "tsc --noEmit"
+    "typecheck": "tsc --noEmit",
+    "signals:refresh": "tsx --conditions=react-server --tsconfig tsconfig.json scripts/refresh-signals.mts"
   },
   "dependencies": {
     "@neondatabase/serverless": "^1.2.0",

@@ -2,24 +2,24 @@
 import { redirect } from "next/navigation";
 import { after } from "next/server";
 import { appendLeadToSheet } from "@/lib/sheetwrite";
-import { and, eq, isNull, sql } from "drizzle-orm";
+import { and, eq, sql } from "drizzle-orm";
 import { z } from "zod";
 import { db, schema } from "@/db";
 import { canManage, canWrite, requireCtx } from "@/lib/session";
-import { normalizePhone } from "@/lib/phone";
+import { findDuplicate, insertLead } from "@/lib/leadcreate";
 
+const opt = (n: number) => z.string().trim().max(n).optional();
 const Input = z.object({
   name: z.string().trim().min(1, "Enter a name").max(200),
-  phone: z.string().trim().max(60).optional(),
-  email: z.string().trim().max(200).optional(),
-  source: z.string().trim().max(100).optional(),
-  campaign: z.string().trim().max(100).optional(),
-  ownerId: z.string().uuid().optional().or(z.literal("")),
+  phone: opt(60), email: opt(200), source: opt(100), campaign: opt(100),
+  company: opt(200), title: opt(200), website: opt(300), location: opt(200), notes: opt(4000),
+  ownerId: z.string().uuid().optional().or(z.literal("")).or(z.literal("none")),
   force: z.string().optional(),
 });
 
 export type FormState = { error?: string; dupId?: string; dupName?: string } | undefined;
 
+/** Adds a client lead (Clients mode) or a job application (Work mode) by hand. Never merges a duplicate automatically. */
 export async function createLead(_prev: FormState, fd: FormData): Promise<FormState> {
   const c = await requireCtx();
   if (!canWrite(c)) return { error: "Your role is read-only." };
@@ -27,60 +27,25 @@ export async function createLead(_prev: FormState, fd: FormData): Promise<FormSt
   if (!parsed.success) return { error: parsed.error.issues[0].message };
   const v = parsed.data;
 
-  const phoneNorm = normalizePhone(v.phone);
-  const emailNorm = v.email ? v.email.toLowerCase() : null;
-
-  // Duplicate check: same normalized phone or email in this workspace. Never merges automatically.
-  if (!v.force && (phoneNorm || emailNorm)) {
-    const [dup] = await db
-      .select({ id: schema.lead.id, name: schema.lead.name })
-      .from(schema.lead)
-      .where(and(
-        eq(schema.lead.workspaceId, c.workspaceId),
-        isNull(schema.lead.mergedIntoId),
-        sql`(${phoneNorm ? sql`${schema.lead.phoneNorm} = ${phoneNorm}` : sql`false`} or ${emailNorm ? sql`${schema.lead.emailNorm} = ${emailNorm}` : sql`false`})`,
-      ))
-      .limit(1);
-    if (dup) return { error: "A lead with this phone or email already exists.", dupId: dup.id, dupName: dup.name };
+  if (!v.force) {
+    const dup = await findDuplicate(c, { kind: c.kind, phone: v.phone, email: v.email, company: v.company, title: v.title });
+    if (dup) return { error: `${c.kind === "application" ? "An application" : "A lead"} with this phone, email or company and role already exists.`, dupId: dup.id, dupName: dup.name };
   }
 
-  // BDs own what they create. Managers and admins may pick an owner or leave it unassigned.
-  const ownerId = c.role === "bd" ? c.memberId : v.ownerId || null;
-  if (ownerId) {
-    const [m] = await db.select({ id: schema.workspaceMember.id }).from(schema.workspaceMember)
-      .where(and(eq(schema.workspaceMember.id, ownerId), eq(schema.workspaceMember.workspaceId, c.workspaceId)));
-    if (!m) return { error: "That owner is not in this workspace." };
+  // BDs own what they create. Managers and admins may pick an owner; the default is themselves so follow-ups start.
+  const ownerId = c.role === "bd" ? c.memberId : v.ownerId === "none" ? null : v.ownerId || c.memberId;
+  let id: string;
+  try {
+    ({ id } = await insertLead(c, {
+      kind: c.kind, name: v.name, phone: v.phone, email: v.email, source: v.source, campaign: v.campaign,
+      company: v.company, title: v.title, website: v.website, location: v.location, notes: v.notes, ownerId,
+      activitySummary: c.kind === "application" ? "Application added by hand" : "Lead added by hand",
+    }));
+  } catch (e) {
+    return { error: e instanceof Error ? e.message : "Could not save." };
   }
-
-  const now = new Date();
-  const [lead] = await db.insert(schema.lead).values({
-    workspaceId: c.workspaceId,
-    name: v.name,
-    phoneRaw: v.phone || null,
-    phoneNorm,
-    email: v.email || null,
-    emailNorm,
-    source: v.source || "Manual",
-    campaign: v.campaign || null,
-    ownerId,
-    acquiredAt: now,
-    // First-contact task is due an hour after creation when someone owns the lead.
-    nextFollowUpAt: ownerId ? new Date(now.getTime() + 3600e3) : null,
-    createdBy: c.userId,
-    updatedBy: c.userId,
-  }).returning({ id: schema.lead.id });
-
-  await db.insert(schema.leadActivity).values([
-    { leadId: lead.id, workspaceId: c.workspaceId, type: "created", actorId: c.userId, summary: "Lead added by hand", idempotencyKey: "created" },
-  ]);
-  if (ownerId) {
-    await db.insert(schema.followUpTask).values({
-      workspaceId: c.workspaceId, leadId: lead.id, step: "contact_started", ownerId,
-      dueAt: new Date(now.getTime() + 3600e3), dedupeKey: `${lead.id}:contact_started:0`,
-    }).onConflictDoNothing();
-  }
-  after(() => appendLeadToSheet(lead.id)); // two-way sheets get the new lead as a row; a failure is retried by the periodic run
-  redirect(`/leads/${lead.id}`);
+  if (c.kind === "client") after(() => appendLeadToSheet(id)); // two-way sheets get the new lead as a row
+  redirect(`/leads/${id}`);
 }
 
 export async function listOwners() {

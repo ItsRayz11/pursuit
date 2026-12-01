@@ -1,6 +1,6 @@
 "use server";
 import { revalidatePath } from "next/cache";
-import { and, eq, isNull } from "drizzle-orm";
+import { and, eq, isNull, ne } from "drizzle-orm";
 import { z } from "zod";
 import { db, schema } from "@/db";
 import { requireCtx } from "@/lib/session";
@@ -27,12 +27,30 @@ const fail = (e: unknown): R => {
 };
 const ok = (message: string): R => { revalidatePath("/integrations"); revalidatePath("/", "layout"); return { ok: true, message }; };
 
+/**
+ * Sheets are read through one shared Google service account, so the account can see every sheet anyone shared with it.
+ * Two guards keep one workspace from reading another's sheet by its ID:
+ *  1. Only workspaces a platform admin approved (workspace.settings.sheetsServiceAccount, set on /admin) may connect sheets.
+ *  2. A spreadsheet already connected to a different workspace is refused.
+ * Everyone else imports CSV/Excel files, which needs no shared credentials.
+ */
+async function assertSheetAccessAllowed(workspaceId: string, spreadsheetId: string) {
+  const [w] = await db.select({ s: schema.workspace.settings }).from(schema.workspace).where(eq(schema.workspace.id, workspaceId));
+  if (!(w?.s as { sheetsServiceAccount?: boolean } | undefined)?.sheetsServiceAccount) {
+    throw new PermanentSyncError("Live Google Sheets sync is not enabled for this workspace. Use Import to upload a CSV or Excel export, or ask the platform admin to enable sheet sync.");
+  }
+  const [other] = await db.select({ id: schema.spreadsheetConnection.id }).from(schema.spreadsheetConnection)
+    .where(and(eq(schema.spreadsheetConnection.spreadsheetId, spreadsheetId), ne(schema.spreadsheetConnection.workspaceId, workspaceId))).limit(1);
+  if (other) throw new PermanentSyncError("This spreadsheet is already connected to another workspace.");
+}
+
 
 /**
  * Connects one tab (scope "tab") or every tab not yet connected (scope "all"). Tabs without the expected columns are reported by name, never half-connected.
  * A spreadsheet with many tabs is connected in batches that fit the time limit; running it again continues with the rest.
  */
 async function connectTabs(c: Awaited<ReturnType<typeof manager>>, spreadsheetId: string, scope: "tab" | "all" | "pick", gid: string | null, picked: string[] = []): Promise<R> {
+  await assertSheetAccessAllowed(c.workspaceId, spreadsheetId);
   const deadline = Date.now() + 50_000;
   let tabs: { gid: string; title: string }[];
   const [existing] = await db.select({ id: schema.spreadsheetConnection.id }).from(schema.spreadsheetConnection)
