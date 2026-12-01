@@ -5,6 +5,7 @@ import { ExternalLink, Sparkles } from "lucide-react";
 import { requireCtx } from "@/lib/session";
 import { getSignal, savedSignalIds } from "@/lib/signals/query";
 import { ago } from "@/lib/publicstats";
+import { safeHref } from "@/lib/url";
 import { SaveButton } from "@/components/SaveButton";
 import { saveJobAction } from "../actions";
 
@@ -30,7 +31,7 @@ export default async function JobPage({ params }: { params: Promise<{ id: string
         <div className="chips">
           <SaveButton action={saveJobAction.bind(null, s.id)} label="Save as application" doneLabel="Saved" saved={saved} savedHref="/applications" />
           <Link className="chip" href={`/documents/new?job=${s.id}`}><Sparkles size={16} aria-hidden />Apply kit</Link>
-          {s.url && <a className="chip" href={s.url} target="_blank" rel="noopener noreferrer nofollow"><ExternalLink size={16} aria-hidden />Open original post</a>}
+          {safeHref(s.url) && <a className="chip" href={safeHref(s.url)!} target="_blank" rel="noopener noreferrer nofollow"><ExternalLink size={16} aria-hidden />Open original post</a>}
         </div>
         <dl className="kv">
           <dt>Source</dt><dd>{s.source}</dd>

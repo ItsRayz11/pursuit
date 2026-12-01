@@ -16,8 +16,10 @@
     "signals:refresh": "tsx --conditions=react-server --tsconfig tsconfig.json scripts/refresh-signals.mts"
   },
   "dependencies": {
+    "@anthropic-ai/sdk": "^1.15.0",
     "@neondatabase/serverless": "^1.2.0",
     "better-auth": "^1.7.16",
+    "csv-parse": "^7.0.3",
     "date-fns": "^4.4.0",
     "date-fns-tz": "^3.2.0",
     "drizzle-orm": "^0.45.4",
@@ -25,6 +27,7 @@
     "next": "16.4.5",
     "react": "19.3.0",
     "react-dom": "19.3.0",
+    "read-excel-file": "^9.3.20",
     "server-only": "^0.0.1",
     "zod": "^4.6.7"
   },

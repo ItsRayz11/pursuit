@@ -4,6 +4,7 @@ import { ExternalLink } from "lucide-react";
 import { requireCtx } from "@/lib/session";
 import { SECTORS, WORK_TYPES, jobSources, savedSignalIds, searchJobs } from "@/lib/signals/query";
 import { ago } from "@/lib/publicstats";
+import { safeHref } from "@/lib/url";
 import { Pager } from "@/components/Pager";
 import { SaveButton } from "@/components/SaveButton";
 import { saveJobAction } from "./actions";
@@ -73,7 +74,7 @@ export default async function JobsPage({ searchParams }: { searchParams: Promise
               </div>
               <div className="job-acts">
                 <SaveButton action={saveJobAction.bind(null, j.id)} label="Save" doneLabel="Saved" saved={saved.has(j.id)} savedHref="/applications" />
-                {j.url && <a className="chip" href={j.url} target="_blank" rel="noopener noreferrer nofollow"><ExternalLink size={15} aria-hidden />Open post</a>}
+                {safeHref(j.url) && <a className="chip" href={safeHref(j.url)!} target="_blank" rel="noopener noreferrer nofollow"><ExternalLink size={15} aria-hidden />Open post</a>}
               </div>
             </li>
           ))}

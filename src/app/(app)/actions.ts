@@ -91,9 +91,12 @@ export async function updateLeadAction(_p: R, fd: FormData): Promise<R> {
     location: z.string().max(200).optional(), notes: z.string().max(4000).optional(),
   }).safeParse(obj(fd));
   if (!p.success) return { error: "Check the fields and try again." };
+  const { normalizeWebsiteInput } = await import("@/lib/url");
+  const website = p.data.website === undefined ? undefined : normalizeWebsiteInput(p.data.website);
+  if (website === null) return { error: "Use a web address that starts with http:// or https://, or just the domain." };
   try {
     const ctx = await requireCtx();
-    const r = await updateLead(ctx, p.data);
+    const r = await updateLead(ctx, { ...p.data, website });
     if (!("unchanged" in r && r.unchanged) && !r.duplicate) after(() => pushLeadNow(p.data.leadId)); // two-way sheets get the edit in seconds
     return done("unchanged" in r && r.unchanged ? "Nothing to change." : "Saved.");
   } catch (e) { return fail(e); }

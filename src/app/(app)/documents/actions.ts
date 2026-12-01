@@ -1,0 +1,151 @@
+"use server";
+import { revalidatePath } from "next/cache";
+import { and, eq, sql } from "drizzle-orm";
+import { z } from "zod";
+import { db, schema } from "@/db";
+import { requireCtx } from "@/lib/session";
+import { scopeAny } from "@/lib/leads";
+import { generate } from "@/lib/ai";
+import { getSignal } from "@/lib/signals/query";
+import { normalizeCareer, profileContext, type CareerData } from "@/lib/career/types";
+import { atsPrompt, coverLetterPrompt, cvPrompt, outreachPrompt, parseAts, type AtsResult, type Target, type Tone } from "@/lib/career/prompts";
+import { workspaceServices } from "../jobs/actions";
+
+export type GenResult = { ok: true; docs: { id: string; kind: string; title: string; content: string }[]; ats?: AtsResult | null; note?: string } | { ok: false; error: string; needsKey?: boolean };
+
+export async function loadCareer(userId: string): Promise<CareerData> {
+  const [p] = await db.select({ d: schema.careerProfile.data }).from(schema.careerProfile).where(eq(schema.careerProfile.userId, userId));
+  return normalizeCareer(p?.d);
+}
+
+/** Saves the whole career profile (one JSON document per user). Target keywords feed job matching on Today. */
+export async function saveProfileAction(json: string): Promise<{ ok: boolean; error?: string }> {
+  const c = await requireCtx();
+  let parsed: unknown;
+  try { parsed = JSON.parse(json); } catch { return { ok: false, error: "That file is not valid JSON." }; }
+  if (json.length > 400_000) return { ok: false, error: "The profile is too large." };
+  const d = normalizeCareer(parsed);
+  const keywords = [d.profile.target_role, ...d.skills.slice(0, 10).map((s) => s.name)].map((x) => x.trim()).filter(Boolean).slice(0, 12);
+  await db.insert(schema.careerProfile).values({ userId: c.userId, data: d, targetKeywords: keywords, updatedAt: new Date() })
+    .onConflictDoUpdate({ target: schema.careerProfile.userId, set: { data: d, targetKeywords: keywords, updatedAt: new Date() } });
+  revalidatePath("/profile");
+  revalidatePath("/");
+  return { ok: true };
+}
+
+const Input = z.object({
+  kind: z.enum(["cv", "cover_letter", "apply_kit", "outreach"]),
+  tone: z.enum(["professional", "confident", "conversational", "web3-native", "academic"]).default("professional"),
+  jobId: z.string().uuid().optional().or(z.literal("")),
+  leadId: z.string().uuid().optional().or(z.literal("")),
+  title: z.string().max(200).optional(),
+  company: z.string().max(200).optional(),
+  description: z.string().max(8000).optional(),
+  channel: z.enum(["email", "linkedin", "telegram", "x"]).default("email"),
+});
+
+/**
+ * Writes a CV, a cover letter, a full apply kit (CV + cover letter + ATS check of that CV) or a sales outreach draft.
+ * The target comes from a saved job post, an application or lead, or text the user pasted, in that order.
+ */
+export async function generateAction(fd: FormData): Promise<GenResult> {
+  const c = await requireCtx();
+  const p = Input.safeParse(Object.fromEntries(fd));
+  if (!p.success) return { ok: false, error: "Check the form and try again." };
+  const v = p.data;
+
+  let t: Target = { title: v.title, company: v.company, description: v.description };
+  let leadId: string | null = null, signalId: string | null = null;
+  if (v.jobId) {
+    const s = await getSignal(v.jobId);
+    if (s) { t = { title: s.title, company: s.company, description: s.description }; signalId = s.id; }
+  }
+  if (v.leadId) {
+    const [l] = await db.select().from(schema.lead).where(and(scopeAny(c), eq(schema.lead.id, v.leadId))).limit(1);
+    if (!l) return { ok: false, error: "That record was not found." };
+    leadId = l.id;
+    if (l.signalId && !signalId) {
+      const s = await getSignal(l.signalId);
+      if (s) { t = { title: s.title, company: s.company, description: s.description }; signalId = s.id; }
+    }
+    if (!t.title && !t.company) t = { title: l.title, company: l.company, description: l.notes };
+  }
+
+  const run = (useCase: "cv" | "cover_letter" | "ats" | "outreach", q: { system: string; prompt: string }, maxTokens = 4000) =>
+    generate({ workspaceId: c.workspaceId, userId: c.userId, useCase, system: q.system, prompt: q.prompt, maxTokens, creative: useCase !== "ats" });
+  const save = async (kind: string, title: string, content: string, meta: Record<string, unknown> = {}) => {
+    const [d] = await db.insert(schema.document).values({ workspaceId: c.workspaceId, userId: c.userId, kind, title: title.slice(0, 200), content, meta, leadId, signalId }).returning({ id: schema.document.id });
+    return { id: d.id, kind, title, content };
+  };
+  const forWhat = t.title ? ` for ${t.title}${t.company ? ` at ${t.company}` : ""}` : "";
+
+  if (v.kind === "outreach") {
+    if (!leadId) return { ok: false, error: "Open a lead and use Draft outreach from there." };
+    const [l] = await db.select().from(schema.lead).where(eq(schema.lead.id, leadId));
+    const r = await run("outreach", outreachPrompt({
+      sender: c.name, services: await workspaceServices(c.workspaceId), company: l.company || l.name, contact: l.company && l.name !== l.company ? l.name : null,
+      roles: l.notes ?? l.title ?? "", notes: null, channel: v.channel,
+    }), 1500);
+    if (!r.ok) return r;
+    const doc = await save("outreach", `Outreach to ${l.company || l.name} (${v.channel})`, r.text, { channel: v.channel });
+    revalidatePath("/documents");
+    return { ok: true, docs: [doc] };
+  }
+
+  const career = await loadCareer(c.userId);
+  if (!career.profile.full_name) return { ok: false, error: "Fill in at least your name and experience in Career profile first. The writing tools only use what is there." };
+  const ctx = profileContext(career);
+  const tone = v.tone as Tone;
+  const docs = [];
+
+  if (v.kind === "cv" || v.kind === "apply_kit") {
+    const r = await run("cv", cvPrompt(ctx, t, tone), 6000);
+    if (!r.ok) return r;
+    docs.push(await save("cv", `CV${forWhat}`, r.text, { tone }));
+  }
+  if (v.kind === "cover_letter" || v.kind === "apply_kit") {
+    const r = await run("cover_letter", coverLetterPrompt(ctx, t, tone), 2500);
+    if (!r.ok) return docs.length ? { ok: true, docs, note: `The cover letter failed: ${r.error}` } : r;
+    docs.push(await save("cover_letter", `Cover letter${forWhat}`, r.text, { tone }));
+  }
+  let ats: AtsResult | null = null;
+  if (v.kind === "apply_kit" && t.description && docs[0]) {
+    const r = await run("ats", atsPrompt(docs[0].content, t.description), 2000);
+    if (r.ok) {
+      ats = parseAts(r.text);
+      if (ats) docs.push(await save("ats_report", `ATS check${forWhat}`, JSON.stringify(ats, null, 2), { score: ats.score }));
+    }
+  }
+  if (leadId) {
+    await db.insert(schema.leadActivity).values({ leadId, workspaceId: c.workspaceId, type: "note", actorId: c.userId, summary: `Generated ${docs.map((d) => d.kind.replace("_", " ")).join(", ")}` });
+  }
+  revalidatePath("/documents");
+  return { ok: true, docs, ats, note: v.kind === "apply_kit" && !t.description ? "No job description was available, so the ATS check was skipped. Paste one to include it." : undefined };
+}
+
+/** ATS check of any resume text against any job description. */
+export async function atsAction(resume: string, jd: string): Promise<{ ok: true; ats: AtsResult } | { ok: false; error: string; needsKey?: boolean }> {
+  const c = await requireCtx();
+  if (resume.trim().length < 200) return { ok: false, error: "Paste the full resume text (at least a few lines)." };
+  if (jd.trim().length < 100) return { ok: false, error: "Paste the full job description." };
+  const q = atsPrompt(resume.slice(0, 12000), jd.slice(0, 8000));
+  const r = await generate({ workspaceId: c.workspaceId, userId: c.userId, useCase: "ats", system: q.system, prompt: q.prompt, maxTokens: 2000 });
+  if (!r.ok) return r;
+  const ats = parseAts(r.text);
+  if (!ats) return { ok: false, error: "The analysis came back in an unexpected format. Try again." };
+  await db.insert(schema.document).values({ workspaceId: c.workspaceId, userId: c.userId, kind: "ats_report", title: `ATS check (${ats.score}/100)`, content: JSON.stringify(ats, null, 2), meta: { score: ats.score } });
+  revalidatePath("/documents");
+  return { ok: true, ats };
+}
+
+export async function deleteDocumentAction(id: string): Promise<void> {
+  const c = await requireCtx();
+  if (!/^[0-9a-f-]{36}$/i.test(id)) return;
+  await db.delete(schema.document).where(and(eq(schema.document.id, id), eq(schema.document.userId, c.userId), eq(schema.document.workspaceId, c.workspaceId)));
+  revalidatePath("/documents");
+}
+
+export async function documentCount(userId: string) {
+  const [{ n }] = await db.select({ n: sql<number>`count(*)::int` }).from(schema.document).where(eq(schema.document.userId, userId));
+  return n;
+}

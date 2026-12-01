@@ -8,6 +8,7 @@ import { db, schema } from "@/db";
 import { canManage, canWrite, requireCtx } from "@/lib/session";
 import { findDuplicate, insertLead } from "@/lib/leadcreate";
 import { withKind } from "@/lib/leads";
+import { normalizeWebsiteInput } from "@/lib/url";
 
 const opt = (n: number) => z.string().trim().max(n).optional();
 const Input = z.object({
@@ -29,6 +30,8 @@ export async function createLead(_prev: FormState, fd: FormData): Promise<FormSt
   if (!parsed.success) return { error: parsed.error.issues[0].message };
   const v = parsed.data;
   const c = withKind(base, v.kind);
+  const website = normalizeWebsiteInput(v.website);
+  if (website === null) return { error: "Use a web address that starts with http:// or https://, or just the domain." };
 
   if (!v.force) {
     const dup = await findDuplicate(c, { kind: c.kind, phone: v.phone, email: v.email, company: v.company, title: v.title });
@@ -41,7 +44,7 @@ export async function createLead(_prev: FormState, fd: FormData): Promise<FormSt
   try {
     ({ id } = await insertLead(c, {
       kind: c.kind, name: v.name, phone: v.phone, email: v.email, source: v.source, campaign: v.campaign,
-      company: v.company, title: v.title, website: v.website, location: v.location, notes: v.notes, ownerId,
+      company: v.company, title: v.title, website: website || null, location: v.location, notes: v.notes, ownerId,
       activitySummary: c.kind === "application" ? "Application added by hand" : "Lead added by hand",
     }));
   } catch (e) {

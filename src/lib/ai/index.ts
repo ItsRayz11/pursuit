@@ -1,0 +1,80 @@
+import "server-only";
+import { and, eq, sql } from "drizzle-orm";
+import { db, schema } from "@/db";
+import { decryptSecret } from "@/lib/crypto";
+import { AI_PROVIDERS, DEFAULT_MODEL, callProvider, platformKeys, type Provider } from "./providers";
+
+export type UseCase = "cv" | "cover_letter" | "ats" | "apply_kit" | "outreach" | "qualify" | "insight";
+export type GenerateOk = { ok: true; text: string; provider: Provider; model: string; keySource: "byok" | "platform"; remainingToday: number | null };
+export type GenerateErr = { ok: false; error: string; needsKey?: boolean };
+
+const today = () => new Date().toISOString().slice(0, 10);
+export const platformDailyLimit = () => Math.max(0, Number(process.env.PLATFORM_AI_DAILY_LIMIT ?? 20) || 0);
+
+/** Platform-key calls this workspace made today (UTC). */
+export async function platformUsedToday(workspaceId: string): Promise<number> {
+  const [{ n }] = await db.select({ n: sql<number>`count(*)::int` }).from(schema.aiUsage)
+    .where(and(eq(schema.aiUsage.workspaceId, workspaceId), eq(schema.aiUsage.day, today()), eq(schema.aiUsage.keySource, "platform")));
+  return n;
+}
+
+/** The workspace's own enabled keys for AI providers, decrypted, Claude first. */
+async function byokKeys(workspaceId: string) {
+  const rows = await db.select().from(schema.providerKey).where(and(eq(schema.providerKey.workspaceId, workspaceId), eq(schema.providerKey.enabled, true)));
+  const out: { provider: Provider; key: string; model: string }[] = [];
+  for (const p of AI_PROVIDERS) {
+    const r = rows.find((x) => x.provider === p);
+    if (!r) continue;
+    try { out.push({ provider: p, key: decryptSecret(r.encryptedKey), model: r.model || DEFAULT_MODEL[p] }); } catch { /* key unreadable with this server's TOKEN_ENCRYPTION_KEY */ }
+  }
+  return out;
+}
+
+/**
+ * Runs one AI task for a workspace. Key order: the workspace's own key (no limit), then a platform key while today's
+ * platform calls stay under PLATFORM_AI_DAILY_LIMIT. Never invents output: every failure comes back as a message to show.
+ * Every attempt is recorded in ai_usage (also the counter for the daily limit).
+ */
+export async function generate(args: {
+  workspaceId: string; userId: string; useCase: UseCase; system: string; prompt: string; maxTokens?: number; creative?: boolean;
+}): Promise<GenerateOk | GenerateErr> {
+  const own = await byokKeys(args.workspaceId);
+  let pick: { provider: Provider; key: string; model: string; source: "byok" | "platform" } | null = own[0] ? { ...own[0], source: "byok" } : null;
+  let remaining: number | null = null;
+  if (!pick) {
+    const plat = platformKeys()[0];
+    if (!plat) return { ok: false, needsKey: true, error: "No AI key is set up yet. Add your own key in Settings, under AI and data keys." };
+    const limit = platformDailyLimit();
+    const used = await platformUsedToday(args.workspaceId);
+    if (used >= limit) {
+      return { ok: false, needsKey: true, error: `You used today's ${limit} free AI requests. Add your own key in Settings for unlimited use, or try again tomorrow (UTC).` };
+    }
+    remaining = limit - used - 1;
+    pick = { ...plat, source: "platform" };
+  }
+  const record = (ok: boolean) => db.insert(schema.aiUsage).values({
+    workspaceId: args.workspaceId, userId: args.userId, day: today(), useCase: args.useCase, provider: pick!.provider, model: pick!.model, keySource: pick!.source, ok,
+  });
+  try {
+    const text = await callProvider(pick.provider, {
+      apiKey: pick.key, model: pick.model, system: args.system, prompt: args.prompt, maxTokens: args.maxTokens ?? 4000, creative: args.creative ?? false,
+    });
+    await record(true);
+    return { ok: true, text, provider: pick.provider, model: pick.model, keySource: pick.source, remainingToday: remaining };
+  } catch (e) {
+    await record(false).catch(() => {});
+    const msg = e instanceof Error ? e.message : "The AI request failed.";
+    const auth = /401|403|invalid.*key|authentication/i.test(msg);
+    return { ok: false, needsKey: auth && pick.source === "byok", error: auth && pick.source === "byok" ? `Your ${pick.provider} key was rejected. Check it in Settings.` : msg.slice(0, 300) };
+  }
+}
+
+/** A tiny request to confirm a key works. */
+export async function testKey(provider: Provider, key: string, model?: string | null): Promise<{ ok: boolean; error?: string }> {
+  try {
+    await callProvider(provider, { apiKey: key, model: model || DEFAULT_MODEL[provider], system: "Reply with one word.", prompt: "Say OK.", maxTokens: 300, creative: false });
+    return { ok: true };
+  } catch (e) {
+    return { ok: false, error: e instanceof Error ? e.message.slice(0, 200) : "Test failed" };
+  }
+}

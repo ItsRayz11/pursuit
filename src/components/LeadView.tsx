@@ -8,6 +8,7 @@ import { relTime, scopeAny } from "@/lib/leads";
 import { ActionForm, Submit } from "@/components/ActionForm";
 import { AssignControl, QuickActions, RescheduleButton } from "@/components/FollowUpActions";
 import { closeAction, milestoneAction, noteAction, reopenAction, updateLeadAction } from "@/app/(app)/actions";
+import { safeHref } from "@/lib/url";
 import { listPath, outcomeLabel, outcomeOptions, statusLabel, statusOptions } from "@/lib/labels";
 import { DIMENSION_HINTS, DIMENSION_LABELS, type Dimension, type ScoreResult } from "@/lib/scoring/score";
 
@@ -44,6 +45,7 @@ export async function LeadView({ id, modal = false }: { id: string; modal?: bool
   const pending = tasks.find((t) => t.status === "pending");
   const hid = <input type="hidden" name="leadId" value={l.id} />;
   const sc = l.scoreBreakdown as ScoreResult | null;
+  const link = safeHref(l.sourceUrl) ?? safeHref(l.website);
   const heading = app ? (l.title || l.name) : l.name;
   const subhead = app ? [l.company, l.location].filter(Boolean).join(", ") : [l.company, l.phoneRaw, l.email].filter(Boolean).join(" · ");
 
@@ -54,7 +56,7 @@ export async function LeadView({ id, modal = false }: { id: string; modal?: bool
         <div className="acts">
           {app && <Link className="chip" href={`/documents/new?lead=${l.id}`}><Sparkles size={16} aria-hidden />Apply kit</Link>}
           {!app && <Link className="chip" href={`/documents/new?lead=${l.id}&kind=outreach`}><Sparkles size={16} aria-hidden />Draft outreach</Link>}
-          {(l.sourceUrl || l.website) && <a className="chip" href={(l.sourceUrl || l.website)!} target="_blank" rel="noopener noreferrer nofollow"><ExternalLink size={16} aria-hidden />{app ? "Job post" : "Website"}</a>}
+          {link && <a className="chip" href={link} target="_blank" rel="noopener noreferrer nofollow"><ExternalLink size={16} aria-hidden />{app ? "Job post" : "Website"}</a>}
           {!modal && <Link className="chip" href={listPath(kind)}>Back</Link>}
         </div>
       </header>
