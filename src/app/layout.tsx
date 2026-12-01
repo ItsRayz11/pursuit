@@ -1,16 +1,20 @@
 import type { Metadata, Viewport } from "next";
 import { Bricolage_Grotesque, Figtree, JetBrains_Mono } from "next/font/google";
 import "./globals.css";
+import "./public.css";
 
 const display = Bricolage_Grotesque({ variable: "--font-display", subsets: ["latin"] });
 const body = Figtree({ variable: "--font-body", subsets: ["latin"] });
 const data = JetBrains_Mono({ variable: "--font-data", subsets: ["latin"], weight: "500" });
 
 export const metadata: Metadata = {
-  title: "LeadFlow",
-  description: "Lead follow-up operations for the sales team",
+  title: { default: "Pursuit", template: "%s | Pursuit" },
+  description: "Find work, find clients, never miss a follow-up. One feed of hiring posts, an application tracker and a lead CRM with a follow-up engine.",
+  applicationName: "Pursuit",
+  metadataBase: new URL(process.env.BETTER_AUTH_URL ?? "http://localhost:3000"),
+  openGraph: { title: "Pursuit", description: "Every hiring post is two opportunities: your next application, or your next lead.", type: "website" },
 };
-export const viewport: Viewport = { viewportFit: "cover" };
+export const viewport: Viewport = { viewportFit: "cover", themeColor: [{ media: "(prefers-color-scheme: light)", color: "#e9f0ee" }, { media: "(prefers-color-scheme: dark)", color: "#0c1413" }] };
 
 export default function RootLayout({ children }: { children: React.ReactNode }) {
   return (

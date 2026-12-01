@@ -327,3 +327,33 @@ a.chip.primary,a.btn{color:var(--accent-ink)}
 .otabs a{flex:1 0 auto;display:inline-flex;align-items:center;justify-content:center;gap:8px;min-height:46px;padding:0 18px;border-radius:12px;color:var(--fg);font-weight:600;text-decoration:none;white-space:nowrap}
 .otabs a:hover{background:var(--accent-soft)}
 .otabs a.on{background:var(--accent);color:var(--accent-ink)}
+
+/* ---------- Pursuit: mode accent. Clients keeps LeadFlow teal; Work uses cobalt so the active side is always clear. ---------- */
+[data-mode="work"]{--accent:#2f4fc4;--accent-soft:rgba(47,79,196,.11)}
+@media (prefers-color-scheme:dark){:root:not([data-theme="light"]) [data-mode="work"]{--accent:#8ea6ff;--accent-ink:#0b1638;--accent-soft:rgba(142,166,255,.15)}}
+:root[data-theme="dark"] [data-mode="work"]{--accent:#8ea6ff;--accent-ink:#0b1638;--accent-soft:rgba(142,166,255,.15)}
+
+.sr{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0);white-space:nowrap}
+.skip{position:absolute;left:12px;top:-60px;z-index:100;background:var(--accent);color:var(--accent-ink);padding:10px 14px;border-radius:10px;font-weight:600}
+.skip:focus{top:12px}
+
+.modesw{display:grid;grid-template-columns:1fr 1fr;gap:2px;padding:3px;border-radius:12px;background:var(--edge);margin:4px 0 10px}
+.modesw button{min-height:38px;border:0;border-radius:9px;background:transparent;font-weight:600;font-size:12.5px;color:var(--muted)}
+.modesw button.on{background:var(--glass-strong);color:var(--accent);box-shadow:0 1px 2px rgba(0,0,0,.08)}
+.modesw button:disabled{cursor:progress}
+.wsname{font-size:12.5px;color:var(--muted);padding:0 10px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.wssel select{width:100%;min-height:36px;border-radius:10px;border:1px solid var(--edge);background:var(--glass-strong);font:inherit;font-size:13px;padding:0 8px;color:var(--fg)}
+.navgroup{display:grid;gap:2px}
+.me{display:flex;align-items:center;gap:10px;padding:10px 6px 2px;border-top:1px solid var(--edge);margin-top:6px}
+.me .av{width:30px;height:30px;border-radius:50%;background:var(--accent-soft);color:var(--accent);display:grid;place-items:center;font-weight:700;flex:none}
+.me span:nth-child(2){display:grid;min-width:0;flex:1}
+.me b{font-size:13px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.me small{font-size:11.5px;color:var(--muted);text-transform:capitalize}
+.iconbtn{width:36px;height:36px;display:grid;place-items:center;border-radius:10px;border:1px solid var(--edge);background:var(--glass-strong);color:var(--muted)}
+.iconbtn:hover{color:var(--accent);border-color:var(--accent)}
+.tabbar button{display:grid;justify-items:center;gap:2px;min-height:48px;align-content:center;font-size:11px;color:var(--muted);font-weight:600;background:none;border:0;position:relative}
+.tabbar button.on{color:var(--accent)}
+.moresheet{z-index:61}
+.moregrid{display:grid;grid-template-columns:1fr 1fr;gap:6px}
+.moregrid a{display:flex;align-items:center;gap:10px;min-height:48px;padding:0 12px;border-radius:12px;border:1px solid var(--edge);background:var(--glass-strong);color:var(--fg);text-decoration:none;font-weight:600;font-size:13.5px}
+.moregrid a.on{border-color:var(--accent);color:var(--accent)}

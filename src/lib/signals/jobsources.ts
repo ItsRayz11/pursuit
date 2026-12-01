@@ -1,6 +1,7 @@
 // Ported from ItsRayz121/web3-career-hub lib/jobs.ts. Free, no-key public job feeds plus direct ATS boards and public Telegram
 // channels. Each source is listed in JOB_SOURCES; lib/signals/refresh.ts runs them, records per-source results and stores signals.
 /* eslint-disable @typescript-eslint/no-explicit-any */
+import { createHash } from "node:crypto"
 // Aggregates live job listings from many free, no-auth-required sources plus
 // a handful of direct-ATS company boards (Greenhouse / Lever / Ashby) curated
 // from the Web3/crypto + top-tech target lists used by the sibling lead-gen
@@ -30,12 +31,24 @@ export const JOB_SOURCE_COUNT = 19
 
 // ── Helpers ──────────────────────────────────────────────────────────────────
 
+/** Stable id from a post link (or title), so seeing the same post again updates it instead of storing a duplicate. */
+function stableId(v: string): string {
+  return createHash("sha1").update(v.trim().toLowerCase()).digest("hex").slice(0, 20)
+}
+
+function isoOrEmpty(v: unknown): string {
+  const d = new Date(v as string | number)
+  return Number.isNaN(d.getTime()) ? '' : d.toISOString()
+}
+
 function extractXml(xml: string, tag: string): string {
   const match = xml.match(new RegExp(`<${tag}[^>]*><!\\[CDATA\\[([\\s\\S]*?)\\]\\]><\\/${tag}>|<${tag}[^>]*>([\\s\\S]*?)<\\/${tag}>`))
   return (match?.[1] || match?.[2] || '').trim()
 }
 
 function extractCompanyFromTitle(title: string): string {
+  const colon = title.match(/^([^:]{2,60}):\s+\S/)
+  if (colon) return colon[1].trim()
   const atMatch = title.match(/ at (.+?)( -|$)/i)
   if (atMatch) return atMatch[1].trim()
   const dashMatch = title.match(/- (.+?)$/)
@@ -44,7 +57,7 @@ function extractCompanyFromTitle(title: string): string {
 }
 
 function cleanTitle(title: string, company: string): string {
-  return title.replace(` at ${company}`, '').replace(` - ${company}`, '').trim()
+  return title.replace(`${company}: `, '').replace(` at ${company}`, '').replace(` - ${company}`, '').trim()
 }
 
 export function extractSkillsFromText(text: string): string[] {
@@ -108,7 +121,7 @@ async function parseRemoteOK(): Promise<JobItem[]> {
         work_type: 'remote',
         description: String(j.description || '').replace(/<[^>]*>/g, '').slice(0, 300),
         skills: Array.isArray(j.tags) ? (j.tags as string[]).slice(0, 6) : [],
-        posted_date: j.date ? new Date(String(j.date)).toISOString() : new Date().toISOString(),
+        posted_date: j.date ? isoOrEmpty(String(j.date)) : '',
         source: 'RemoteOK',
         apply_url: String(j.url || `https://remoteok.com/l/${j.id}`),
         sector: detectSector(String(j.position || ''), Array.isArray(j.tags) ? (j.tags as string[]) : []),
@@ -136,7 +149,7 @@ async function parseRemoteOKCrypto(): Promise<JobItem[]> {
         work_type: 'remote',
         description: String(j.description || '').replace(/<[^>]*>/g, '').slice(0, 300),
         skills: Array.isArray(j.tags) ? (j.tags as string[]).slice(0, 6) : [],
-        posted_date: j.date ? new Date(String(j.date)).toISOString() : new Date().toISOString(),
+        posted_date: j.date ? isoOrEmpty(String(j.date)) : '',
         source: 'RemoteOK',
         apply_url: String(j.url || `https://remoteok.com/l/${j.id}`),
         sector: 'blockchain',
@@ -162,7 +175,7 @@ async function parseRemotive(): Promise<JobItem[]> {
       work_type: 'remote',
       description: String(j.description || '').replace(/<[^>]*>/g, '').slice(0, 300),
       skills: Array.isArray(j.tags) ? (j.tags as string[]).slice(0, 6) : [],
-      posted_date: j.publication_date ? new Date(String(j.publication_date)).toISOString() : new Date().toISOString(),
+      posted_date: j.publication_date ? isoOrEmpty(String(j.publication_date)) : '',
       source: 'Remotive',
       apply_url: String(j.url || ''),
       sector: detectSector(String(j.title || ''), Array.isArray(j.tags) ? (j.tags as string[]) : [String(j.category || '')]),
@@ -189,7 +202,7 @@ async function parseArbeitnow(): Promise<JobItem[]> {
         work_type: detectWorkType(title, desc, j.remote ? 'remote' : 'hybrid'),
         description: desc,
         skills: Array.isArray(j.tags) ? (j.tags as string[]).slice(0, 6) : [],
-        posted_date: j.created_at ? new Date(Number(j.created_at) * 1000).toISOString() : new Date().toISOString(),
+        posted_date: j.created_at ? isoOrEmpty(Number(j.created_at) * 1000) : '',
         source: 'Arbeitnow',
         apply_url: String(j.url || ''),
         sector: detectSector(title, Array.isArray(j.tags) ? (j.tags as string[]) : []),
@@ -220,7 +233,7 @@ async function parseJobicy(): Promise<JobItem[]> {
         skills: typeof j.jobSkills === 'string'
           ? (j.jobSkills as string).split(',').map((s: string) => s.trim()).slice(0, 6)
           : [],
-        posted_date: j.pubDate ? new Date(String(j.pubDate)).toISOString() : new Date().toISOString(),
+        posted_date: j.pubDate ? isoOrEmpty(String(j.pubDate)) : '',
         source: 'Jobicy',
         apply_url: String(j.url || ''),
         sector: detectSector(title, [String(j.jobIndustry || '')]),
@@ -246,14 +259,14 @@ async function parseWeWorkRemotely(): Promise<JobItem[]> {
       const pubDate = extractXml(item, 'pubDate')
       const company = extractCompanyFromTitle(title)
       return {
-        id: `wwr_${idx}_${Date.now()}`,
+        id: `wwr_${stableId(link || title)}`,
         title: cleanTitle(title, company),
         company,
         location: 'Remote',
         work_type: 'remote',
         description: desc,
         skills: extractSkillsFromText(title + ' ' + desc),
-        posted_date: pubDate ? new Date(pubDate).toISOString() : new Date().toISOString(),
+        posted_date: pubDate ? isoOrEmpty(pubDate) : '',
         source: 'WeWorkRemotely',
         apply_url: link,
         sector: detectSector(title, []),
@@ -278,14 +291,14 @@ async function parseRozeePk(): Promise<JobItem[]> {
       const company = extractCompanyFromTitle(title)
       const titleLower = title.toLowerCase()
       return {
-        id: `rozee_${idx}_${Date.now()}`,
+        id: `rozee_${stableId(link || title)}`,
         title: cleanTitle(title, company),
         company,
         location: 'Pakistan',
         work_type: titleLower.includes('remote') ? 'remote' : titleLower.includes('hybrid') ? 'hybrid' : 'onsite',
         description: desc,
         skills: extractSkillsFromText(title + ' ' + desc),
-        posted_date: pubDate ? new Date(pubDate).toISOString() : new Date().toISOString(),
+        posted_date: pubDate ? isoOrEmpty(pubDate) : '',
         source: 'Rozee.pk',
         apply_url: link,
         sector: detectSector(title, []),
@@ -309,14 +322,14 @@ async function parseFreelancer(): Promise<JobItem[]> {
       const pubDate = extractXml(item, 'pubDate')
       const budgetMatch = title.match(/\$[\d,]+(?:\s*[-–]\s*[\d,]+)?\s*(?:USD|EUR|GBP)?/i)
       return {
-        id: `fl_${idx}_${Date.now()}`,
+        id: `fl_${stableId(link || title)}`,
         title: title.replace(/\s*\$[\d,]+.*$/, '').trim(),
         company: 'Freelance Client',
         location: 'Remote / Worldwide',
         work_type: 'freelance',
         description: desc,
         skills: extractSkillsFromText(title + ' ' + desc),
-        posted_date: pubDate ? new Date(pubDate).toISOString() : new Date().toISOString(),
+        posted_date: pubDate ? isoOrEmpty(pubDate) : '',
         source: 'Freelancer.com',
         apply_url: link,
         sector: detectSector(title, []),
@@ -341,7 +354,7 @@ async function parseHimalayas(): Promise<JobItem[]> {
       const maxSal = Number(j.maxSalary || 0)
       const currency = String(j.currency || 'USD')
       return {
-        id: `himalayas_${String(j.guid || j.title || Math.random()).replace(/\s/g, '_').slice(0, 30)}`,
+        id: `himalayas_${stableId(String(j.guid || j.applicationLink || `${j.title}|${j.companyName}`))}`,
         title,
         company: String(j.companyName || ''),
         location: Array.isArray(j.locationRestrictions) && j.locationRestrictions.length > 0
@@ -350,7 +363,7 @@ async function parseHimalayas(): Promise<JobItem[]> {
         work_type: empType.includes('contract') || empType.includes('freelance') ? 'freelance' : 'remote',
         description: desc,
         skills: Array.isArray(j.categories) ? (j.categories as string[]).slice(0, 6) : extractSkillsFromText(title + ' ' + desc),
-        posted_date: j.pubDate ? new Date(String(j.pubDate)).toISOString() : new Date().toISOString(),
+        posted_date: j.pubDate ? isoOrEmpty(String(j.pubDate)) : '',
         source: 'Himalayas',
         apply_url: String(j.applicationLink || ''),
         sector: detectSector(title, Array.isArray(j.categories) ? (j.categories as string[]) : []),
@@ -375,14 +388,14 @@ async function parseWeb3Career(): Promise<JobItem[]> {
       const pubDate = extractXml(item, 'pubDate')
       const company = extractCompanyFromTitle(title)
       return {
-        id: `w3c_${idx}_${Date.now()}`,
+        id: `w3c_${stableId(link || title)}`,
         title: cleanTitle(title, company),
         company,
         location: 'Remote',
         work_type: 'remote',
         description: desc,
         skills: extractSkillsFromText(title + ' ' + desc),
-        posted_date: pubDate ? new Date(pubDate).toISOString() : new Date().toISOString(),
+        posted_date: pubDate ? isoOrEmpty(pubDate) : '',
         source: 'Web3.career',
         apply_url: link,
         sector: 'blockchain',
@@ -406,16 +419,17 @@ async function parseCryptoJobsList(): Promise<JobItem[]> {
       const desc = extractXml(item, 'description').replace(/<[^>]*>/g, '').slice(0, 300)
       const pubDate = extractXml(item, 'pubDate')
       const [rolePart, companyPart] = title.split(/\s+at\s+/i)
-      const company = companyPart?.trim() || extractCompanyFromTitle(title)
+      const slugCo = (item.match(/-at-([a-z0-9-]+?)(?:\.png|["'?#])/i)?.[1] ?? '').replace(/-/g, ' ').replace(/\b\w/g, (c) => c.toUpperCase())
+      const company = companyPart?.trim() || slugCo || extractCompanyFromTitle(title)
       return {
-        id: `cjl_${idx}_${Date.now()}`,
+        id: `cjl_${stableId(link || title)}`,
         title: (rolePart ?? title).trim(),
         company,
         location: 'Remote',
         work_type: 'remote',
         description: desc,
         skills: extractSkillsFromText(title + ' ' + desc),
-        posted_date: pubDate ? new Date(pubDate).toISOString() : new Date().toISOString(),
+        posted_date: pubDate ? isoOrEmpty(pubDate) : '',
         source: 'CryptoJobsList',
         apply_url: link,
         sector: 'blockchain',
@@ -446,14 +460,14 @@ async function parseReliefWebPakistan(): Promise<JobItem[]> {
       const orgMatch = rawDesc.match(/Organization:\s*([^&<]+)/)
       const company = orgMatch ? orgMatch[1].trim() : 'NGO / Development Org'
       return {
-        id: `reliefweb_${idx}_${Date.now()}`,
+        id: `reliefweb_${stableId(link || title)}`,
         title,
         company,
         location: 'Pakistan',
         work_type: detectWorkType(title, desc, 'onsite'),
         description: desc.slice(0, 300),
         skills: extractSkillsFromText(title + ' ' + desc),
-        posted_date: pubDate ? new Date(pubDate).toISOString() : new Date().toISOString(),
+        posted_date: pubDate ? isoOrEmpty(pubDate) : '',
         source: 'ReliefWeb',
         apply_url: link,
         sector: 'general',
@@ -491,7 +505,7 @@ async function parseJoobleJobs(): Promise<JobItem[]> {
         work_type: detectWorkType(title, desc, /remote/i.test(location) ? 'remote' : 'onsite'),
         description: desc,
         skills: extractSkillsFromText(title + ' ' + desc),
-        posted_date: j.updated ? new Date(String(j.updated)).toISOString() : new Date().toISOString(),
+        posted_date: j.updated ? isoOrEmpty(String(j.updated)) : '',
         source: 'Jooble',
         apply_url: String(j.link || ''),
         sector: detectSector(title, []),
@@ -555,7 +569,7 @@ async function fetchGreenhouseBoard(token: string): Promise<JobItem[]> {
         work_type: detectWorkType(j.title, desc, /remote/i.test(location) ? 'remote' : 'onsite'),
         description: desc,
         skills: extractSkillsFromText(j.title + ' ' + desc),
-        posted_date: j.updated_at ? new Date(j.updated_at).toISOString() : new Date().toISOString(),
+        posted_date: j.updated_at ? isoOrEmpty(j.updated_at) : '',
         source: 'Greenhouse',
         apply_url: j.absolute_url,
         sector: detectSector(j.title, []),
@@ -603,7 +617,7 @@ async function fetchLeverCompany(slug: string): Promise<JobItem[]> {
           : detectWorkType(p.text, desc, /remote/i.test(location) ? 'remote' : 'onsite'),
         description: desc,
         skills: extractSkillsFromText(p.text + ' ' + desc),
-        posted_date: p.createdAt ? new Date(p.createdAt).toISOString() : new Date().toISOString(),
+        posted_date: p.createdAt ? isoOrEmpty(p.createdAt) : '',
         source: 'Lever',
         apply_url: p.hostedUrl,
         sector: detectSector(p.text, []),
@@ -653,7 +667,7 @@ async function fetchAshbyBoard(boardName: string): Promise<JobItem[]> {
           : detectWorkType(j.title, desc, /remote/i.test(location) ? 'remote' : 'onsite'),
         description: desc,
         skills: extractSkillsFromText(j.title + ' ' + desc),
-        posted_date: j.publishedAt ? new Date(j.publishedAt).toISOString() : new Date().toISOString(),
+        posted_date: j.publishedAt ? isoOrEmpty(j.publishedAt) : '',
         source: 'Ashby',
         apply_url: j.jobUrl,
         sector: detectSector(j.title, []),
@@ -712,7 +726,7 @@ async function parseTelegramChannel(username: string, label: string): Promise<Jo
       const text    = stripTelegramHtml(rawHtml)
       if (text.length < 30) continue
 
-      const date = dateBlocks[i]?.[1] || new Date().toISOString()
+      const date = dateBlocks[i]?.[1] || ''
       const url  = urlBlocks[i]?.[1] || `https://t.me/${username}`
 
       const JOB_SIGNALS = [
@@ -736,7 +750,7 @@ async function parseTelegramChannel(username: string, label: string): Promise<Jo
         work_type: detectWorkType(title, text, 'remote'),
         description: text.slice(0, 350),
         skills: extractSkillsFromText(text),
-        posted_date: new Date(date).toISOString(),
+        posted_date: isoOrEmpty(date),
         source: `Telegram · ${label}`,
         apply_url: url,
         sector: detectSector(title, extractSkillsFromText(text)),
@@ -783,7 +797,7 @@ const HIRING_TOPICS = ['web3', 'crypto', 'blockchain', 'defi', 'nft']
 function buildTwitterHiringQuery(): string {
   const topicClause = `(${HIRING_TOPICS.join(' OR ')})`
   const hiringClause = `(${HIRING_PHRASES.join(' OR ')})`
-  const sinceDate = new Date(Date.now() - 7 * 24 * 60 * 60 * 1000).toISOString().slice(0, 10)
+  const sinceDate = isoOrEmpty(Date.now() - 7 * 24 * 60 * 60 * 1000).slice(0, 10)
   return `${topicClause} ${hiringClause} since:${sinceDate}`
 }
 
@@ -815,7 +829,7 @@ async function parseTwitterHiringSignals(): Promise<JobItem[]> {
         work_type: detectWorkType(text, text, 'remote'),
         description: text.slice(0, 350),
         skills: extractSkillsFromText(text),
-        posted_date: tweet.createdAt ? new Date(tweet.createdAt).toISOString() : new Date().toISOString(),
+        posted_date: tweet.createdAt ? isoOrEmpty(tweet.createdAt) : '',
         source: `Twitter · @${tweet.author.userName}`,
         apply_url: tweet.url,
         sector: detectSector(text, []),
