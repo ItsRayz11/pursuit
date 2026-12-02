@@ -46,7 +46,7 @@ export async function LeadsList({ c, sp }: { c: Ctx; sp: Record<string, string |
           {canWrite(c) && <Link className="btn add" href={`${base}/new`}><Plus size={18} aria-hidden />{app ? "Add application" : "Add lead"}</Link>}
         </div>
       </header>
-      <LeadViewToggle />
+      <LeadViewToggle noun={app ? "applications" : "leads"} />
 
       <section className="panel glass">
         <div className="fbar">

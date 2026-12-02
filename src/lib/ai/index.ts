@@ -7,6 +7,16 @@ import { AI_PROVIDERS, DEFAULT_MODEL, callProvider, platformKeys, type Provider 
 
 export type UseCase = "cv" | "cover_letter" | "ats" | "apply_kit" | "outreach" | "qualify" | "insight";
 export type GenerateOk = { ok: true; text: string; provider: Provider; model: string; keySource: "byok" | "platform"; remainingToday: number | null };
+/** Provider errors arrive as raw JSON with request ids. People need one plain sentence. */
+export function friendlyAiError(raw: string): string {
+  if (/401|403|invalid.*(api[- ]?key|x-api-key)|authentication|permission/i.test(raw)) return "The provider rejected the key. Check that you copied the whole key and that it is for this provider.";
+  if (/429|rate.?limit|quota|insufficient|billing|credit/i.test(raw)) return "The provider says this key is out of quota or rate limited. Check billing with the provider, or try again in a minute.";
+  if (/404|model/i.test(raw) && /not.?found|does not exist|unknown/i.test(raw)) return "The provider does not know that model name. Clear the model field to use the default.";
+  if (/timed? ?out|timeout|abort|ECONN|fetch failed|ENOTFOUND/i.test(raw)) return "The provider did not answer in time. Try again.";
+  if (/5\d\d|overloaded|unavailable/i.test(raw)) return "The provider is having trouble right now. Try again in a few minutes.";
+  return "The AI request failed. Try again, and if it keeps failing check your key in Settings.";
+}
+
 export type GenerateErr = { ok: false; error: string; needsKey?: boolean };
 
 const today = () => new Date().toISOString().slice(0, 10);
@@ -79,7 +89,7 @@ export async function generate(args: {
     await record(false).catch(() => {});
     const msg = e instanceof Error ? e.message : "The AI request failed.";
     const auth = /401|403|invalid.*key|authentication/i.test(msg);
-    return { ok: false, needsKey: auth && pick.source === "byok", error: auth && pick.source === "byok" ? `Your ${pick.provider} key was rejected. Check it in Settings.` : msg.slice(0, 300) };
+    return { ok: false, needsKey: auth && pick.source === "byok", error: auth && pick.source === "byok" ? `Your ${pick.provider} key was rejected. Check it in Settings.` : friendlyAiError(msg) };
   }
 }
 
@@ -89,6 +99,6 @@ export async function testKey(provider: Provider, key: string, model?: string | 
     await callProvider(provider, { apiKey: key, model: model || DEFAULT_MODEL[provider], system: "Reply with one word.", prompt: "Say OK.", maxTokens: 300, creative: false });
     return { ok: true };
   } catch (e) {
-    return { ok: false, error: e instanceof Error ? e.message.slice(0, 200) : "Test failed" };
+    return { ok: false, error: friendlyAiError(e instanceof Error ? e.message : "") };
   }
 }

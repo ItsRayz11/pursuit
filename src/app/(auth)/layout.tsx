@@ -1,6 +1,7 @@
 import Link from "next/link";
 import { PursuitMark } from "@/components/Nav";
 import { publicStats } from "@/lib/publicstats";
+import { shortLocation } from "@/lib/signals/normalize";
 
 export const dynamic = "force-dynamic";
 
@@ -23,7 +24,7 @@ export default async function AuthLayout({ children }: { children: React.ReactNo
         {s.latest.length > 0 && (
           <ul className="feedlist">
             {s.latest.slice(0, 5).map((p) => (
-              <li key={p.id}><b>{p.title}</b><span>{p.company}{p.location ? `, ${p.location}` : ""}</span></li>
+              <li key={p.id}><b>{p.title}</b><span>{p.company}{p.location ? `, ${shortLocation(p.location)}` : ""}</span></li>
             ))}
           </ul>
         )}

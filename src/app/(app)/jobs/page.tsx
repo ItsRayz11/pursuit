@@ -9,6 +9,7 @@ import { Pager } from "@/components/Pager";
 import { SaveButton } from "@/components/SaveButton";
 import { saveJobAction } from "./actions";
 import { requestNow } from "@/lib/time";
+import { jobSnippet, shortLocation } from "@/lib/signals/normalize";
 
 export const dynamic = "force-dynamic";
 export const metadata: Metadata = { title: "Jobs" };
@@ -63,11 +64,11 @@ export default async function JobsPage({ searchParams }: { searchParams: Promise
                 <Link href={`/jobs/${j.id}`} className="job-title">{j.title}</Link>
                 <div className="job-meta">
                   <b>{j.company}</b>
-                  {j.location && <span>{j.location}</span>}
+                  {j.location && <span>{shortLocation(j.location)}</span>}
                   {j.workType && !(j.location ?? "").toLowerCase().includes(j.workType) && <span className="pill">{cap(j.workType)}</span>}
                   {j.salary && <span className="pill ok">{j.salary}</span>}
                 </div>
-                {j.description && <p className="job-desc">{j.description}</p>}
+                {jobSnippet(j.description) && <p className="job-desc">{jobSnippet(j.description)}</p>}
                 <div className="job-foot">
                   <span className="sub">{j.source}{j.postedAt ? `, ${ago(j.postedAt.toISOString(), now)}` : `, seen ${ago(j.firstSeenAt.toISOString(), now)}`}</span>
                   {j.skills.length > 0 && <span className="skills">{j.skills.slice(0, 5).map((s) => <span key={s}>{s}</span>)}</span>}

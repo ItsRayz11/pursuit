@@ -44,7 +44,7 @@ export async function saveKeyAction(_p: Res, fd: FormData): Promise<Res> {
   const { provider, key } = p.data;
   const model = p.data.model || null;
   const t = await testKey(provider, key, model);
-  if (!t.ok) return { error: `The key did not work: ${t.error}` };
+  if (!t.ok) return { error: `The key did not work. ${t.error}` };
   const row = { encryptedKey: encryptSecret(key), last4: last4(key), model, enabled: true, lastTestStatus: "ok", lastTestedAt: new Date() };
   await db.insert(schema.providerKey).values({ workspaceId: c.workspaceId, provider, createdBy: c.userId, ...row })
     .onConflictDoUpdate({ target: [schema.providerKey.workspaceId, schema.providerKey.provider], set: row });

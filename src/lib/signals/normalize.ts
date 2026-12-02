@@ -49,9 +49,17 @@ export function freshnessFromDate(date: Date | string | null | undefined, now = 
 export const companyKey = (name: string) => name.trim().toLowerCase().replace(/\s+/g, " ").replace(/[.,]+$/, "");
 
 /** ATS boards report the board token ("aptoslabs") as the company; show something readable. */
+const BRAND_NAMES: Record<string, string> = {
+  openai: "OpenAI", scaleai: "Scale AI", aptoslabs: "Aptos Labs", mystenlabs: "Mysten Labs", magiceden: "Magic Eden",
+  opensea: "OpenSea", elevenlabs: "ElevenLabs", animocabrands: "Animoca Brands", jumpcrypto: "Jump Crypto",
+  nearfoundation: "NEAR Foundation", blockworks: "Blockworks", n8n: "n8n",
+};
+
 export function prettyCompany(name: string): string {
   const n = name.trim();
   if (!n) return "Unknown company";
+  const brand = BRAND_NAMES[n.toLowerCase()];
+  if (brand) return brand;
   if (/[A-Z ]/.test(n)) return n;
   return n.charAt(0).toUpperCase() + n.slice(1);
 }
@@ -73,4 +81,34 @@ export function safeDate(v: unknown, now = Date.now()): Date | null {
   if (Number.isNaN(t)) return null;
   if (t > now + 36e5) return null;
   return d;
+}
+
+/** Display-only cleanup for feed descriptions: scrapers often glue tag lists and labels in front of the real text. */
+export function jobSnippet(text: string | null | undefined): string {
+  if (!text) return "";
+  return text
+    .replace(/^Tags:\s[\s\S]*?Jobs(?=[A-Z][a-z])/, "")
+    .replace(/^About the job\s*/i, "")
+    .replace(/^Job description:\s*/i, "")
+    .trim();
+}
+
+/** Some feeds list every country a role is open to. Past four places it is noise, so show a count. */
+export function shortLocation(location: string | null | undefined): string {
+  if (!location) return "";
+  const parts = location.split(",").map((x) => x.trim()).filter(Boolean);
+  return parts.length > 4 ? `${parts.length} locations` : location;
+}
+
+/**
+ * Merges the outcome of many parallel fetches (one per board or channel). Partial failure keeps what loaded, but when
+ * every fetch failed the source itself failed, so the admin health table must not show it as OK with 0 posts.
+ */
+export function settledItems<T>(results: PromiseSettledResult<T[]>[]): T[] {
+  const failed = results.filter((r): r is PromiseRejectedResult => r.status === "rejected");
+  if (results.length > 0 && failed.length === results.length) {
+    const reason = failed[0].reason;
+    throw reason instanceof Error ? reason : new Error(String(reason));
+  }
+  return results.flatMap((r) => (r.status === "fulfilled" ? r.value : []));
 }

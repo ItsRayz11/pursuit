@@ -149,8 +149,10 @@ export function ForgotForm({ emailOn }: { emailOn: boolean }) {
   if (done) {
     return (
       <div className="authform">
-        <h1>Check your email</h1>
-        <p>If an account exists for <b>{done}</b>, a reset link is on its way. It works for one hour.</p>
+        <h1>{emailOn ? "Check your email" : "No email was sent"}</h1>
+        {emailOn
+          ? <p>If an account exists for <b>{done}</b>, a reset link is on its way. It works for one hour.</p>
+          : <p>Email sending is not set up on this server, so no reset link was sent to <b>{done}</b>. Ask the site owner to reset your password.</p>}
         <p className="sub"><Link href="/login">Back to sign in</Link></p>
       </div>
     );

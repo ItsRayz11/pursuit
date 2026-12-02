@@ -1,6 +1,7 @@
 // Ported from ItsRayz121/web3-career-hub lib/jobs.ts. Free, no-key public job feeds plus direct ATS boards and public Telegram
 // channels. Each source is listed in JOB_SOURCES; lib/signals/refresh.ts runs them, records per-source results and stores signals.
 import { createHash } from "node:crypto"
+import { settledItems } from "./normalize"
 export interface JobItem {
   id: string
   title: string
@@ -572,7 +573,7 @@ async function fetchGreenhouseBoard(token: string): Promise<JobItem[]> {
 
 async function parseGreenhouse(): Promise<JobItem[]> {
   const results = await Promise.allSettled(GREENHOUSE_BOARDS.map(fetchGreenhouseBoard))
-  return results.flatMap(r => r.status === 'fulfilled' ? r.value : [])
+  return settledItems(results)
 }
 
 interface LeverPosting {
@@ -620,7 +621,7 @@ async function fetchLeverCompany(slug: string): Promise<JobItem[]> {
 
 async function parseLever(): Promise<JobItem[]> {
   const results = await Promise.allSettled(LEVER_COMPANIES.map(fetchLeverCompany))
-  return results.flatMap(r => r.status === 'fulfilled' ? r.value : [])
+  return settledItems(results)
 }
 
 interface AshbyJob {
@@ -670,7 +671,7 @@ async function fetchAshbyBoard(boardName: string): Promise<JobItem[]> {
 
 async function parseAshby(): Promise<JobItem[]> {
   const results = await Promise.allSettled(ASHBY_BOARDS.map(fetchAshbyBoard))
-  return results.flatMap(r => r.status === 'fulfilled' ? r.value : [])
+  return settledItems(results)
 }
 
 // ── Telegram Job Channels (scraped directly from t.me/s/ — verified public) ───
@@ -756,7 +757,7 @@ async function parseTelegramJobs(): Promise<JobItem[]> {
   const results = await Promise.allSettled(
     TELEGRAM_JOB_CHANNELS.map(ch => parseTelegramChannel(ch.username, ch.label))
   )
-  return results.flatMap(r => r.status === 'fulfilled' ? r.value : [])
+  return settledItems(results)
 }
 
 // ── Twitter/X hiring-signal search (twitterapi.io, paid, optional) ───────────

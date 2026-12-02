@@ -76,10 +76,10 @@ export default async function Insights({ searchParams }: { searchParams: Promise
 
       {empty && (
         <section className="panel glass"><h2>Nothing to show yet</h2>
-          <p className="sub">Numbers appear as soon as leads are added or imported from the sheet. Nothing here is estimated.</p></section>
+          <p className="sub">Numbers appear as soon as {c.kind === "application" ? "applications" : "leads"} are added or imported. Nothing here is estimated.</p></section>
       )}
 
-      <Pipeline p={pipe} />
+      <Pipeline p={pipe} kind={c.kind} />
 
       <section className="panel glass">
         <h2>{periodLabel}</h2>

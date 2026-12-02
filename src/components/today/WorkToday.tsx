@@ -9,6 +9,7 @@ import { ago } from "@/lib/publicstats";
 import { statusLabel } from "@/lib/labels";
 import { TodayHeader } from "./ClientsToday";
 import { requestNow } from "@/lib/time";
+import { shortLocation } from "@/lib/signals/normalize";
 
 const L = schema.lead;
 
@@ -85,7 +86,7 @@ export async function WorkToday({ c }: { c: Ctx }) {
             : jobs.length === 0 ? <p className="sub">No new matches in the last 14 days for {keywords.slice(0, 3).join(", ")}.</p> : (
             <ul className="list">{jobs.map((j) => (
               <li key={j.id}>
-                <div><Link href={`/jobs/${j.id}`}>{j.title}</Link><span className="sub">{j.company}{j.location ? `, ${j.location}` : ""}</span></div>
+                <div><Link href={`/jobs/${j.id}`}>{j.title}</Link><span className="sub">{j.company}{j.location ? `, ${shortLocation(j.location)}` : ""}</span></div>
                 <span className="sub num">{ago((j.postedAt ?? j.firstSeenAt).toISOString(), now)}</span>
               </li>
             ))}</ul>

@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { cleanText, companyKey, freshnessFromDate, normalizeDomain, prettyCompany, safeDate } from "./normalize";
+import { cleanText, companyKey, freshnessFromDate, normalizeDomain, prettyCompany, safeDate, jobSnippet, shortLocation, settledItems } from "./normalize";
 import { toSignal } from "./refresh";
 
 describe("normalizeDomain", () => {
@@ -40,8 +40,11 @@ describe("text helpers", () => {
   });
   it("company names", () => {
     expect(companyKey("  Uniswap  Labs. ")).toBe("uniswap labs");
-    expect(prettyCompany("aptoslabs")).toBe("Aptoslabs");
+    expect(prettyCompany("aptoslabs")).toBe("Aptos Labs");
+    expect(prettyCompany("kraken")).toBe("Kraken");
     expect(prettyCompany("Coinbase Inc")).toBe("Coinbase Inc");
+    expect(prettyCompany("openai")).toBe("OpenAI");
+    expect(prettyCompany("scaleai")).toBe("Scale AI");
   });
 });
 
@@ -62,4 +65,27 @@ describe("toSignal", () => {
   it("skips items without a title", () => {
     expect(toSignal({ ...base, title: "  " })).toBeNull();
   });
+});
+
+describe("display cleanup", () => {
+  it("drops scraped boilerplate from descriptions", () => {
+    expect(jobSnippet("Tags: Web3 Jobs • Blockchain Jobs • Web3 Web3 JobsBlockstream was founded in 2014.")).toBe("Blockstream was founded in 2014.");
+    expect(jobSnippet("About the jobMercor connects talent.")).toBe("Mercor connects talent.");
+    expect(jobSnippet("Job Description: Build things.")).toBe("Build things.");
+    expect(jobSnippet("Plain text stays.")).toBe("Plain text stays.");
+    expect(jobSnippet(null)).toBe("");
+  });
+  it("shortens long location lists", () => {
+    expect(shortLocation("Berlin, Germany")).toBe("Berlin, Germany");
+    expect(shortLocation("Albania, Algeria, Angola, Antigua, Argentina, Armenia")).toBe("6 locations");
+    expect(shortLocation(null)).toBe("");
+  });
+});
+
+describe("settledItems", () => {
+  const ok: PromiseSettledResult<number[]> = { status: "fulfilled", value: [1] };
+  const bad: PromiseSettledResult<number[]> = { status: "rejected", reason: new Error("timeout") };
+  it("keeps partial results", () => expect(settledItems<number>([ok, bad])).toEqual([1]));
+  it("fails when everything failed", () => expect(() => settledItems<number>([bad, bad])).toThrow("timeout"));
+  it("treats an empty list as empty", () => expect(settledItems<number>([])).toEqual([]));
 });

@@ -8,6 +8,7 @@ import { ago } from "@/lib/publicstats";
 import { safeHref } from "@/lib/url";
 import { SaveButton } from "@/components/SaveButton";
 import { saveJobAction } from "../actions";
+import { jobSnippet, shortLocation } from "@/lib/signals/normalize";
 
 export const dynamic = "force-dynamic";
 
@@ -24,7 +25,7 @@ export default async function JobPage({ params }: { params: Promise<{ id: string
   return (
     <>
       <header className="top">
-        <div><h1>{s.title}</h1><p>{s.company}{s.location ? `, ${s.location}` : ""}</p></div>
+        <div><h1>{s.title}</h1><p>{s.company}{s.location ? `, ${shortLocation(s.location)}` : ""}</p></div>
         <Link className="chip" href="/jobs">Back to jobs</Link>
       </header>
       <section className="panel glass">
@@ -44,7 +45,7 @@ export default async function JobPage({ params }: { params: Promise<{ id: string
       </section>
       <section className="panel glass">
         <h2>Description</h2>
-        {s.description ? <p className="prose">{s.description}</p> : <p className="sub">The source only gives a short listing. Open the original post for the full description.</p>}
+        {jobSnippet(s.description) ? <p className="prose">{jobSnippet(s.description)}</p> : <p className="sub">The source only gives a short listing. Open the original post for the full description.</p>}
       </section>
     </>
   );

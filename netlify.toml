@@ -1,0 +1,9 @@
+# Netlify build settings. Next.js runs through Netlify's OpenNext adapter automatically (no plugin to install).
+# Every deploy applies pending database migrations first, the same as `vercel-build` does on Vercel.
+# DATABASE_URL and the other secrets are set in the Netlify UI (Site configuration > Environment variables), never here.
+[build]
+  command = "npx tsx scripts/migrate.mts && npm run build"
+  publish = ".next"
+
+[build.environment]
+  NODE_VERSION = "22"

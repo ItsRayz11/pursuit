@@ -45,7 +45,7 @@ export default async function AdminPage({ searchParams }: { searchParams: Promis
 
         <section className="panel glass">
           <h2>Configuration</h2>
-          <dl className="kv" style={{ gridTemplateColumns: "220px 1fr" }}>
+          <dl className="kv kv-wide">
             <dt>Email (verification, resets)</dt><dd>{emailEnabled() ? <span className="pill ok">On</span> : <span className="pill warn">Off: set RESEND_API_KEY and EMAIL_FROM</span>}</dd>
             <dt>Google sign-in</dt><dd>{googleEnabled() ? <span className="pill ok">On</span> : <span className="pill mute">Off: set GOOGLE_CLIENT_ID and GOOGLE_CLIENT_SECRET</span>}</dd>
             <dt>Platform AI keys</dt><dd>{platformKeys().length ? platformKeys().map((k) => <span key={k.provider} className="pill ok" style={{ marginRight: 4 }}>{k.provider}: {k.model}</span>) : <span className="pill warn">None: users need their own keys</span>}</dd>
