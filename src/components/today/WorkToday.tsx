@@ -8,6 +8,7 @@ import { matchingJobs } from "@/lib/signals/query";
 import { ago } from "@/lib/publicstats";
 import { statusLabel } from "@/lib/labels";
 import { TodayHeader } from "./ClientsToday";
+import { requestNow } from "@/lib/time";
 
 const L = schema.lead;
 
@@ -35,7 +36,7 @@ export async function WorkToday({ c }: { c: Ctx }) {
   const keywords = [...(profile?.targetKeywords ?? []), data.profile?.target_role ?? "", ...(data.skills ?? []).slice(0, 6).map((s) => s.name)].filter(Boolean);
   const jobs = await matchingJobs(keywords, 6);
   const hasProfile = Boolean(data.profile?.full_name);
-  const now = Date.now();
+  const now = requestNow();
   const fresh = m.total === 0;
 
   return (

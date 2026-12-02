@@ -1,5 +1,5 @@
 "use client";
-import { useActionState, useEffect, useRef, useState } from "react";
+import { useActionState, useRef, useState } from "react";
 import { useFormStatus } from "react-dom";
 import type { R } from "@/app/(app)/actions";
 
@@ -15,17 +15,18 @@ export function ActionForm({
   action: (prev: R, fd: FormData) => Promise<R>;
   children: React.ReactNode; className?: string; resetOnOk?: boolean; onOk?: () => void;
 }) {
-  const [state, run] = useActionState(action, undefined);
   const ref = useRef<HTMLFormElement>(null);
+  // One request id per logical submission: a retry after a failure reuses it (the server dedupes), a success rotates it.
   const [reqId, setReqId] = useState(rid);
-  const okRef = useRef(onOk);
-  okRef.current = onOk;
-  useEffect(() => {
-    if (!state?.ok) return;
-    if (resetOnOk) ref.current?.reset();
-    setReqId(rid());
-    okRef.current?.();
-  }, [state, resetOnOk]);
+  const [state, run] = useActionState(async (prev: R, fd: FormData) => {
+    const r = await action(prev, fd);
+    if (r?.ok) {
+      setReqId(rid());
+      if (resetOnOk) ref.current?.reset();
+      onOk?.();
+    }
+    return r;
+  }, undefined);
   return (
     <form ref={ref} action={run} className={className}>
       <input type="hidden" name="requestId" value={reqId} />

@@ -1,0 +1,17 @@
+{
+  "name": "pursuit-telegram-worker",
+  "version": "1.0.0",
+  "description": "Scans your Telegram channels for job posts and sends them to the Pursuit feed",
+  "main": "scraper.js",
+  "type": "module",
+  "scripts": {
+    "start": "node scraper.js",
+    "interactive": "node scraper.js --interactive"
+  },
+  "dependencies": {
+    "telegram": "^2.26.22",
+    "input": "^1.0.1",
+    "dotenv": "^16.4.5"
+  },
+  "private": true
+}

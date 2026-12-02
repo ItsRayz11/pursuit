@@ -7,6 +7,7 @@ import { requireCtx, type Ctx } from "@/lib/session";
 import { EngineError, assignLead } from "@/lib/engine";
 import { newToken, sha256 } from "@/lib/tokens";
 import { readSettings } from "@/lib/schedule";
+import { actionEmail, emailEnabled, sendEmail } from "@/lib/email";
 import type { R } from "../actions";
 
 const uuid = z.string().uuid();
@@ -41,8 +42,11 @@ export async function inviteAction(_p: R, fd: FormData): Promise<R> {
   if (!p.success) return { error: p.error.issues[0].message };
   try {
     const c = await admin();
-    const [existing] = await db.select({ id: schema.user.id }).from(schema.user).where(sql`lower(${schema.user.email}) = ${p.data.email}`);
-    if (existing) return { error: "That email already has an account." };
+    // People with an account elsewhere can be invited too; they accept while signed in. Only current members are refused.
+    const [member] = await db.select({ id: schema.workspaceMember.id }).from(schema.workspaceMember)
+      .innerJoin(schema.user, eq(schema.user.id, schema.workspaceMember.userId))
+      .where(and(eq(schema.workspaceMember.workspaceId, c.workspaceId), eq(schema.workspaceMember.active, true), sql`lower(${schema.user.email}) = ${p.data.email}`));
+    if (member) return { error: "That person is already in this workspace." };
     const token = newToken();
     await db.update(schema.invite).set({ revokedAt: new Date() })
       .where(and(eq(schema.invite.workspaceId, c.workspaceId), sql`lower(${schema.invite.email}) = ${p.data.email}`, isNull(schema.invite.acceptedAt), isNull(schema.invite.revokedAt)));
@@ -52,7 +56,10 @@ export async function inviteAction(_p: R, fd: FormData): Promise<R> {
     });
     await db.insert(schema.auditLog).values({ workspaceId: c.workspaceId, actorId: c.userId, action: "invite.create", entity: "invite", data: { email: p.data.email, role: p.data.role } });
     const base = (process.env.BETTER_AUTH_URL ?? "").replace(/\/$/, "");
-    return ok("Invitation created. Copy the link now. It is shown once and expires in 7 days.", { link: `${base}/accept?token=${token}` });
+    const link = `${base}/accept?token=${token}`;
+    const m = actionEmail(`Join ${c.workspaceName} on Pursuit`, `${c.name} invited you to the ${c.workspaceName} workspace. The link works for 7 days.`, "Accept invitation", link);
+    const sent = emailEnabled() ? (await sendEmail(p.data.email, `${c.name} invited you to Pursuit`, m.text, m.html)).ok : false;
+    return ok(sent ? "Invitation emailed. You can also copy the link below; it expires in 7 days." : "Invitation created. Copy the link now and send it yourself. It is shown once and expires in 7 days.", { link });
   } catch (e) { return fail(e); }
 }
 

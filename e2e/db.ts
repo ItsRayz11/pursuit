@@ -1,21 +1,12 @@
-import { neon } from "@neondatabase/serverless";
+import { Pool } from "pg";
 import { readFileSync } from "node:fs";
 
 const url = readFileSync(".env.staging", "utf8").match(/^DATABASE_URL=(.*)$/m)![1].trim();
-// Hard guard: refuse to touch the production endpoint.
-if (url.includes("ep-long-fire")) throw new Error("e2e must never run against the production database");
-const sql = neon(url);
+// Hard guard: end-to-end tests wipe tables, so they only ever run against the local test database.
+if (!/localhost|127\.0\.0\.1/.test(url)) throw new Error("e2e must only run against the local test database (.env.staging)");
+const pool = new Pool({ connectionString: url, max: 3 });
 
-/** Test-harness query helper. Retries transient network errors only (the app itself is not retried). */
 export async function q<T = Record<string, unknown>>(text: string, params: unknown[] = []): Promise<T[]> {
-  let last: unknown;
-  for (let i = 0; i < 4; i++) {
-    try { return (await sql.query(text, params)) as T[]; }
-    catch (e) {
-      last = e;
-      if (!/fetch failed|ECONN|ETIMEDOUT|ENOTFOUND|socket/i.test(String((e as Error).message))) throw e;
-      await new Promise((r) => setTimeout(r, 800 * (i + 1)));
-    }
-  }
-  throw last;
+  return (await pool.query(text, params)).rows as T[];
 }
+export const E2E_DB_URL = url;

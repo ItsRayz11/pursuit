@@ -1,17 +1,6 @@
 // Ported from ItsRayz121/web3-career-hub lib/jobs.ts. Free, no-key public job feeds plus direct ATS boards and public Telegram
 // channels. Each source is listed in JOB_SOURCES; lib/signals/refresh.ts runs them, records per-source results and stores signals.
-/* eslint-disable @typescript-eslint/no-explicit-any */
 import { createHash } from "node:crypto"
-// Aggregates live job listings from many free, no-auth-required sources plus
-// a handful of direct-ATS company boards (Greenhouse / Lever / Ashby) curated
-// from the Web3/crypto + top-tech target lists used by the sibling lead-gen
-// project (G:\Leads Generator\config\target-companies). Shared by the public
-// /api/jobs route (per-request, cache-window revalidate) and the daily
-// /api/cron/refresh-jobs route, which forces a fetch of every source at least
-// once every 24h even if nobody visits the site in between.
-
-import { unstable_cache } from 'next/cache'
-
 export interface JobItem {
   id: string
   title: string
@@ -252,7 +241,7 @@ async function parseWeWorkRemotely(): Promise<JobItem[]> {
     const res = await fetch('https://weworkremotely.com/remote-jobs.rss', { headers: UA, signal: AbortSignal.timeout(15_000) })
     const text = await res.text()
     const items = text.match(/<item>([\s\S]*?)<\/item>/g) || []
-    return items.slice(0, 50).map((item, idx) => {
+    return items.slice(0, 50).map((item) => {
       const title = extractXml(item, 'title')
       const link = extractXml(item, 'link')
       const desc = extractXml(item, 'description').replace(/<[^>]*>/g, '').slice(0, 300)
@@ -283,7 +272,7 @@ async function parseRozeePk(): Promise<JobItem[]> {
     const res = await fetch('https://rozee.pk/rss/jobs.xml', { headers: UA, signal: AbortSignal.timeout(15_000) })
     const text = await res.text()
     const items = text.match(/<item>([\s\S]*?)<\/item>/g) || []
-    return items.slice(0, 50).map((item, idx) => {
+    return items.slice(0, 50).map((item) => {
       const title = extractXml(item, 'title')
       const link = extractXml(item, 'link')
       const desc = extractXml(item, 'description').replace(/<[^>]*>/g, '').slice(0, 300)
@@ -315,7 +304,7 @@ async function parseFreelancer(): Promise<JobItem[]> {
     const res = await fetch('https://www.freelancer.com/jobs/rss/', { headers: UA, signal: AbortSignal.timeout(15_000) })
     const text = await res.text()
     const items = text.match(/<item>([\s\S]*?)<\/item>/g) || []
-    return items.slice(0, 50).map((item, idx) => {
+    return items.slice(0, 50).map((item) => {
       const title = extractXml(item, 'title')
       const link = extractXml(item, 'link')
       const desc = extractXml(item, 'description').replace(/<[^>]*>/g, '').slice(0, 300)
@@ -381,7 +370,7 @@ async function parseWeb3Career(): Promise<JobItem[]> {
     const text = await res.text()
     if (!text.includes('<item>')) return []
     const items = text.match(/<item>([\s\S]*?)<\/item>/g) || []
-    return items.slice(0, 50).map((item, idx) => {
+    return items.slice(0, 50).map((item) => {
       const title = extractXml(item, 'title')
       const link = extractXml(item, 'link')
       const desc = extractXml(item, 'description').replace(/<[^>]*>/g, '').slice(0, 300)
@@ -413,7 +402,7 @@ async function parseCryptoJobsList(): Promise<JobItem[]> {
     const text = await res.text()
     if (!text.includes('<item>')) return []
     const items = text.match(/<item>([\s\S]*?)<\/item>/g) || []
-    return items.slice(0, 60).map((item, idx) => {
+    return items.slice(0, 60).map((item) => {
       const title = extractXml(item, 'title')
       const link = extractXml(item, 'link')
       const desc = extractXml(item, 'description').replace(/<[^>]*>/g, '').slice(0, 300)
@@ -447,7 +436,7 @@ async function parseReliefWebPakistan(): Promise<JobItem[]> {
     const text = await res.text()
     if (!text.includes('<item>')) return []
     const items = text.match(/<item>([\s\S]*?)<\/item>/g) || []
-    return items.slice(0, 50).map((item, idx) => {
+    return items.slice(0, 50).map((item) => {
       const title = extractXml(item, 'title')
       const link = extractXml(item, 'link')
       const pubDate = extractXml(item, 'pubDate')

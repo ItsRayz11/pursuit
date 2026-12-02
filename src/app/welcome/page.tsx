@@ -3,6 +3,7 @@ import Link from "next/link";
 import { PursuitMark } from "@/components/Nav";
 import { ago, publicStats } from "@/lib/publicstats";
 import { FeedReader } from "./FeedReader";
+import { requestNow } from "@/lib/time";
 
 export const revalidate = 600;
 export const metadata: Metadata = {
@@ -14,7 +15,7 @@ const fmt = (n: number) => n.toLocaleString("en-US");
 
 export default async function Welcome() {
   const s = await publicStats();
-  const now = Date.now();
+  const now = requestNow();
   const agoMap = Object.fromEntries(s.latest.map((p) => [p.id, ago(p.postedAt, now)]));
   return (
     <div className="land">

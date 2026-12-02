@@ -19,6 +19,10 @@ export const metadata: Metadata = { title: "Settings" };
 
 const ZONES = (() => { try { return Intl.supportedValuesOf("timeZone"); } catch { return ["UTC", "Asia/Karachi", "Asia/Dubai", "Europe/London", "America/New_York"]; } })();
 
+function N({ name, label, value, unit }: { name: string; label: string; value: number; unit: string }) {
+  return <label className="field"><span>{label}</span><input type="number" name={name} defaultValue={value} min={0} step="any" required /><small className="sub">{unit}</small></label>;
+}
+
 export default async function SettingsPage() {
   const c = await requireCtx();
   const mgr = canManage(c);
@@ -36,9 +40,6 @@ export default async function SettingsPage() {
   const limit = platformDailyLimit();
   const hasPlatform = platformKeys().length > 0;
 
-  const N = ({ name, label, value, unit }: { name: string; label: string; value: number; unit: string }) => (
-    <label className="field"><span>{label}</span><input type="number" name={name} defaultValue={value} min={0} step="any" required /><small className="sub">{unit}</small></label>
-  );
 
   return (
     <>

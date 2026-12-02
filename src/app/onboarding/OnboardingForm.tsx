@@ -1,12 +1,14 @@
 "use client";
-import { useActionState, useEffect, useState } from "react";
+import { useActionState, useSyncExternalStore } from "react";
 import { Briefcase, Radar } from "lucide-react";
 import { finishOnboardingAction } from "./actions";
 
+const noop = () => () => {};
+const browserZone = () => Intl.DateTimeFormat().resolvedOptions().timeZone || "UTC";
+
 export function OnboardingForm({ defaultName }: { defaultName: string }) {
   const [state, action, pending] = useActionState(finishOnboardingAction, undefined);
-  const [tz, setTz] = useState("UTC");
-  useEffect(() => setTz(Intl.DateTimeFormat().resolvedOptions().timeZone || "UTC"), []);
+  const tz = useSyncExternalStore(noop, browserZone, () => "UTC");
   return (
     <form action={action} className="authform onb">
       <h1>What are you here for first?</h1>
@@ -23,7 +25,7 @@ export function OnboardingForm({ defaultName }: { defaultName: string }) {
         </label>
       </fieldset>
       <label className="field"><span>Workspace name</span><input type="text" name="name" required maxLength={80} defaultValue={defaultName} /></label>
-      <label className="field"><span>Time zone</span><input type="text" name="timezone" value={tz} onChange={(e) => setTz(e.target.value)} /></label>
+      <label className="field"><span>Time zone</span><input key={tz} type="text" name="timezone" defaultValue={tz} /></label>
       <p className="err" role="alert">{state?.error}</p>
       <button className="btn" disabled={pending}>{pending ? "Setting up" : "Continue"}</button>
     </form>

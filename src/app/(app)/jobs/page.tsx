@@ -8,6 +8,7 @@ import { safeHref } from "@/lib/url";
 import { Pager } from "@/components/Pager";
 import { SaveButton } from "@/components/SaveButton";
 import { saveJobAction } from "./actions";
+import { requestNow } from "@/lib/time";
 
 export const dynamic = "force-dynamic";
 export const metadata: Metadata = { title: "Jobs" };
@@ -21,7 +22,7 @@ export default async function JobsPage({ searchParams }: { searchParams: Promise
   const f = { q: one(sp.q), sector: one(sp.sector), work: one(sp.work), source: one(sp.source), days: Number(one(sp.days)) || 30, page: Number(one(sp.page)) || 1 };
   const [res, sources] = await Promise.all([searchJobs(f), jobSources()]);
   const saved = await savedSignalIds(c.workspaceId, "application", res.rows.map((r) => r.id));
-  const now = Date.now();
+  const now = requestNow();
   const params = { q: f.q, sector: f.sector, work: f.work, source: f.source, days: f.days !== 30 ? String(f.days) : undefined };
 
   return (

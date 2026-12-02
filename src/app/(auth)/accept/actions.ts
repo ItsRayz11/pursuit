@@ -2,7 +2,7 @@
 import { cookies } from "next/headers";
 import { redirect } from "next/navigation";
 import { and, eq, isNull, sql } from "drizzle-orm";
-import { db, schema } from "@/db";
+import { schema } from "@/db";
 import { dbTx } from "@/db/tx";
 import { findInvite } from "@/lib/auth";
 import { WS_COOKIE, getSession } from "@/lib/session";

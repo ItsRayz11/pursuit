@@ -1,0 +1,32 @@
+# Daily: scans the Telegram channels your account follows for job posts and sends public-channel matches to Pursuit.
+# Secrets: TG_API_ID, TG_API_HASH, TG_PHONE, TG_SESSION (run `node scraper.js --export-session` locally once), APP_URL, INGEST_SECRET.
+name: telegram-signals
+on:
+  schedule:
+    - cron: "0 4 * * *" # 09:00 Pakistan time
+  workflow_dispatch:
+jobs:
+  scrape:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    defaults:
+      run:
+        working-directory: workers/telegram
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+      - run: npm install --no-audit --no-fund
+      - name: Scan and send
+        env:
+          TG_API_ID: ${{ secrets.TG_API_ID }}
+          TG_API_HASH: ${{ secrets.TG_API_HASH }}
+          TG_PHONE: ${{ secrets.TG_PHONE }}
+          TG_SESSION: ${{ secrets.TG_SESSION }}
+          APP_URL: ${{ secrets.APP_URL }}
+          INGEST_SECRET: ${{ secrets.INGEST_SECRET }}
+          DAYS_BACK: "1"
+        run: |
+          test -n "$TG_SESSION" || { echo "TG_SESSION secret is missing; skipping."; exit 0; }
+          node scraper.js

@@ -1,7 +1,7 @@
 "use client";
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
-import { useEffect, useState, useTransition } from "react";
+import { useState, useTransition } from "react";
 import {
   BarChart3, Bell, BellRing, Briefcase, Compass, FileText, Home, LogOut, Menu, Radar, Settings, Shield, Sheet, Upload, UserRound,
   Users, UsersRound, X, type LucideIcon,
@@ -114,8 +114,9 @@ export function TabBar(p: Props) {
   const on = useActive();
   const router = useRouter();
   const pathname = usePathname();
-  const [open, setOpen] = useState(false);
-  useEffect(() => setOpen(false), [pathname]);
+  const [openOn, setOpenOn] = useState<string | null>(null);
+  const open = openOn === pathname;
+  const setOpen = (v: boolean) => setOpenOn(v ? pathname : null);
   const { main, shared } = itemsFor(p.mode, p.isManager, p.isAdmin);
   const tabs = main.filter((i) => i.tab).slice(0, 4);
   const rest = [...main.filter((i) => !tabs.includes(i)), ...shared];

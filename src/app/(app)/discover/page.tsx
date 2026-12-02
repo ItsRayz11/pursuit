@@ -12,6 +12,7 @@ import { SaveButton } from "@/components/SaveButton";
 import { RefreshFeedButton } from "@/components/RefreshFeedButton";
 import { addCompanyLeadAction } from "../jobs/actions";
 import { workspaceServices } from "@/lib/workspace-settings";
+import { requestNow } from "@/lib/time";
 
 export const dynamic = "force-dynamic";
 export const metadata: Metadata = { title: "Discover" };
@@ -31,7 +32,7 @@ export default async function DiscoverPage({ searchParams }: { searchParams: Pro
       .where(and(eq(schema.lead.workspaceId, c.workspaceId), eq(schema.lead.kind, "client"), inArray(sql`lower(${schema.lead.company})`, keys))) : [],
   ]);
   const have = new Map(existing.map((e) => [e.k, e.id]));
-  const now = Date.now();
+  const now = requestNow();
   const scored = res.rows.map((r) => {
     const ps = posts.get(r.key) ?? [];
     const domain = ps.map((p) => normalizeDomain(p.url)).find((d) => d && !BOARD.test(d)) ?? null;

@@ -40,7 +40,7 @@ function viewFilter(view: View, c: Ctx): SQL | undefined {
 }
 
 /** Open leads joined to their single pending task. Overdue is derived from the clock, not stored. */
-const openBase = (c: Ctx) =>
+const openBase = () =>
   db.select({
     leadId: L.id, name: L.name, phone: L.phoneRaw, source: L.source, ownerId: L.ownerId, owner: M.displayName,
     leadStep: L.followUpStep, status: L.status, attempts: L.followUpAttempts, lastResult: L.lastResult, priority: L.priority,
@@ -61,7 +61,7 @@ export async function listFollowUps(c: Ctx, o: { view: View; q?: string; sort?: 
     q ? or(ilike(L.name, `%${q}%`), digits.length >= 3 ? ilike(L.phoneNorm, `%${digits}%`) : undefined) : undefined,
   );
   const order = o.sort === "-due" ? [sql`${T.dueAt} desc nulls last`] : o.sort === "name" ? [asc(L.name)] : o.sort === "owner" ? [asc(M.displayName), sql`${T.dueAt} asc nulls last`] : [sql`${T.dueAt} asc nulls last`, desc(L.acquiredAt)];
-  return openBase(c).where(where).orderBy(...order).limit(300);
+  return openBase().where(where).orderBy(...order).limit(300);
 }
 
 export async function listCompleted(c: Ctx, o: { q?: string; ownerId?: string }) {

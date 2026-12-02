@@ -5,6 +5,7 @@ import { FileText, Plus, ScanSearch } from "lucide-react";
 import { db, schema } from "@/db";
 import { requireCtx } from "@/lib/session";
 import { ago } from "@/lib/publicstats";
+import { requestNow } from "@/lib/time";
 
 export const dynamic = "force-dynamic";
 export const metadata: Metadata = { title: "Documents" };
@@ -16,7 +17,7 @@ export default async function DocumentsPage() {
   const docs = await db.select({ id: schema.document.id, kind: schema.document.kind, title: schema.document.title, at: schema.document.createdAt })
     .from(schema.document).where(and(eq(schema.document.userId, c.userId), eq(schema.document.workspaceId, c.workspaceId)))
     .orderBy(desc(schema.document.createdAt)).limit(200);
-  const now = Date.now();
+  const now = requestNow();
   return (
     <>
       <header className="top">

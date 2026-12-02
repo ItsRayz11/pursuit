@@ -13,7 +13,8 @@
     "test": "vitest run",
     "e2e": "playwright test",
     "typecheck": "tsc --noEmit",
-    "signals:refresh": "tsx --conditions=react-server --tsconfig tsconfig.json scripts/refresh-signals.mts"
+    "signals:refresh": "tsx --conditions=react-server --tsconfig tsconfig.json scripts/refresh-signals.mts",
+    "vercel-build": "tsx scripts/migrate.mts && next build"
   },
   "dependencies": {
     "@anthropic-ai/sdk": "^1.15.0",
@@ -49,5 +50,8 @@
     "typescript": "^5",
     "vite": "^8.3.5",
     "vitest": "^5.1.0"
+  },
+  "engines": {
+    "node": ">=22"
   }
 }

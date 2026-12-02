@@ -10,7 +10,7 @@ export function LeadLink({ id, className, style, children }: { id: string; class
     <Link href={`/leads/${id}`} className={className} style={style}
       onClick={(e) => {
         // A full-page load skips the pop-up. Ctrl/Cmd/Shift-click still opens a new tab/window the normal way.
-        if (readPref() === "page" && !e.metaKey && !e.ctrlKey && !e.shiftKey && e.button === 0) { e.preventDefault(); window.location.href = `/leads/${id}`; }
+        if (readPref() === "page" && !e.metaKey && !e.ctrlKey && !e.shiftKey && e.button === 0) { e.preventDefault(); window.location.assign(new URL(`/leads/${id}`, window.location.origin).href); }
       }}>{children}</Link>
   );
 }

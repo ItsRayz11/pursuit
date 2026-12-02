@@ -54,3 +54,5 @@ next-env.d.ts
 
 # local postgres data
 /.pgdata
+/e2e/.owner.json
+/e2e/.ben.json

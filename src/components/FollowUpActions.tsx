@@ -37,8 +37,13 @@ export function QuickActions({ leadId, name, phone, disabled, compact }: { leadI
   const [channel, setChannel] = useState<string>("call");
   const [outcome, setOutcome] = useState<string>("");
   const [when, setWhen] = useState("");
+  const [cb, setCb] = useState({ min: "", def: "" });
   const digits = normalizePhone(phone);
-  const launch = (c: string) => { setChannel(c); setOpen(true); };
+  const launch = (c: string) => {
+    const now = Date.now();
+    setCb({ min: localInput(new Date(now)), def: localInput(new Date(now + 86400000)) });
+    setChannel(c); setOpen(true);
+  };
 
   return (
     <>
@@ -58,8 +63,8 @@ export function QuickActions({ leadId, name, phone, disabled, compact }: { leadI
               <div className="opt">{OUTCOMES.map(([v, l]) => <label key={v}><input type="radio" name="outcome" value={v} required checked={outcome === v} onChange={() => setOutcome(v)} /><span>{l}</span></label>)}</div></fieldset>
             {outcome === "callback_requested" && (
               <label className="field"><span>Call back at</span>
-                <input type="datetime-local" required min={localInput(new Date())} defaultValue={localInput(new Date(Date.now() + 86400000))} onChange={(e) => setWhen(toIso(e.target.value))} />
-                <input type="hidden" name="nextAt" value={when || toIso(localInput(new Date(Date.now() + 86400000)))} /></label>
+                <input type="datetime-local" required min={cb.min} defaultValue={cb.def} onChange={(e) => setWhen(toIso(e.target.value))} />
+                <input type="hidden" name="nextAt" value={when || toIso(cb.def)} /></label>
             )}
             <label className="field"><span>Notes (optional)</span><textarea name="notes" maxLength={2000} /></label>
             <p className="sub">{outcome === "no_answer" ? "The lead stays open and a retry is scheduled." : outcome === "converted" || outcome === "not_interested" || outcome === "dropped" ? "This closes the lead." : "The next follow-up is scheduled for you."}</p>

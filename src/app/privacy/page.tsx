@@ -19,7 +19,7 @@ export default function Privacy() {
       <h2>AI features</h2>
       <p>When you use a writing or scoring tool, the relevant profile, job or lead text is sent to the AI provider that runs it (your own key, or the platform key). Providers process it under their own terms. Nothing is sent unless you press the button.</p>
       <h2>Who can see your data</h2>
-      <p>Members of a workspace see that workspace's records according to their role. The platform operator can see account-level information (email, sign-up date, usage counts) to run and protect the service.</p>
+      <p>Members of a workspace see that workspace&apos;s records according to their role. The platform operator can see account-level information (email, sign-up date, usage counts) to run and protect the service.</p>
       <h2>Deleting your data</h2>
       <p>Workspace admins can delete records at any time. To delete your account and personal workspace, contact the operator from the email on your account.</p>
     </article>

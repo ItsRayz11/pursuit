@@ -1,32 +1,28 @@
 import { defineConfig, devices } from "@playwright/test";
-import { readFileSync } from "node:fs";
+import { E2E_DB_URL } from "./e2e/db";
 
-// Tests run against an isolated Neon branch (".env.staging"), never the production database.
-const stagingUrl = readFileSync(".env.staging", "utf8").match(/^DATABASE_URL=(.*)$/m)![1].trim();
-export const E2E = {
-  base: "http://localhost:3100",
-  ownerEmail: "owner@e2e.test",
-  setupToken: "e2e-setup-token-0123456789",
-  cron: "e2e-cron-secret-0123456789",
-};
+// Runs against a production build and the local test database (.env.staging, see scripts/dev-db.mts). Never production.
+export const E2E = { base: "http://localhost:3100", owner: "owner@e2e.test", cron: "e2e-cron-secret-0123456789", ingest: "e2e-ingest-secret-0123456789" };
 
 export default defineConfig({
   testDir: "./e2e",
   workers: 1,
   fullyParallel: false,
-  timeout: 150_000,
-  expect: { timeout: 30_000 },
-  reporter: [["list"], ["json", { outputFile: "e2e/results.json" }]],
+  timeout: 90_000,
+  expect: { timeout: 20_000 },
+  reporter: [["list"]],
   globalSetup: "./e2e/global-setup.ts",
   use: { baseURL: E2E.base, trace: "retain-on-failure", screenshot: "only-on-failure", ...devices["Desktop Chrome"], viewport: { width: 1440, height: 900 } },
   webServer: {
     command: "npx next build && npx next start -p 3100",
-    url: `${E2E.base}/login`,
+    url: `${E2E.base}/welcome`,
     timeout: 600_000,
     reuseExistingServer: false,
     env: {
-      DATABASE_URL: stagingUrl, BETTER_AUTH_URL: E2E.base, BETTER_AUTH_SECRET: "e2e-auth-secret-0123456789-0123456789",
-      OWNER_EMAIL: E2E.ownerEmail, SETUP_TOKEN: E2E.setupToken, CRON_SECRET: E2E.cron, TOKEN_ENCRYPTION_KEY: "e2e", WEBHOOK_URL: "",
+      DATABASE_URL: E2E_DB_URL, BETTER_AUTH_URL: E2E.base, BETTER_AUTH_SECRET: "e2e-auth-secret-0123456789-0123456789",
+      OWNER_EMAIL: E2E.owner, CRON_SECRET: E2E.cron, INGEST_SECRET: E2E.ingest, TOKEN_ENCRYPTION_KEY: "e2e-token-key-0123456789abcdef",
+      PLATFORM_AI_DAILY_LIMIT: "2", PURSUIT_DISABLE_FEED_REFRESH: "1",
+      ANTHROPIC_API_KEY: "", OPENAI_API_KEY: "", GOOGLE_AI_API_KEY: "", OPENROUTER_API_KEY: "", RESEND_API_KEY: "", GOOGLE_CLIENT_ID: "",
     },
   },
 });

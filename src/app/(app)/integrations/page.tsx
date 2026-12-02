@@ -2,6 +2,7 @@ import { and, desc, eq, inArray, isNull, ne, sql } from "drizzle-orm";
 import { notFound } from "next/navigation";
 import { db, schema } from "@/db";
 import { canManage, requireCtx } from "@/lib/session";
+import { workspaceSettings } from "@/lib/workspace-settings";
 import { ActionForm, Submit } from "@/components/ActionForm";
 import { serviceAccountConfigured, serviceAccountEmail } from "@/lib/sheetsapi";
 import { parseSheetUrl } from "@/lib/sheetparse";
@@ -19,6 +20,7 @@ const fmt = (d: Date | null, tz: string) => (d ? d.toLocaleString([], { timeZone
 
 export default async function IntegrationsPage({ searchParams }: { searchParams: Promise<Record<string, string | string[] | undefined>> }) {
   const c = await requireCtx();
+  const sheetsAllowed = Boolean((await workspaceSettings(c.workspaceId)).sheetsServiceAccount);
   const sp = await searchParams;
   const previewId = sp.preview;
   const sheetParam = typeof sp.sheet === "string" ? sp.sheet.trim() : "";
@@ -96,7 +98,8 @@ export default async function IntegrationsPage({ searchParams }: { searchParams:
 
   return (
     <>
-      <header className="top"><div><h1>Integrations</h1><p>Google Sheets feeds new leads in. In two-way mode, edits made in the CRM are written back to the sheet. Leads are never deleted when a row disappears.</p></div></header>
+      <header className="top"><div><h1>Google Sheets</h1><p>A live sheet feeds new leads in. In two-way mode, edits made here are written back to the sheet. Leads are never deleted when a row disappears.</p></div></header>
+      {!sheetsAllowed && <p className="note-warn">Live sheet sync is not enabled for this workspace yet. It reads through a shared Google account, so the platform admin approves it per workspace. Until then, use <a href="/import?kind=client">Import</a> with a CSV or Excel download of the sheet.</p>}
 
       <section className="panel glass" aria-labelledby="start-here">
         <h2 id="start-here">Start here {nextStep === -1 ? <span className="pill ok">All set</span> : <span className="pill warn">Step {nextStep + 1} of {steps.length}</span>}</h2>

@@ -30,13 +30,15 @@ export async function platformStats() {
   return { users: u, workspaces: w.total, leads: l, signals: s, ai: a };
 }
 
+// Correlated subqueries below name the outer column literally ("user"."id"): in a SELECT list Drizzle renders ${U.id} as a bare
+// "id", which a subquery resolves to its own table id. That silently produced wrong counts before.
 export async function adminUsers(q: string) {
   const U = schema.user;
   const like = q ? `%${q.replace(/[%_\\]/g, (c) => `\\${c}`)}%` : null;
   return db.select({
     id: U.id, name: U.name, email: U.email, role: U.platformRole, disabledAt: U.disabledAt, createdAt: U.createdAt, verified: U.emailVerified,
-    workspaces: sql<number>`(select count(*)::int from workspace_member m where m.user_id = ${U.id} and m.active)`,
-    lastSeen: sql<Date | null>`(select max(s.updated_at) from session s where s.user_id = ${U.id})`,
+    workspaces: sql<number>`(select count(*)::int from workspace_member m where m.user_id = "user"."id" and m.active)`,
+    lastSeen: sql<Date | null>`(select max(s.updated_at) from session s where s.user_id = "user"."id")`,
   }).from(U).where(like ? or(ilike(U.email, like), ilike(U.name, like)) : undefined).orderBy(desc(U.createdAt)).limit(100);
 }
 
@@ -44,10 +46,10 @@ export async function adminWorkspaces() {
   const W = schema.workspace;
   return db.select({
     id: W.id, name: W.name, createdAt: W.createdAt, settings: W.settings,
-    owner: sql<string | null>`(select u.email from "user" u where u.id = ${W.ownerUserId})`,
-    members: sql<number>`(select count(*)::int from workspace_member m where m.workspace_id = ${W.id} and m.active)`,
-    leads: sql<number>`(select count(*)::int from lead l where l.workspace_id = ${W.id})`,
-    ai7: sql<number>`(select count(*)::int from ai_usage a where a.workspace_id = ${W.id} and a.created_at > now() - interval '7 days')`,
+    owner: sql<string | null>`(select u.email from "user" u where u.id = "workspace"."owner_user_id")`,
+    members: sql<number>`(select count(*)::int from workspace_member m where m.workspace_id = "workspace"."id" and m.active)`,
+    leads: sql<number>`(select count(*)::int from lead l where l.workspace_id = "workspace"."id")`,
+    ai7: sql<number>`(select count(*)::int from ai_usage a where a.workspace_id = "workspace"."id" and a.created_at > now() - interval '7 days')`,
   }).from(W).orderBy(desc(W.createdAt)).limit(100);
 }
 
@@ -61,6 +63,6 @@ export async function aiUsageByDay() {
 }
 
 export async function recentAudit() {
-  return db.select({ at: schema.auditLog.createdAt, action: schema.auditLog.action, entity: schema.auditLog.entity, actor: sql<string | null>`(select u.email from "user" u where u.id = ${schema.auditLog.actorId})`, ws: sql<string | null>`(select w.name from workspace w where w.id = ${schema.auditLog.workspaceId})` })
+  return db.select({ at: schema.auditLog.createdAt, action: schema.auditLog.action, entity: schema.auditLog.entity, actor: sql<string | null>`(select u.email from "user" u where u.id = "audit_log"."actor_id")`, ws: sql<string | null>`(select w.name from workspace w where w.id = "audit_log"."workspace_id")` })
     .from(schema.auditLog).orderBy(desc(schema.auditLog.createdAt)).limit(40);
 }

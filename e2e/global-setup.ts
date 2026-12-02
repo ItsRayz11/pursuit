@@ -1,5 +1,24 @@
 import { q } from "./db";
 
+/** Fresh accounts and a fixed job feed for every run. */
 export default async function setup() {
-  await q(`TRUNCATE "user","session","account","verification","workspace","audit_log","ai_insight","notification" RESTART IDENTITY CASCADE`);
+  await q(`TRUNCATE "user","session","account","verification","workspace","audit_log","ai_insight","notification","signal","ingest_run" RESTART IDENTITY CASCADE`);
+  const now = Date.now();
+  const day = 86400e3;
+  const posts: [string, string, string, string, string, number, string][] = [
+    ["Community Manager", "Nebula Labs", "Remote", "marketing", "$90k - $110k", 1, "Start immediately. Grow our Discord and Telegram."],
+    ["Social Media Lead", "Nebula Labs", "Remote", "marketing", "", 2, "Own our X and LinkedIn presence."],
+    ["Growth Marketing Manager", "Nebula Labs", "Dubai", "marketing", "", 3, "Paid and organic growth."],
+    ["Senior Solidity Engineer", "Orbit Finance", "Remote", "blockchain", "$150k", 1, "Write and audit smart contracts."],
+    ["Product Designer", "Kite Studio", "Lisbon, Portugal", "design", "", 10, "Design our mobile app."],
+    ["Backend Engineer (Go)", "Orbit Finance", "Remote", "engineering", "", 4, "APIs and indexers."],
+  ];
+  for (const [i, [title, company, location, sector, salary, ago, desc]] of posts.entries()) {
+    await q(
+      `insert into signal (source, external_id, title, company, location, work_type, sector, salary, skills, description, url, posted_at)
+       values ('E2E Board', $1, $2, $3, $4, $5, $6, nullif($7, ''), $8, $9, $10, $11)`,
+      [`e2e-${i}`, title, company, location, location === "Remote" ? "remote" : "onsite", sector, salary, sector === "blockchain" ? ["Solidity"] : ["Discord"], desc,
+        `https://example.com/jobs/${i}`, new Date(now - ago * day)],
+    );
+  }
 }

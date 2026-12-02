@@ -8,6 +8,7 @@ import { missedHistory, ownerStats } from "@/lib/followups";
 import { sweepSoon } from "@/lib/sweep";
 import { ActionForm, Submit } from "@/components/ActionForm";
 import { aliasAction, aliasDeleteAction, deactivateAction, inviteAction, reactivateAction, revokeInviteAction, setRoleAction } from "./actions";
+import { requestNow } from "@/lib/time";
 
 export const dynamic = "force-dynamic";
 
@@ -30,7 +31,7 @@ export default async function TeamPage() {
   const missedBy = new Map(missed.map((m) => [m.ownerId, m.missed]));
   const nameOf = new Map(members.map((m) => [m.id, m.displayName]));
   const activeMembers = members.filter((m) => m.active);
-  const rel = (d: Date) => { const h = (Date.now() - d.getTime()) / 36e5; return h < 1 ? `${Math.max(1, Math.round(h * 60))} min` : h < 48 ? `${Math.round(h)} h` : `${Math.round(h / 24)} d`; };
+  const rel = (d: Date) => { const h = (requestNow() - d.getTime()) / 36e5; return h < 1 ? `${Math.max(1, Math.round(h * 60))} min` : h < 48 ? `${Math.round(h)} h` : `${Math.round(h / 24)} d`; };
 
   return (
     <>

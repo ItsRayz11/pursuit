@@ -11,6 +11,7 @@ import { closeAction, milestoneAction, noteAction, reopenAction, updateLeadActio
 import { safeHref } from "@/lib/url";
 import { listPath, outcomeLabel, outcomeOptions, statusLabel, statusOptions } from "@/lib/labels";
 import { DIMENSION_HINTS, DIMENSION_LABELS, type Dimension, type ScoreResult } from "@/lib/scoring/score";
+import { requestNow } from "@/lib/time";
 
 const MS = [
   ["appDownloadedAt", "App downloaded"], ["referralSharedAt", "Referral shared"], ["cardPurchasedAt", "Card purchased"], ["spendingStartedAt", "Spending started"],
@@ -65,7 +66,7 @@ export async function LeadView({ id, modal = false }: { id: string; modal?: bool
         <div>
           <span className="pill acc">{statusLabel(kind, l.status)}</span>{" "}
           {l.closedAt ? <span className="pill ok">Closed: {l.outcome ? outcomeLabel(kind, l.outcome) : ""}</span>
-            : pending ? <span className={`pill ${pending.dueAt.getTime() < Date.now() ? "crit" : "warn"}`}>{STEP[kind][pending.step]} · {relTime(pending.dueAt)}</span>
+            : pending ? <span className={`pill ${pending.dueAt.getTime() < requestNow() ? "crit" : "warn"}`}>{STEP[kind][pending.step]} · {relTime(pending.dueAt)}</span>
             : <span className="pill warn">{l.followUpStep === "completed" ? "Decide outcome" : "No follow-up scheduled"}</span>}
           {pending?.firstMissedAt && <span className="pill mute" style={{ marginLeft: 4 }}>deadline missed</span>}
           {l.tier && <span className={`pill tier-${l.tier.replace(/\W/g, "")}`} style={{ marginLeft: 4 }}>{l.tier} · {l.score}</span>}

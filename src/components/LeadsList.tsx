@@ -7,6 +7,7 @@ import { canWrite, type Ctx } from "@/lib/session";
 import { SEGS, listLeads, relTime, segCounts, trackedTabs, type Seg } from "@/lib/leads";
 import { parseTabKeys, visibleTabTitle } from "@/lib/tabs";
 import { Noun, listPath, outcomeLabel, statusLabel } from "@/lib/labels";
+import { requestNow } from "@/lib/time";
 
 const APP_SEG_LABEL: Partial<Record<Seg, string>> = {
   new_today: "Saved today", interested: "Interviewing", converted: "Offers", lost_interested: "Rejected after interview", lost: "Closed without offer",
@@ -25,7 +26,7 @@ export async function LeadsList({ c, sp }: { c: Ctx; sp: Record<string, string |
   const tab = app ? [] : parseTabKeys(sp.tab).filter((k) => known.has(k) || !k.includes(":"));
   const [rows, counts] = await Promise.all([listLeads(c, seg, q, tab), segCounts(c, tab)]);
   const tabQ = tab.length ? `&tab=${tab.join(",")}` : "";
-  const now = Date.now();
+  const now = requestNow();
   const segs = SEGS.filter(([k]) => !(app && k === "unassigned"));
 
   const due = (r: (typeof rows)[number]) =>

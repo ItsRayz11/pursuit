@@ -1,6 +1,6 @@
 "use client";
 import { LeadLink } from "@/components/LeadLink";
-import { useMemo, useState } from "react";
+import { useState } from "react";
 import { ActionForm, Submit } from "@/components/ActionForm";
 import { AssignControl, QuickActions, RescheduleButton } from "@/components/FollowUpActions";
 import { bulkAction } from "@/app/(app)/actions";
@@ -37,7 +37,7 @@ export function TaskList({ rows, owners, canManage, canWrite, selfId }: {
   rows: TaskRowDTO[]; owners: { id: string; name: string }[]; canManage: boolean; canWrite: boolean; selfId: string;
 }) {
   const [sel, setSel] = useState<string[]>([]);
-  const now = useMemo(() => Date.now(), []);
+  const [now] = useState(() => Date.now());
   const toggle = (id: string) => setSel((s) => (s.includes(id) ? s.filter((x) => x !== id) : [...s, id]));
   const all = sel.length === rows.length && rows.length > 0;
   const canAct = (r: TaskRowDTO) => canWrite && (canManage || r.ownerId === selfId);

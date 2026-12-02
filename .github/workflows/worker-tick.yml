@@ -1,6 +1,6 @@
-# Calls the reminder worker every 5 minutes. GitHub's schedule is best-effort (it can run late),
+# Calls the worker every 5 minutes: reminders, sheet sync, and the job feed when it is older than 30 minutes. GitHub's schedule is best-effort (it can run late),
 # so treat it as a free stand-in for a real minute-level scheduler.
-# Required repository secrets: APP_URL (e.g. https://leadflow-five-beta.vercel.app) and CRON_SECRET.
+# Required repository secrets: APP_URL (your Pursuit address) and CRON_SECRET.
 name: worker-tick
 on:
   schedule:
