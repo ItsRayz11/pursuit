@@ -40,10 +40,11 @@ yarn-error.log*
 *.tsbuildinfo
 next-env.d.ts
 
+# The template has no values and must stay in the repo (Netlify and new contributors read it)
 !.env.example
 
-.vercel
-.env*
+# Netlify CLI local state
+.netlify
 
 # test artifacts
 /e2e/.admin.json

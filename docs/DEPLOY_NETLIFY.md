@@ -38,6 +38,7 @@ For the Telegram scanner, also add `INGEST_SECRET`, `TG_API_ID`, `TG_API_HASH`, 
 
 ## 5. After the first deploy
 
+0. New Netlify projects can start with **Team login protection** on, so every visitor gets a 401 and a Netlify login page. Turn it off under Project configuration > Access & security (Visitor access) so people can sign up. Pursuit's own sign-in still protects all data.
 1. Open the site and sign up with `OWNER_EMAIL`. That account gets `/admin`.
 2. In `/admin`, press **Refresh now** under Job sources and check that the sources show OK.
 3. If you use Google sign-in, add `<BETTER_AUTH_URL>/api/auth/callback/google` as a redirect URI in Google Cloud.
