@@ -25,11 +25,18 @@ export async function POST(req: Request) {
   const p = z.object({ items: z.array(Item).min(1).max(1000) }).safeParse(body);
   if (!p.success) return NextResponse.json({ error: "Expected { items: [...] } with 1 to 1,000 job posts." }, { status: 400 });
   const now = Date.now();
-  const rows = p.data.items.map((i) => toSignal(i, now)).filter((r): r is NonNullable<typeof r> => Boolean(r));
-  const stored = await storeSignals(rows);
-  await db.insert(schema.ingestRun).values({
-    trigger: "ingest_api", status: "success", stored, finishedAt: new Date(),
-    results: [{ source: p.data.items[0].source, found: p.data.items.length, stored, ms: Date.now() - now }],
-  });
-  return NextResponse.json({ ok: true, received: p.data.items.length, stored });
+  // One row per (source, externalId), last one wins: Postgres refuses an upsert that touches the same row twice.
+  const byKey = new Map<string, NonNullable<ReturnType<typeof toSignal>>>();
+  for (const i of p.data.items) { const r = toSignal(i, now); if (r) byKey.set(`${r.source}|${r.externalId}`, r); }
+  try {
+    const stored = await storeSignals([...byKey.values()]);
+    await db.insert(schema.ingestRun).values({
+      trigger: "ingest_api", status: "success", stored, finishedAt: new Date(),
+      results: [{ source: p.data.items[0].source, found: p.data.items.length, stored, ms: Date.now() - now }],
+    });
+    return NextResponse.json({ ok: true, received: p.data.items.length, stored });
+  } catch (e) {
+    console.error("ingest failed", e);
+    return NextResponse.json({ error: "Could not store the posts. Nothing was saved; try again." }, { status: 500 });
+  }
 }

@@ -21,7 +21,7 @@ export default async function Welcome() {
     <div className="land">
       <header className="land-nav">
         <Link href="/" className="wordmark"><span className="logo"><PursuitMark /></span>Pursuit</Link>
-        <nav aria-label="Account"><Link href="/login">Sign in</Link><Link className="btn" href="/register">Create free account</Link></nav>
+        <nav aria-label="Account"><Link href="/login">Sign in</Link><Link className="btn" href="/register">Sign up free</Link></nav>
       </header>
 
       <section className="hero">

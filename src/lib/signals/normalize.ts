@@ -23,6 +23,14 @@ export function normalizeDomain(website: string | undefined | null): string | nu
   }
 }
 
+const BOARD_HOSTS = /(^|\.)(greenhouse\.io|lever\.co|ashbyhq\.com|remoteok\.com|remotive\.com|jobicy\.com|weworkremotely\.com|cryptojobslist\.com|himalayas\.app|arbeitnow\.com|web3\.career|rozee\.pk|freelancer\.com|reliefweb\.int|jooble\.org|t\.me|telegram\.me|twitter\.com|x\.com|linkedin\.com|indeed\.com|wellfound\.com)$/i;
+
+/** The company's own domain from a link, or null when the link is a job board, ATS or social network. */
+export function companyDomainFrom(url: string | null | undefined): string | null {
+  const d = normalizeDomain(url);
+  return d && !BOARD_HOSTS.test(d) ? d : null;
+}
+
 export type Freshness = "fresh" | "recent" | "aging" | "stale" | "unknown";
 const FRESHNESS_DAYS = { fresh: 7, recent: 30, aging: 90 } as const;
 

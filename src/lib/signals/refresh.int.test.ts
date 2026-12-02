@@ -51,6 +51,29 @@ d("signal refresh (database)", () => {
     expect(rows.find((x) => x.externalId === `${tag}-1`)?.title).toBe("Role 1 (updated)");
   });
 
+  it("two refreshes started together: exactly one runs", async () => {
+    const slow = { name: "slow", run: async () => { await new Promise((r) => setTimeout(r, 300)); return [item(20)]; } };
+    const [a, b] = await Promise.all([
+      refresh.refreshSignals({ trigger: "test", force: true, sources: [slow] }),
+      refresh.refreshSignals({ trigger: "test", force: true, sources: [slow] }),
+    ]);
+    expect([a.skipped, b.skipped].sort()).toEqual([false, true]);
+  });
+
+  it("rows written by the ingest API do not count as a refresh", async () => {
+    await db.delete(schema.ingestRun);
+    await db.insert(schema.ingestRun).values({ trigger: "ingest_api", status: "success", finishedAt: new Date() });
+    const r = await refresh.refreshSignals({ trigger: "test", sources: [{ name: "good", run: async () => [item(21)] }] });
+    expect(r.skipped).toBe(false);
+  });
+
+  it("after a failed run, the next one waits instead of retrying at once", async () => {
+    await db.delete(schema.ingestRun);
+    await db.insert(schema.ingestRun).values({ trigger: "cron", status: "failed", finishedAt: new Date() });
+    const r = await refresh.refreshSignals({ trigger: "test", sources: [{ name: "good", run: async () => [item(22)] }] });
+    expect(r.skipped).toBe(true);
+  });
+
   it("without force, a recent successful run means the refresh is skipped", async () => {
     await refresh.refreshSignals({ trigger: "test", force: true, sources: [{ name: "good", run: async () => [item(3)] }] });
     const r = await refresh.refreshSignals({ trigger: "test", sources: [{ name: "good", run: async () => [item(4)] }] });

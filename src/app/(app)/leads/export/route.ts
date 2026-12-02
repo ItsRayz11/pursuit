@@ -20,7 +20,7 @@ export async function GET(req: Request) {
   const c = withKind(base, kind);
   const segQ = u.searchParams.get("seg") ?? "all";
   const seg = (SEGS.some(([k]) => k === segQ) ? segQ : "all") as Seg;
-  const rows = await listLeads(c, seg, u.searchParams.get("q") ?? "");
+  const rows = await listLeads(c, seg, u.searchParams.get("q") ?? "", u.searchParams.get("tab") ?? "", 50_000);
   const head = ["Name", "Company", "Role", "Email", "Phone", "Location", "Stage", "Outcome", "Next follow-up", "Owner", "Score", "Tier", "Source", "Added"];
   const lines = [head.join(","), ...rows.map((r) => [
     r.name, r.company, r.title, r.email, r.phone, r.location, statusLabel(kind, r.status), r.outcome ? outcomeLabel(kind, r.outcome) : "",

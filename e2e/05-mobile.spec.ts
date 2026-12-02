@@ -2,9 +2,9 @@ import { expect, test } from "@playwright/test";
 import { mkdirSync } from "node:fs";
 
 mkdirSync("test-results/screens", { recursive: true });
-const ROUTES = ["/", "/discover", "/leads", "/followups", "/import", "/settings", "/jobs", "/documents/new"];
+const ROUTES = ["/", "/discover", "/leads", "/followups", "/import", "/settings", "/jobs", "/documents/new", "/insights", "/team", "/admin"];
 
-for (const w of [375, 768]) {
+for (const w of [375, 768, 1440]) {
   test.describe(`${w}px`, () => {
     test.use({ viewport: { width: w, height: 844 }, storageState: "e2e/.owner.json" });
 
@@ -18,7 +18,7 @@ for (const w of [375, 768]) {
       });
     }
 
-    test("the More sheet reaches every page and switches mode", async ({ page }) => {
+    if (w < 980) test("the More sheet reaches every page and switches mode", async ({ page }) => {
       await page.goto("/");
       await expect(page.locator("nav.tabbar")).toBeVisible();
       await page.locator("nav.tabbar").getByRole("button", { name: "More" }).click();

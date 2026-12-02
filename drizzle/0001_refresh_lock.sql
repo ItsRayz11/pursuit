@@ -1,0 +1,1 @@
+CREATE UNIQUE INDEX "ingest_run_one_running_uq" ON "ingest_run" USING btree ((true)) WHERE "ingest_run"."finished_at" is null and "ingest_run"."trigger" <> 'ingest_api';

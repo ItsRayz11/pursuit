@@ -1,10 +1,25 @@
 import { describe, expect, it } from "vitest";
-import { scoreCompany, tierFor, type CompanyEvidence } from "./score";
+import { annualUsd, scoreCompany, tierFor, type CompanyEvidence } from "./score";
 
 const now = Date.parse("2026-12-01T00:00:00Z");
 const post = (o: Partial<CompanyEvidence["posts"][number]> = {}) => ({
   title: "Community Manager", description: "", salary: null, url: "https://acme.io/jobs/1", source: "Greenhouse",
   postedAt: new Date(now - 2 * 86400e3), ...o,
+});
+
+describe("annualUsd", () => {
+  it("reads USD amounts and annualises monthly and hourly pay", () => {
+    expect(annualUsd("$90k - $120k")).toBe(90_000);
+    expect(annualUsd("USD 85,000 per year")).toBe(85_000);
+    expect(annualUsd("$10,000/month")).toBe(120_000);
+    expect(annualUsd("$60/hr")).toBe(120_000);
+  });
+  it("ignores other currencies and unclear text", () => {
+    expect(annualUsd("PKR 100,000 - 150,000")).toBeNull();
+    expect(annualUsd("₹12,00,000")).toBeNull();
+    expect(annualUsd("Competitive")).toBeNull();
+    expect(annualUsd(null)).toBeNull();
+  });
 });
 
 describe("scoreCompany", () => {

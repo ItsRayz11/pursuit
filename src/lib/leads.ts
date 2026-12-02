@@ -109,7 +109,8 @@ export async function trackedTabs(c: Ctx): Promise<TabOption[]> {
   return out.sort((a, b) => a.title.localeCompare(b.title));
 }
 
-export async function listLeads(c: Ctx, seg: Seg, q: string, tab: string | string[] = "") {
+/** Newest first. The list page shows 200; the CSV export passes a higher limit. */
+export async function listLeads(c: Ctx, seg: Seg, q: string, tab: string | string[] = "", limit = 200) {
   const search = q.trim();
   const digits = search.replace(/\D/g, "");
   const where = and(
@@ -133,7 +134,7 @@ export async function listLeads(c: Ctx, seg: Seg, q: string, tab: string | strin
     .leftJoin(schema.worksheetMapping, and(eq(schema.worksheetMapping.connectionId, L.connectionId), eq(schema.worksheetMapping.sheetGid, L.sheetGid)))
     .where(where)
     .orderBy(desc(L.acquiredAt))
-    .limit(200);
+    .limit(limit);
 }
 
 export async function segCounts(c: Ctx, tab: string | string[] = "") {

@@ -4,7 +4,7 @@ import { and, eq, inArray, sql } from "drizzle-orm";
 import { db, schema } from "@/db";
 import { requireCtx } from "@/lib/session";
 import { SECTORS, hiringCompanies, postsForCompanies } from "@/lib/signals/query";
-import { normalizeDomain } from "@/lib/signals/normalize";
+import { companyDomainFrom } from "@/lib/signals/normalize";
 import { scoreCompany } from "@/lib/scoring/score";
 import { ago } from "@/lib/publicstats";
 import { Pager } from "@/components/Pager";
@@ -18,7 +18,6 @@ export const dynamic = "force-dynamic";
 export const metadata: Metadata = { title: "Discover" };
 
 const one = (v: string | string[] | undefined) => (Array.isArray(v) ? v[0] : v) ?? "";
-const BOARD = /greenhouse|lever|ashbyhq|remoteok|remotive|jobicy|weworkremotely|cryptojobslist|himalayas|arbeitnow|web3\.career/;
 
 export default async function DiscoverPage({ searchParams }: { searchParams: Promise<Record<string, string | string[] | undefined>> }) {
   const c = await requireCtx();
@@ -35,7 +34,7 @@ export default async function DiscoverPage({ searchParams }: { searchParams: Pro
   const now = requestNow();
   const scored = res.rows.map((r) => {
     const ps = posts.get(r.key) ?? [];
-    const domain = ps.map((p) => normalizeDomain(p.url)).find((d) => d && !BOARD.test(d)) ?? null;
+    const domain = ps.map((p) => companyDomainFrom(p.url)).find(Boolean) ?? null;
     return { ...r, domain, s: scoreCompany({ company: r.company, domain, services, posts: ps.map((p) => ({ ...p, postedAt: p.postedAt ?? p.firstSeenAt })) }, now) };
   });
   const params = { q: f.q, sector: f.sector, days: f.days !== 30 ? String(f.days) : undefined, min: f.minRoles > 1 ? String(f.minRoles) : undefined };

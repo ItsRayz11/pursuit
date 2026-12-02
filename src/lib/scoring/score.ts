@@ -40,6 +40,20 @@ export function tierFor(score: number): Tier {
 
 const DAY = 86400e3;
 
+/**
+ * The lower bound of a pay text as US dollars per year, or null. Only "$" or "USD" amounts count: a rupee or
+ * dirham figure must not read as dollars. Monthly pay is multiplied by 12, hourly by 2,000 (a full-time year).
+ */
+export function annualUsd(salary: string | null | undefined): number | null {
+  if (!salary || !/\$|\busd\b/i.test(salary) || /₹|pkr|inr|aed|eur|€|£|gbp/i.test(salary)) return null;
+  const m = salary.replace(/,/g, "").match(/(\d+(?:\.\d+)?)\s*(k)?/i);
+  if (!m) return null;
+  let n = Number(m[1]) * (m[2] ? 1000 : 1);
+  if (/\b(hour|hr|h)\b|\/\s*h/i.test(salary)) n *= 2000;
+  else if (/\b(month|mo)\b|\/\s*m(o|onth)?\b/i.test(salary)) n *= 12;
+  return n >= 1000 ? Math.round(n) : null;
+}
+
 export function scoreCompany(e: CompanyEvidence, now = Date.now()): ScoreResult {
   const items: BreakdownItem[] = [];
   const add = (id: string, label: string, dimension: Dimension, points: number) => { if (points > 0) items.push({ id, label, dimension, points: Math.round(points) }); };
@@ -48,12 +62,7 @@ export function scoreCompany(e: CompanyEvidence, now = Date.now()): ScoreResult 
   // intent
   const salaried = e.posts.some((p) => p.salary && /\d/.test(p.salary));
   if (salaried) add("salary-disclosed", "Pay is disclosed in a post", "intent", 15);
-  const bigPay = e.posts.some((p) => {
-    const m = p.salary?.replace(/,/g, "").match(/\$?\s?(\d{2,3})(k|\d{3})/i);
-    if (!m) return false;
-    const n = m[2].toLowerCase() === "k" ? Number(m[1]) * 1000 : Number(m[1] + m[2]);
-    return n >= 80_000;
-  });
+  const bigPay = e.posts.some((p) => (annualUsd(p.salary) ?? 0) >= 80_000);
   if (bigPay) add("salary-high", "Pay is $80k a year or more", "intent", 10);
   if (/\b(immediate(ly)?|asap|urgent(ly)?|start now)\b/i.test(text)) add("urgency", "Urgent wording (immediately, ASAP)", "intent", 10);
 

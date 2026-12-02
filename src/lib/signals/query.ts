@@ -10,7 +10,9 @@ export const WORK_TYPES = ["remote", "hybrid", "onsite", "freelance"] as const;
 export const PAGE_SIZE = 30;
 
 /** Posts that count as "recent": posted in the window, or first seen in it when the source gives no date. */
-const within = (days: number) => sql`coalesce(${S.postedAt}, ${S.firstSeenAt}) >= now() - make_interval(days => ${days})`;
+/** Whole days between 1 and 365, whatever arrives from the address bar (make_interval takes an integer). */
+export const clampDays = (d: unknown, fallback = 30) => { const n = Math.trunc(Number(d)); return Number.isFinite(n) && n >= 1 ? Math.min(365, n) : fallback; };
+const within = (days: number) => sql`coalesce(${S.postedAt}, ${S.firstSeenAt}) >= now() - make_interval(days => ${clampDays(days)})`;
 
 function where(f: JobFilters): SQL | undefined {
   const parts: (SQL | undefined)[] = [within(f.days ?? 30)];

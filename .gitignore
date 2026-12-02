@@ -56,3 +56,9 @@ next-env.d.ts
 /.pgdata
 /e2e/.owner.json
 /e2e/.ben.json
+
+# Telegram worker: login session (full account access) and local output
+/workers/telegram/.session
+/workers/telegram/.env
+/workers/telegram/job_posts.json
+/workers/telegram/node_modules

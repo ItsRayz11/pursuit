@@ -1,7 +1,7 @@
 import { TelegramClient } from "telegram";
 import { StringSession } from "telegram/sessions/index.js";
 import { createInterface } from "readline";
-import { writeFileSync, existsSync, readFileSync } from "fs";
+import { writeFileSync, existsSync, readFileSync, chmodSync } from "fs";
 import { fileURLToPath } from "url";
 import path from "path";
 import { sendToPursuit } from "./ingest.js";
@@ -144,7 +144,10 @@ async function main() {
 
   // Save session locally
   const savedSession = client.session.save();
-  writeFileSync(SESSION_FILE, savedSession, "utf-8");
+  if (!TG_SESSION) {
+    writeFileSync(SESSION_FILE, savedSession, { encoding: "utf-8", mode: 0o600 });
+    try { chmodSync(SESSION_FILE, 0o600); } catch { /* not supported on this filesystem */ }
+  }
 
   // --export-session: print session string for GitHub Secrets setup
   if (EXPORT_SESSION) {

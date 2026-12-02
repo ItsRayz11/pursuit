@@ -1,6 +1,7 @@
 import "server-only";
 import { and, eq, sql } from "drizzle-orm";
 import { db, schema } from "@/db";
+import { dbTx } from "@/db/tx";
 import { decryptSecret } from "@/lib/crypto";
 import { AI_PROVIDERS, DEFAULT_MODEL, callProvider, platformKeys, type Provider } from "./providers";
 
@@ -41,20 +42,33 @@ export async function generate(args: {
   const own = await byokKeys(args.workspaceId);
   let pick: { provider: Provider; key: string; model: string; source: "byok" | "platform" } | null = own[0] ? { ...own[0], source: "byok" } : null;
   let remaining: number | null = null;
+  let reservation: string | null = null;
+  const usageRow = (p: { provider: Provider; model: string; source: "byok" | "platform" }, ok: boolean) => ({
+    workspaceId: args.workspaceId, userId: args.userId, day: today(), useCase: args.useCase, provider: p.provider, model: p.model, keySource: p.source, ok,
+  });
   if (!pick) {
     const plat = platformKeys()[0];
     if (!plat) return { ok: false, needsKey: true, error: "No AI key is set up yet. Add your own key in Settings, under AI and data keys." };
     const limit = platformDailyLimit();
-    const used = await platformUsedToday(args.workspaceId);
-    if (used >= limit) {
-      return { ok: false, needsKey: true, error: `You used today's ${limit} free AI requests. Add your own key in Settings for unlimited use, or try again tomorrow (UTC).` };
-    }
-    remaining = limit - used - 1;
-    pick = { ...plat, source: "platform" };
+    const p = { ...plat, source: "platform" as const };
+    // Reserve the slot before calling the provider. The per-workspace advisory lock makes count + insert atomic,
+    // so many requests at once cannot all see the same count and overshoot the daily limit.
+    const r = await dbTx.transaction(async (tx) => {
+      await tx.execute(sql`select pg_advisory_xact_lock(hashtext(${`ai:${args.workspaceId}`}))`);
+      const [{ n }] = await tx.select({ n: sql<number>`count(*)::int` }).from(schema.aiUsage)
+        .where(and(eq(schema.aiUsage.workspaceId, args.workspaceId), eq(schema.aiUsage.day, today()), eq(schema.aiUsage.keySource, "platform")));
+      if (n >= limit) return null;
+      const [row] = await tx.insert(schema.aiUsage).values(usageRow(p, false)).returning({ id: schema.aiUsage.id });
+      return { id: row.id, used: n + 1 };
+    });
+    if (!r) return { ok: false, needsKey: true, error: `You used today's ${limit} free AI requests. Add your own key in Settings for unlimited use, or try again tomorrow (UTC).` };
+    reservation = r.id;
+    remaining = limit - r.used;
+    pick = p;
   }
-  const record = (ok: boolean) => db.insert(schema.aiUsage).values({
-    workspaceId: args.workspaceId, userId: args.userId, day: today(), useCase: args.useCase, provider: pick!.provider, model: pick!.model, keySource: pick!.source, ok,
-  });
+  const record = (ok: boolean) => reservation
+    ? db.update(schema.aiUsage).set({ ok }).where(eq(schema.aiUsage.id, reservation))
+    : db.insert(schema.aiUsage).values(usageRow(pick!, ok));
   try {
     const text = await callProvider(pick.provider, {
       apiKey: pick.key, model: pick.model, system: args.system, prompt: args.prompt, maxTokens: args.maxTokens ?? 4000, creative: args.creative ?? false,

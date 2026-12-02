@@ -52,6 +52,17 @@ d("AI key resolution and the platform daily cap (database)", () => {
     if (!c.ok) { expect(c.needsKey).toBe(true); expect(c.error).toMatch(/2 free AI requests/); }
   });
 
+  it("six requests at once against a limit of 2: exactly 2 run", async () => {
+    const [w2] = await db.insert(schema.workspace).values({ name: "AI race", ownerUserId: user }).returning();
+    try {
+      const rs = await Promise.all(Array.from({ length: 6 }, () => ai.generate({ workspaceId: w2.id, userId: user, useCase: "cv", system: "s", prompt: "p" })));
+      expect(rs.filter((r) => r.ok)).toHaveLength(2);
+      expect(await ai.platformUsedToday(w2.id)).toBe(2);
+    } finally {
+      await db.delete(schema.workspace).where(eq(schema.workspace.id, w2.id));
+    }
+  });
+
   it("the workspace's own key works past the limit and is never counted against it", async () => {
     const { encryptSecret } = await import("@/lib/crypto");
     await db.insert(schema.providerKey).values({ workspaceId: ws, provider: "openai", encryptedKey: encryptSecret("sk-own"), last4: "-own" });

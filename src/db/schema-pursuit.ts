@@ -40,7 +40,11 @@ export const ingestRun = pgTable("ingest_run", {
   stored: integer("stored").notNull().default(0),
   startedAt: ts("started_at").notNull().defaultNow(),
   finishedAt: ts("finished_at"),
-}, (t) => [index("ingest_run_started_idx").on(t.startedAt)]);
+}, (t) => [
+  index("ingest_run_started_idx").on(t.startedAt),
+  // At most one unfinished built-in refresh: the database, not a read-then-write check, decides who runs.
+  uniqueIndex("ingest_run_one_running_uq").on(sql`(true)`).where(sql`${t.finishedAt} is null and ${t.trigger} <> 'ingest_api'`),
+]);
 
 /* ---------- Discovery runs (Clients mode) ---------- */
 export const discoveryRun = pgTable("discovery_run", {

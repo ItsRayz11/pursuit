@@ -1,8 +1,8 @@
 import "server-only";
-import { and, desc, gt, isNull, sql } from "drizzle-orm";
+import { and, desc, isNull, sql } from "drizzle-orm";
 import { db, schema } from "@/db";
 import { JOB_SOURCES, type JobItem, type JobSource } from "./jobsources";
-import { cleanText, normalizeDomain, prettyCompany, safeDate } from "./normalize";
+import { cleanText, companyDomainFrom, prettyCompany, safeDate } from "./normalize";
 
 export type SourceResult = { source: string; found: number; stored: number; ms: number; error?: string; skipped?: string };
 export type SignalInput = typeof schema.signal.$inferInsert;
@@ -17,7 +17,7 @@ export function toSignal(j: JobItem, now = Date.now()): SignalInput | null {
     externalId: String(j.id).slice(0, 300),
     title,
     company: prettyCompany(cleanText(j.company, 200) || "Unknown company"),
-    companyDomain: normalizeDomain(url && !/greenhouse|lever|ashbyhq|remoteok|remotive|t\.me|twitter|x\.com|jobicy|himalayas|arbeitnow|weworkremotely|rozee|freelancer|reliefweb|jooble|web3\.career|cryptojobslist/i.test(url) ? url : null),
+    companyDomain: companyDomainFrom(url),
     location: cleanText(j.location, 200) || null,
     workType: j.work_type || null,
     sector: j.sector || "general",
@@ -68,26 +68,34 @@ export async function runSource(src: JobSource, timeoutMs = 25_000): Promise<{ i
 }
 
 const STALE_MINUTES = 30;
+/** A run unfinished after this long is treated as crashed and released. */
 const LOCK_MINUTES = 10;
+/** After a failed run (every source errored), wait this long before trying again. */
+const FAILED_BACKOFF_MINUTES = 10;
 
 /**
  * Fetches every source in parallel, stores what came back, and records one ingest_run row with per-source results.
  * A source that throws, times out or needs a missing key is reported in its row and never fails the others.
- * Without `force`, it does nothing when a successful refresh finished in the last 30 minutes or another is still running.
+ * Without `force`, it does nothing when a refresh succeeded in the last 30 minutes or failed in the last 10.
+ * Only one built-in refresh runs at a time: the unique index ingest_run_one_running_uq lets exactly one insert win.
+ * Rows from the ingest API (external workers) never count as a refresh.
  */
 export async function refreshSignals(opts: { trigger: string; force?: boolean; sources?: JobSource[] } = { trigger: "manual" }) {
   const R = schema.ingestRun;
+  const builtIn = sql`${R.trigger} <> 'ingest_api'`;
   if (!opts.force) {
     const [recent] = await db.select({ id: R.id }).from(R)
-      .where(sql`(${R.finishedAt} is not null and ${R.status} <> 'failed' and ${R.finishedAt} > now() - make_interval(mins => ${STALE_MINUTES}))
-        or (${R.finishedAt} is null and ${R.startedAt} > now() - make_interval(mins => ${LOCK_MINUTES}))`).limit(1);
+      .where(and(builtIn, sql`${R.finishedAt} is not null and (
+        (${R.status} <> 'failed' and ${R.finishedAt} > now() - make_interval(mins => ${STALE_MINUTES}))
+        or (${R.status} = 'failed' and ${R.finishedAt} > now() - make_interval(mins => ${FAILED_BACKOFF_MINUTES})))`)).limit(1);
     if (recent) return { skipped: true as const };
-  } else {
-    const [running] = await db.select({ id: R.id }).from(R)
-      .where(and(isNull(R.finishedAt), gt(R.startedAt, sql`now() - make_interval(mins => ${LOCK_MINUTES})`))).limit(1);
-    if (running) return { skipped: true as const };
   }
-  const [run] = await db.insert(R).values({ trigger: opts.trigger }).returning({ id: R.id });
+  // Release a run that crashed without finishing, then claim the single running slot.
+  await db.update(R).set({ status: "failed", finishedAt: new Date() })
+    .where(and(builtIn, isNull(R.finishedAt), sql`${R.startedAt} < now() - make_interval(mins => ${LOCK_MINUTES})`));
+  const claimed = await db.insert(R).values({ trigger: opts.trigger }).onConflictDoNothing().returning({ id: R.id });
+  if (!claimed.length) return { skipped: true as const };
+  const run = claimed[0];
   const sources = opts.sources ?? JOB_SOURCES;
   const outcomes = await Promise.all(sources.map((s) => runSource(s)));
 
@@ -116,5 +124,5 @@ export async function refreshSignals(opts: { trigger: string; force?: boolean; s
 }
 
 export async function lastIngestRuns(limit = 10) {
-  return db.select().from(schema.ingestRun).orderBy(desc(schema.ingestRun.startedAt)).limit(limit);
+  return db.select().from(schema.ingestRun).where(sql`${schema.ingestRun.trigger} <> 'ingest_api'`).orderBy(desc(schema.ingestRun.startedAt)).limit(limit);
 }

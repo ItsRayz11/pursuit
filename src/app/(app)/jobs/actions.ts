@@ -7,7 +7,7 @@ import { canWrite, requireCtx } from "@/lib/session";
 import { findDuplicate, insertLead } from "@/lib/leadcreate";
 import { companyPosts, getSignal } from "@/lib/signals/query";
 import { scoreCompany } from "@/lib/scoring/score";
-import { normalizeDomain } from "@/lib/signals/normalize";
+import { companyDomainFrom } from "@/lib/signals/normalize";
 import { workspaceServices } from "@/lib/workspace-settings";
 
 export type SaveResult = { ok?: boolean; leadId?: string; error?: string; already?: boolean };
@@ -18,7 +18,8 @@ export async function saveJobAction(signalId: string): Promise<SaveResult> {
   if (!canWrite(c)) return { error: "Your role is read-only." };
   const s = await getSignal(signalId);
   if (!s) return { error: "This post is no longer available." };
-  const dup = await findDuplicate(c, { kind: "application", signalId: s.id, company: s.company, title: s.title });
+  // The same post saved twice is a duplicate; two posts with the same title (another city or team) are not.
+  const dup = await findDuplicate(c, { kind: "application", signalId: s.id });
   if (dup) return { ok: true, leadId: dup.id, already: true };
   const { id } = await insertLead(c, {
     kind: "application", name: s.company, company: s.company, title: s.title, location: s.location, website: s.url,
@@ -41,7 +42,7 @@ export async function addCompanyLeadAction(company: string): Promise<SaveResult>
   const [dup] = await db.select({ id: schema.lead.id }).from(schema.lead)
     .where(and(eq(schema.lead.workspaceId, c.workspaceId), eq(schema.lead.kind, "client"), sql`lower(${schema.lead.company}) = ${name.data.toLowerCase()}`)).limit(1);
   if (dup) return { ok: true, leadId: dup.id, already: true };
-  const domain = posts.map((p) => normalizeDomain(p.url)).find((d) => d && !/greenhouse|lever|ashbyhq|remoteok|remotive|jobicy|weworkremotely|cryptojobslist/.test(d)) ?? null;
+  const domain = posts.map((p) => companyDomainFrom(p.url)).find(Boolean) ?? null;
   const score = scoreCompany({ company: name.data, domain, services: await workspaceServices(c.workspaceId), posts: posts.map((p) => ({ ...p, postedAt: p.postedAt ?? p.firstSeenAt })) });
   const roles = posts.slice(0, 8).map((p) => `- ${p.title}${p.location ? ` (${p.location})` : ""}${p.url ? ` ${p.url}` : ""}`).join("\n");
   const { id } = await insertLead(c, {

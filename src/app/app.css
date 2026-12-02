@@ -102,3 +102,6 @@
 .status-ok{color:var(--good);font-weight:600}
 .status-bad{color:var(--crit);font-weight:600}
 .status-skip{color:var(--muted)}
+.adm .main,.adm section{min-width:0}
+.adm section.panel{overflow-x:auto}
+.adm .metrics{grid-template-columns:repeat(auto-fit,minmax(150px,1fr))}

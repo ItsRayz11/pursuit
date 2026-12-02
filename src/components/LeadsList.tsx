@@ -41,7 +41,7 @@ export async function LeadsList({ c, sp }: { c: Ctx; sp: Record<string, string |
       <header className="top">
         <div><h1>{Noun(kind, true)}</h1><p>{rows.length} shown{rows.length === 200 ? " (first 200; narrow with search)" : ""}</p></div>
         <div className="acts">
-          <a className="chip" href={`/leads/export?kind=${kind}&seg=${seg}${q ? `&q=${encodeURIComponent(q)}` : ""}`}><Download size={16} aria-hidden />Export CSV</a>
+          <a className="chip" href={`/leads/export?kind=${kind}&seg=${seg}${q ? `&q=${encodeURIComponent(q)}` : ""}${tab.length ? `&tab=${tab.join(",")}` : ""}`}><Download size={16} aria-hidden />Export CSV</a>
           {canWrite(c) && <Link className="chip" href={`/import?kind=${kind}`}><Upload size={16} aria-hidden />Import</Link>}
           {canWrite(c) && <Link className="btn add" href={`${base}/new`}><Plus size={18} aria-hidden />{app ? "Add application" : "Add lead"}</Link>}
         </div>
