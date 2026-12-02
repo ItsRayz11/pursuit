@@ -58,7 +58,7 @@ export default async function AdminPage({ searchParams }: { searchParams: Promis
           <p className="sub">Last refresh {last ? `${fmt(last.finishedAt)} (${last.trigger}), ${last.stored} stored, status ${last.status}` : "never"}.</p>
           <div className="tblwrap"><table>
             <thead><tr><th>Source</th><th>Found</th><th>Stored</th><th>Time</th><th>Result</th></tr></thead>
-            <tbody>{results.map((r) => (
+            <tbody>{results.length === 0 && <tr><td colSpan={5} className="sub">No refresh has finished yet. Press Refresh now, or wait for the scheduled worker.</td></tr>}{results.map((r) => (
               <tr key={r.source}><td>{r.source}</td><td className="num">{r.found}</td><td className="num">{r.stored}</td><td className="num">{(r.ms / 1000).toFixed(1)} s</td>
                 <td>{r.error ? <span className="status-bad">{r.error}</span> : r.skipped ? <span className="status-skip">{r.skipped}</span> : <span className="status-ok">OK</span>}</td></tr>
             ))}</tbody>

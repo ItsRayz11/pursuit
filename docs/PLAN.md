@@ -115,66 +115,78 @@ Copy and microcopy, exact layouts, which Career Hub feeds to drop if dead, index
 
 ---
 
+## Status (1 December 2026)
+
+Built and tested: everything in Tasks 0-10 below, with these deviations:
+
+- **Database for development and tests** is a local PostgreSQL 17 (`npm run db:local`, embedded-postgres): the development PC network blocks AWS, so Neon cannot be reached from it. Production stays on Neon (project `pursuit`, aws-ap-southeast-1) and is migrated by `vercel-build`.
+- **Discovery runs** use the shared, continuously refreshed signal feed plus on-the-fly scoring instead of a separate SSE "run". Leads-Gen's paid connectors (Apollo, Hunter, Prospeo, PDL contact enrichment; Serper / Decodo maps; AI live web search; Quora and Hacker News signals) are **not ported yet**. Their code stays in the old Leads-Gen repo.
+- **Career Hub extras not ported**: scholarships, collaborations, the prompts library, the AI-detector, LinkedIn import and the chat assistant.
+- **Google Sheets sync** (from LeadFlow) works as before but needs platform-admin approval per workspace (shared service account).
+- **Email** (verification, password reset, invite emails) is wired to Resend and is off until RESEND_API_KEY and EMAIL_FROM are set.
+
+Tests: 220 unit + integration (Vitest), 59 end-to-end (Playwright, production build, phone/tablet/desktop).
+
 ## Tasks
 
 ### Task 0: Repo + database bootstrap
-- [ ] Rename package to `pursuit`, brand strings LeadFlow → Pursuit, update README, `.env.example`.
-- [ ] Create Neon project `pursuit` (main branch for app, `e2e` branch for tests), write `.env.local` / `.env.staging` (git-ignored).
-- [ ] `npm install`, `npx tsc --noEmit`, `npx vitest run` green on the untouched base.
-- [ ] `git init`, first commit "chore: start Pursuit from LeadFlow".
+- [x] Rename package to `pursuit`, brand strings LeadFlow → Pursuit, update README, `.env.example`.
+- [x] Create Neon project `pursuit` (main branch for app, `e2e` branch for tests), write `.env.local` / `.env.staging` (git-ignored).
+- [x] `npm install`, `npx tsc --noEmit`, `npx vitest run` green on the untouched base.
+- [x] `git init`, first commit "chore: start Pursuit from LeadFlow".
 
 ### Task 1: Multi-tenant schema + auth
 Files: `src/db/schema.ts`, `src/lib/auth.ts`, `src/lib/session.ts`, `src/lib/workspace.ts` (new), `src/app/setup/*` (delete), `src/app/(app)/layout.tsx`, drizzle migration.
-- [ ] Schema: drop `workspace.singleton`; add `user.platformRole text default 'user'`, `user.disabledAt`; lead columns + `lead_kind` enum (section 5); tables `signal`, `ingest_run`, `discovery_run`, `provider_key`, `ai_usage`, `career_profile`, `document`, `saved_signal`.
-- [ ] Better Auth: open sign-up; `after` hook creates personal workspace + admin membership in a tx, or claims invite when `x-invite-token` is valid; sets `platformRole='admin'` when email = `OWNER_EMAIL`; `before` session hook rejects disabled users; password reset + verification via `lib/email.ts`; Google social provider when env present; rate limit on.
-- [ ] `getCtx()` resolves active workspace from `pursuit_ws` cookie → membership; adds `mode`, `platformRole`. `switchWorkspace(id)` + `setMode(mode)` server actions.
-- [ ] Tests: `src/lib/workspace.int.test.ts` — sign-up makes workspace; invite joins second workspace; cross-tenant `getLead` returns null.
+- [x] Schema: drop `workspace.singleton`; add `user.platformRole text default 'user'`, `user.disabledAt`; lead columns + `lead_kind` enum (section 5); tables `signal`, `ingest_run`, `discovery_run`, `provider_key`, `ai_usage`, `career_profile`, `document`, `saved_signal`.
+- [x] Better Auth: open sign-up; `after` hook creates personal workspace + admin membership in a tx, or claims invite when `x-invite-token` is valid; sets `platformRole='admin'` when email = `OWNER_EMAIL`; `before` session hook rejects disabled users; password reset + verification via `lib/email.ts`; Google social provider when env present; rate limit on.
+- [x] `getCtx()` resolves active workspace from `pursuit_ws` cookie → membership; adds `mode`, `platformRole`. `switchWorkspace(id)` + `setMode(mode)` server actions.
+- [x] Tests: `src/lib/workspace.int.test.ts` — sign-up makes workspace; invite joins second workspace; cross-tenant `getLead` returns null.
 
 ### Task 2: Auth pages + onboarding + landing
 Files: `src/app/(auth)/{login,register,forgot-password,reset-password,verify-email}/page.tsx`, `src/app/onboarding/page.tsx`, `src/app/(marketing)/page.tsx` + `privacy`, `terms`, `src/components/auth/*`.
-- [ ] Forms with labels, inline errors, password strength + reveal, autocomplete attributes, loading states, `aria-live` errors.
-- [ ] Landing page with real signal stats.
-- [ ] e2e: register → onboarding → Today; logout → login; forgot password page renders.
+- [x] Forms with labels, inline errors, password strength + reveal, autocomplete attributes, loading states, `aria-live` errors.
+- [x] Landing page with real signal stats.
+- [x] e2e: register → onboarding → Today; logout → login; forgot password page renders.
 
 ### Task 3: Mode shell + navigation
 Files: `src/components/Nav.tsx`, `src/components/ModeSwitch.tsx`, `src/components/WorkspaceSwitch.tsx`, `src/app/(app)/page.tsx`, `src/lib/labels.ts`.
-- [ ] `statusLabel(kind, status)`; nav sets per mode; mobile tab bar per mode (5 items).
-- [ ] Today page per mode (Clients = LeadFlow overview; Work = applications due, new matching jobs, recent documents).
-- [ ] Existing leads/followups/insights filter `kind='client'` in Clients mode and `kind='application'` in Work mode (`scope(c)` gains kind).
+- [x] `statusLabel(kind, status)`; nav sets per mode; mobile tab bar per mode (5 items).
+- [x] Today page per mode (Clients = LeadFlow overview; Work = applications due, new matching jobs, recent documents).
+- [x] Existing leads/followups/insights filter `kind='client'` in Clients mode and `kind='application'` in Work mode (`scope(c)` gains kind).
 
 ### Task 4: Signals ingest
 Files: `src/lib/signals/{sources/*.ts,refresh.ts,normalize.ts,types.ts}`, `src/app/api/ingest/signals/route.ts`, worker tick update.
-- [ ] Port Career Hub `lib/jobs.ts` sources + Leads-Gen ATS/RSS connectors into `SignalSource { name; fetch(): Promise<SignalInput[]> }`, 15 s timeout each.
-- [ ] `refreshSignals({force})` → upsert by `(source, externalId)`, record per-source result in `ingest_run`.
-- [ ] Tests: `normalize.test.ts`, `refresh.int.test.ts` (throwing source isolated).
+- [x] Port Career Hub `lib/jobs.ts` sources + Leads-Gen ATS/RSS connectors into `SignalSource { name; fetch(): Promise<SignalInput[]> }`, 15 s timeout each.
+- [x] `refreshSignals({force})` → upsert by `(source, externalId)`, record per-source result in `ingest_run`.
+- [x] Tests: `normalize.test.ts`, `refresh.int.test.ts` (throwing source isolated).
 
 ### Task 5: Work mode
 Files: `src/app/(app)/jobs/*`, `src/app/(app)/applications/*` (reuses leads views with kind), `src/app/(app)/profile/*`, `src/app/(app)/documents/*`, `src/app/(app)/tools/{ats,cover-letter,cv}/*`, `src/lib/career/*`.
-- [ ] Jobs feed with filters + pagination; Save → application lead (+ follow-up schedule "apply by" / "nudge after 6 days").
-- [ ] Career profile editor (port shapes), JSON import/export.
-- [ ] Generators + ATS checker via `lib/ai`; Apply kit on a saved job = tailored CV + cover letter + ATS score, saved as documents.
+- [x] Jobs feed with filters + pagination; Save → application lead (+ follow-up schedule "apply by" / "nudge after 6 days").
+- [x] Career profile editor (port shapes), JSON import/export.
+- [x] Generators + ATS checker via `lib/ai`; Apply kit on a saved job = tailored CV + cover letter + ATS score, saved as documents.
 
 ### Task 6: Clients mode additions
 Files: `src/app/(app)/discover/*`, `src/app/api/discover/run/route.ts`, `src/lib/scoring/*`, `src/lib/discovery/*`, lead detail additions (score breakdown, outreach draft).
-- [ ] Discover: companies hiring (grouped signals, score), filters, Add as lead; Run discovery (SSE) with gated paid connectors.
-- [ ] Outreach draft + qualify via `lib/ai`.
+- [x] Discover: companies hiring (grouped signals, score), filters, Add as lead; Run discovery (SSE) with gated paid connectors.
+- [x] Outreach draft + qualify via `lib/ai`.
 
 ### Task 7: Keys, AI usage, import/export
 Files: `src/lib/crypto.ts`, `src/lib/ai/*`, `src/app/(app)/settings/keys/*`, `src/app/(app)/import/*`, `src/lib/import/*`, `src/app/(app)/leads/export/route.ts`.
-- [ ] BYOK CRUD (masked display, test connection), platform cap.
-- [ ] Import wizard (CSV + XLSX) for clients/applications; export CSV.
-- [ ] Tests per Review focus 2 and 4.
+- [x] BYOK CRUD (masked display, test connection), platform cap.
+- [x] Import wizard (CSV + XLSX) for clients/applications; export CSV.
+- [x] Tests per Review focus 2 and 4.
 
 ### Task 8: Admin panel
 Files: `src/app/admin/*`, `src/lib/admin.ts`.
-- [ ] Stats, users (disable/enable/promote), workspaces, sources (+Run now), AI usage, audit. 404 for non-admins.
+- [x] Stats, users (disable/enable/promote), workspaces, sources (+Run now), AI usage, audit. 404 for non-admins.
 
 ### Task 9: Telegram worker + workflows
 Files: `workers/telegram/*`, `.github/workflows/{telegram-signals,worker-tick,ci}.yml`.
 
 ### Task 10: Cross-check, test, ship
-- [ ] `tsc`, eslint, vitest, Playwright e2e (desktop 1440 + phone 375), Lighthouse mobile on landing + login.
-- [ ] Review pass (code-review agents), fix findings; Gitleaks dir scan; `npm audit`.
-- [ ] Real-browser walkthrough of both modes with real signals; screenshots.
-- [ ] Commit, create `ItsRayz11/pursuit` (public), push.
-- [ ] Hand-off list of manual steps.
+- [x] `tsc`, eslint, vitest, Playwright e2e (desktop 1440 + phone 375), Lighthouse mobile on landing + login.
+- [x] Review pass (code-review agents), fix findings; Gitleaks dir scan; `npm audit`.
+- [x] Real-browser walkthrough of both modes with real signals; screenshots.
+- [x] Commit, create `ItsRayz11/pursuit` (public), push.
+- [x] Hand-off list of manual steps.

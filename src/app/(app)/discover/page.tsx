@@ -82,7 +82,7 @@ export default async function DiscoverPage({ searchParams }: { searchParams: Pro
               <ul className="co-roles">{r.titles.slice(0, 3).map((t, i) => <li key={i}>{t}</li>)}</ul>
               <p className="co-why">{r.s.breakdown.slice(0, 3).map((b) => b.label).join(" · ") || "Few signals yet"}</p>
               <div className="co-acts">
-                <SaveButton action={addCompanyLeadAction.bind(null, r.company)} label="Add as lead" doneLabel="In your leads" saved={have.has(r.key)} savedHref={have.get(r.key) ? `/leads/${have.get(r.key)}` : "/leads"} />
+                <SaveButton action={addCompanyLeadAction.bind(null, r.company)} label="Add as lead" doneLabel="In your leads" saved={have.has(r.key)} savedHref={have.get(r.key) ? `/leads/${have.get(r.key)}` : "/leads"} quiet />
                 <Link className="chip" href={`/jobs?q=${encodeURIComponent(r.company)}`}>See roles</Link>
                 {r.domain && <a className="chip" href={`https://${r.domain}`} target="_blank" rel="noopener noreferrer nofollow">{r.domain}</a>}
               </div>

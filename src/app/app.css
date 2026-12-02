@@ -105,3 +105,9 @@
 .adm .main,.adm section{min-width:0}
 .adm section.panel{overflow-x:auto}
 .adm .metrics{grid-template-columns:repeat(auto-fit,minmax(150px,1fr))}
+.chip.accent{color:var(--accent);border-color:color-mix(in srgb,var(--accent) 45%,transparent);background:var(--glass-strong)}
+.chip.accent:hover{background:var(--accent-soft)}
+
+/* Plain text links inside the app and notices use the mode accent, not browser blue. */
+.main a:not([class]),.note-warn a,.sub a:not([class]),.empty a{color:var(--accent);font-weight:600;text-decoration:underline;text-underline-offset:2px;text-decoration-thickness:1px}
+.main a:not([class]):hover,.note-warn a:hover{text-decoration-thickness:2px}

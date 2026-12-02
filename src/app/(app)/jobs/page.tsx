@@ -64,7 +64,7 @@ export default async function JobsPage({ searchParams }: { searchParams: Promise
                 <div className="job-meta">
                   <b>{j.company}</b>
                   {j.location && <span>{j.location}</span>}
-                  {j.workType && <span className="pill">{cap(j.workType)}</span>}
+                  {j.workType && !(j.location ?? "").toLowerCase().includes(j.workType) && <span className="pill">{cap(j.workType)}</span>}
                   {j.salary && <span className="pill ok">{j.salary}</span>}
                 </div>
                 {j.description && <p className="job-desc">{j.description}</p>}
@@ -74,7 +74,7 @@ export default async function JobsPage({ searchParams }: { searchParams: Promise
                 </div>
               </div>
               <div className="job-acts">
-                <SaveButton action={saveJobAction.bind(null, j.id)} label="Save" doneLabel="Saved" saved={saved.has(j.id)} savedHref="/applications" />
+                <SaveButton action={saveJobAction.bind(null, j.id)} label="Save" doneLabel="Saved" saved={saved.has(j.id)} savedHref="/applications" quiet />
                 {safeHref(j.url) && <a className="chip" href={safeHref(j.url)!} target="_blank" rel="noopener noreferrer nofollow"><ExternalLink size={15} aria-hidden />Open post</a>}
               </div>
             </li>
