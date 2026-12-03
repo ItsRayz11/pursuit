@@ -27,7 +27,7 @@ export async function LeadsList({ c, sp }: { c: Ctx; sp: Record<string, string |
   const [rows, counts] = await Promise.all([listLeads(c, seg, q, tab), segCounts(c, tab)]);
   const tabQ = tab.length ? `&tab=${tab.join(",")}` : "";
   const now = requestNow();
-  const segs = SEGS.filter(([k]) => !(app && k === "unassigned"));
+  const segs = SEGS.filter(([k]) => (app ? k !== "unassigned" : k !== "applied"));
 
   const due = (r: (typeof rows)[number]) =>
     r.closedAt ? <span className="pill ok">{r.outcome ? outcomeLabel(kind, r.outcome) : "Closed"}</span>

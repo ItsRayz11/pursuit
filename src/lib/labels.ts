@@ -38,3 +38,24 @@ export const Noun = (kind: Kind, plural = false) => { const n = noun(kind, plura
 
 /** Base path of the list for a kind. Applications live at /applications, client leads at /leads; both render the same views. */
 export const listPath = (kind: Kind) => (kind === "application" ? "/applications" : "/leads");
+
+/** What the person records after a contact attempt ("Log result"). Same enum, wording per kind. */
+const RESULT: Record<Kind, Record<string, string>> = {
+  client: {
+    reached: "Spoke to lead", no_answer: "No answer", interested: "Interested", callback_requested: "Callback requested",
+    converted: "Converted", not_interested: "Not interested", dropped: "Dropped",
+  },
+  application: {
+    reached: "Heard back", no_answer: "No reply yet", interested: "Interview stage", callback_requested: "They will get back to me",
+    converted: "Got the offer", not_interested: "Rejected", dropped: "Withdrew",
+  },
+};
+export const resultOptions = (kind: Kind) => Object.entries(RESULT[kind]) as [string, string][];
+export const resultLabel = (kind: Kind, r: string) => RESULT[kind][r] ?? r.replace(/_/g, " ");
+
+/** Follow-up sequence steps. */
+const STEP: Record<Kind, Record<string, string>> = {
+  client: { contact_started: "First contact", h24: "24H follow-up", h48: "48H follow-up", final: "Final follow-up", completed: "Sequence complete" },
+  application: { contact_started: "Applied", h24: "First nudge", h48: "Second nudge", final: "Last nudge", completed: "Nudges done" },
+};
+export const stepLabel = (kind: Kind, s: string) => STEP[kind][s] ?? s.replace(/_/g, " ");

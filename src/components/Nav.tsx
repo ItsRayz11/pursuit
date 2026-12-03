@@ -19,6 +19,7 @@ const CLIENTS: Item[] = [
   { href: "/followups", label: "Follow-ups", Icon: Bell, badge: "overdue", tab: true },
   { href: "/team", label: "Team", Icon: UsersRound, manager: true },
   { href: "/insights", label: "Insights", Icon: BarChart3 },
+  { href: "/documents", label: "Documents", Icon: FileText },
   { href: "/import", label: "Import", Icon: Upload },
   { href: "/integrations", label: "Google Sheets", Icon: Sheet, manager: true },
 ];

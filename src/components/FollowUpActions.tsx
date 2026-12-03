@@ -4,12 +4,9 @@ import { MessageCircle, Phone, ClipboardCheck, Clock } from "lucide-react";
 import { ActionForm, Submit } from "@/components/ActionForm";
 import { assignAction, logOutcomeAction, scheduleAction } from "@/app/(app)/actions";
 import { normalizePhone } from "@/lib/phone";
+import { noun, resultOptions, type Kind } from "@/lib/labels";
 
 const CHANNELS = [["call", "Call"], ["whatsapp", "WhatsApp"], ["email", "Email"], ["sms", "SMS"], ["other", "Other"]] as const;
-const OUTCOMES = [
-  ["reached", "Spoke to lead"], ["no_answer", "No answer"], ["interested", "Interested"], ["callback_requested", "Callback requested"],
-  ["converted", "Converted"], ["not_interested", "Not interested"], ["dropped", "Dropped"],
-] as const;
 
 function Sheet({ title, onClose, children }: { title: string; onClose: () => void; children: React.ReactNode }) {
   useEffect(() => {
@@ -32,7 +29,7 @@ const toIso = (local: string) => (local ? new Date(local).toISOString() : "");
 const localInput = (d: Date) => new Date(d.getTime() - d.getTimezoneOffset() * 60000).toISOString().slice(0, 16);
 
 /** Call / WhatsApp shortcuts plus the result sheet. Opening a link is never treated as proof of contact. */
-export function QuickActions({ leadId, name, phone, disabled, compact }: { leadId: string; name: string; phone: string | null; disabled?: boolean; compact?: boolean }) {
+export function QuickActions({ leadId, name, phone, disabled, compact, kind = "client" }: { leadId: string; name: string; phone: string | null; disabled?: boolean; compact?: boolean; kind?: Kind }) {
   const [open, setOpen] = useState(false);
   const [channel, setChannel] = useState<string>("call");
   const [outcome, setOutcome] = useState<string>("");
@@ -60,14 +57,14 @@ export function QuickActions({ leadId, name, phone, disabled, compact }: { leadI
             <fieldset style={{ border: 0, padding: 0, margin: 0 }}><legend className="label">Channel</legend>
               <div className="opt">{CHANNELS.map(([v, l]) => <label key={v}><input type="radio" name="channel" value={v} checked={channel === v} onChange={() => setChannel(v)} /><span>{l}</span></label>)}</div></fieldset>
             <fieldset style={{ border: 0, padding: 0, margin: 0 }}><legend className="label">Result</legend>
-              <div className="opt">{OUTCOMES.map(([v, l]) => <label key={v}><input type="radio" name="outcome" value={v} required checked={outcome === v} onChange={() => setOutcome(v)} /><span>{l}</span></label>)}</div></fieldset>
+              <div className="opt">{resultOptions(kind).map(([v, l]) => <label key={v}><input type="radio" name="outcome" value={v} required checked={outcome === v} onChange={() => setOutcome(v)} /><span>{l}</span></label>)}</div></fieldset>
             {outcome === "callback_requested" && (
               <label className="field"><span>Call back at</span>
                 <input type="datetime-local" required min={cb.min} defaultValue={cb.def} onChange={(e) => setWhen(toIso(e.target.value))} />
                 <input type="hidden" name="nextAt" value={when || toIso(cb.def)} /></label>
             )}
             <label className="field"><span>Notes (optional)</span><textarea name="notes" maxLength={2000} /></label>
-            <p className="sub">{outcome === "no_answer" ? "The lead stays open and a retry is scheduled." : outcome === "converted" || outcome === "not_interested" || outcome === "dropped" ? "This closes the lead." : "The next follow-up is scheduled for you."}</p>
+            <p className="sub">{outcome === "no_answer" ? `The ${noun(kind)} stays open and a retry is scheduled.` : outcome === "converted" || outcome === "not_interested" || outcome === "dropped" ? `This closes the ${noun(kind)}.` : "The next follow-up is scheduled for you."}</p>
             <Submit>Save result</Submit>
           </ActionForm>
         </Sheet>
@@ -111,7 +108,7 @@ export function AssignControl({ leadId, ownerId, owners }: { leadId: string; own
           <option value="">Unassigned</option>{owners.map((o) => <option key={o.id} value={o.id}>{o.name}</option>)}
         </select></label>
       {pick !== null && pick !== (ownerId ?? "") && (
-        <Sheet title="Reassign lead" onClose={() => setPick(null)}>
+        <Sheet title="Reassign" onClose={() => setPick(null)}>
           <ActionForm action={assignAction} className="panel" onOk={() => setPick(null)}>
             <input type="hidden" name="leadId" value={leadId} /><input type="hidden" name="ownerId" value={pick} />
             <p>Assign to <b>{owners.find((o) => o.id === pick)?.name ?? "nobody"}</b>? Their open follow-up moves with the lead.</p>

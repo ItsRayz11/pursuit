@@ -1,0 +1,106 @@
+/* ---------- Depth and motion layer ----------
+   Glass gets a lit top edge so panels read as layered sheets; primary buttons get a soft "clay" body that
+   compresses when pressed. Motion answers what the person did (press, switch, open, navigate) and stays short.
+   Everything here switches off under prefers-reduced-motion. */
+:root{
+  --ease-out:cubic-bezier(.22,1,.36,1);      /* quick start, soft landing: entrances, indicators */
+  --ease-press:cubic-bezier(.3,.7,.4,1);
+  --t-fast:120ms; --t-med:200ms; --t-slow:320ms;
+  --rim:inset 0 1px 0 rgba(255,255,255,.65);   /* light catching the top edge of a glass sheet */
+  --clay:inset 0 1px 0 rgba(255,255,255,.28),inset 0 -2px 0 rgba(0,0,0,.14),0 1px 2px rgba(10,30,26,.12),0 6px 16px -6px color-mix(in srgb,var(--accent) 55%,transparent);
+  --clay-down:inset 0 2px 3px rgba(0,0,0,.18),0 1px 1px rgba(10,30,26,.10);
+}
+@media (prefers-color-scheme:dark){:root:not([data-theme="light"]){--rim:inset 0 1px 0 rgba(255,255,255,.07)}}
+:root[data-theme="dark"]{--rim:inset 0 1px 0 rgba(255,255,255,.07)}
+
+/* Glass: rim light plus the existing soft shadow. */
+.glass,.metric,.stat,.lead,.bd,.otabs,.side-card,.reader{box-shadow:var(--rim),var(--shadow)}
+.sheet,.drawer,.ms-menu{box-shadow:var(--rim),0 24px 60px -12px rgba(10,30,26,.28)}
+
+/* Clay primary buttons: raised body, pressed-in on :active. */
+.btn:not(.ghost),.chip.primary,.seg button.on,.seg a.on{box-shadow:var(--clay)}
+.btn,.chip,.mbtn,.iconbtn,.x,.seg a,.seg button,.otabs a,.opt span,.side a,.tabbar a,.tabbar button,.moregrid a,.lens button,.modesw button{
+  transition:background-color var(--t-med) var(--ease-out),color var(--t-med) var(--ease-out),border-color var(--t-med) var(--ease-out),
+    box-shadow var(--t-med) var(--ease-out),transform var(--t-fast) var(--ease-press)}
+.btn:active:not(:disabled),.chip:active,.mbtn:active,.iconbtn:active,.x:active,.seg a:active,.seg button:active,.otabs a:active,.moregrid a:active{transform:scale(.97)}
+.btn:not(.ghost):active:not(:disabled),.chip.primary:active{box-shadow:var(--clay-down)}
+.tabbar a:active,.tabbar button:active{transform:scale(.92)}
+@media (hover:hover){
+  .btn:not(.ghost):not(:disabled):hover{filter:brightness(1.06)}
+  .chip:hover,.mbtn:hover{border-color:color-mix(in srgb,var(--accent) 60%,transparent)}
+  .job,.co,.lead{transition:transform var(--t-med) var(--ease-out),box-shadow var(--t-med) var(--ease-out)}
+  .job:hover,.co:hover{transform:translateY(-2px);box-shadow:var(--rim),0 2px 4px rgba(10,30,26,.06),0 14px 32px -10px rgba(10,30,26,.18)}
+}
+.metric{transition:transform var(--t-med) var(--ease-out),box-shadow var(--t-med) var(--ease-out)}
+@media (hover:none){.metric:hover{transform:none}}
+
+/* Two-option switches (mode, landing lens): one indicator slides between the options instead of jumping. */
+.modesw,.lens{position:relative;isolation:isolate}
+.modesw::before,.lens::before{content:"";position:absolute;z-index:-1;top:3px;bottom:3px;left:3px;width:calc(50% - 4px);border-radius:9px;
+  transition:transform var(--t-slow) var(--ease-out),background-color var(--t-slow) var(--ease-out)}
+.modesw::before{background:var(--glass-strong);box-shadow:0 1px 2px rgba(0,0,0,.08),var(--rim)}
+.modesw button.on{background:transparent;box-shadow:none}
+.modesw:has(button:nth-child(2)[aria-checked="true"])::before,.lens:has(button:nth-child(2)[aria-checked="true"])::before{transform:translateX(calc(100% + 2px))}
+.lens::before{background:var(--lens);box-shadow:var(--clay)}
+.lens button.on{background:transparent}
+.lens button{position:relative}
+
+/* Landing: the lens swap re-reads every post. The line under each post fades in with a short stagger. */
+.posts p{animation:lens-in var(--t-slow) var(--ease-out) backwards}
+.posts li:nth-child(2) p{animation-delay:30ms}.posts li:nth-child(3) p{animation-delay:60ms}.posts li:nth-child(4) p{animation-delay:90ms}
+.posts li:nth-child(5) p{animation-delay:120ms}.posts li:nth-child(n+6) p{animation-delay:150ms}
+@keyframes lens-in{from{opacity:0;transform:translateX(-6px)}to{opacity:1;transform:none}}
+
+/* Landing hero: the one orchestrated entrance on the site. Headline, lede, actions, facts, then the live feed. */
+.hero h1,.hero .lede,.hero .cta,.hero .facts,.hero .reader{animation:rise-in 640ms var(--ease-out) backwards}
+.hero h1{animation-name:blur-in}
+/* The lede and the feed are the largest paints on phone and desktop: they move into place but never start hidden. */
+.hero .lede,.hero .reader{animation-name:settle}
+.hero .lede{animation-delay:90ms}.hero .cta{animation-delay:160ms}.hero .facts{animation-delay:220ms}.hero .reader{animation-delay:280ms}
+/* The headline stays opaque: it is the largest paint, and an invisible start would delay it for the browser and for people. */
+@keyframes blur-in{from{filter:blur(8px);transform:translateY(8px)}to{filter:none;transform:none}}
+@keyframes settle{from{transform:translateY(10px)}to{transform:none}}
+@keyframes rise-in{from{opacity:0;transform:translateY(12px)}to{opacity:1;transform:none}}
+
+/* Sign-in panel: the latest posts arrive one after another, once. */
+.feedlist li{animation:rise-in 480ms var(--ease-out) backwards}
+.feedlist li:nth-child(1){animation-delay:80ms}.feedlist li:nth-child(2){animation-delay:140ms}.feedlist li:nth-child(3){animation-delay:200ms}
+.feedlist li:nth-child(4){animation-delay:260ms}.feedlist li:nth-child(5){animation-delay:320ms}
+.authform{animation:rise-in 420ms var(--ease-out) backwards}
+
+/* In the app: a new page settles in quickly so navigation is visible without slowing anyone down.
+   Fill mode is "backwards" on purpose: a transform animation that keeps filling after it ends turns the section into
+   the containing block for position:fixed sheets inside it, trapping them under their own scrim. */
+.main>*{animation:page-in 260ms var(--ease-out) backwards}
+.main>*:nth-child(2){animation-delay:30ms}.main>*:nth-child(3){animation-delay:60ms}.main>*:nth-child(n+4){animation-delay:90ms}
+@keyframes page-in{from{opacity:0;transform:translateY(6px)}to{opacity:1;transform:none}}
+
+/* Sheets and pop-ups: scale from slightly smaller on desktop, rise on phones (existing keyframes), softer scrim. */
+.sheet-scrim{backdrop-filter:blur(3px);-webkit-backdrop-filter:blur(3px)}
+@media(min-width:700px){.sheet:not(.lead-modal){animation:pop-in var(--t-med) var(--ease-out)}}
+@keyframes pop-in{from{opacity:0;transform:translate(-50%,-50%) scale(.96)}to{opacity:1;transform:translate(-50%,-50%)}}
+
+/* Inputs: focus ring grows in instead of snapping. */
+input[type=text],input[type=password],input[type=email],input[type=tel],input[type=url],input[type=date],input[type=number],input[type=search],input[type=datetime-local],select,textarea{
+  transition:border-color var(--t-fast) var(--ease-out),box-shadow var(--t-med) var(--ease-out)}
+input:focus-visible,select:focus-visible,textarea:focus-visible{outline:0;border-color:var(--accent);box-shadow:0 0 0 4px var(--accent-soft)}
+
+/* Inline results: errors nudge sideways once, confirmations fade in. */
+.err:not(:empty){animation:nudge 300ms var(--ease-out)}
+.ok-msg{animation:rise-in var(--t-med) var(--ease-out)}
+@keyframes nudge{0%{transform:translateX(0)}30%{transform:translateX(-4px)}60%{transform:translateX(3px)}100%{transform:none}}
+
+/* Loading skeleton shown the instant a page is clicked (app/(app)/loading.tsx). */
+.skel{display:grid;gap:16px}
+.skel i{display:block;border-radius:14px;background:linear-gradient(90deg,var(--edge) 0%,color-mix(in srgb,var(--edge) 40%,transparent) 50%,var(--edge) 100%);background-size:200% 100%;animation:skel 1.2s ease-in-out infinite}
+.skel .h{height:34px;width:min(320px,70%)}
+.skel .p{height:14px;width:min(460px,90%)}
+.skel .row{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px}
+@media(min-width:700px){.skel .row{grid-template-columns:repeat(4,minmax(0,1fr))}}
+.skel .tile{height:92px;border-radius:18px}
+.skel .panel{height:280px;border-radius:18px}
+@keyframes skel{from{background-position:100% 0}to{background-position:-100% 0}}
+
+@media (prefers-reduced-motion:reduce){
+  *,*::before,*::after{animation:none!important;transition:none!important}
+}

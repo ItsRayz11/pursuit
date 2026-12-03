@@ -1,5 +1,5 @@
 "use client";
-import { useActionState, useRef, useState } from "react";
+import { useActionState, useEffect, useRef } from "react";
 import { useFormStatus } from "react-dom";
 import type { R } from "@/app/(app)/actions";
 
@@ -16,20 +16,28 @@ export function ActionForm({
   children: React.ReactNode; className?: string; resetOnOk?: boolean; onOk?: () => void;
 }) {
   const ref = useRef<HTMLFormElement>(null);
+  const sent = useRef<FormData | null>(null);
   // One request id per logical submission: a retry after a failure reuses it (the server dedupes), a success rotates it.
-  const [reqId, setReqId] = useState(rid);
+  // Added at submit time (not rendered) so the server and the browser render the same markup.
+  const reqId = useRef("");
   const [state, run] = useActionState(async (prev: R, fd: FormData) => {
+    reqId.current ||= rid();
+    fd.set("requestId", reqId.current);
+    sent.current = fd;
     const r = await action(prev, fd);
     if (r?.ok) {
-      setReqId(rid());
+      reqId.current = rid();
       if (resetOnOk) ref.current?.reset();
       onOk?.();
     }
     return r;
   }, undefined);
+  // React resets a form after every action, even a failed one. Put back what the person typed so they can fix it.
+  useEffect(() => {
+    if (state?.error && ref.current && sent.current) restore(ref.current, sent.current);
+  }, [state]);
   return (
     <form ref={ref} action={run} className={className}>
-      <input type="hidden" name="requestId" value={reqId} />
       {children}
       {state?.error && <p className="err" role="alert">{state.error}</p>}
       {state?.ok && state.message && <p className="ok-msg" role="status">{state.message}</p>}
@@ -39,6 +47,17 @@ export function ActionForm({
       )}
     </form>
   );
+}
+
+function restore(form: HTMLFormElement, fd: FormData) {
+  for (const el of Array.from(form.elements)) {
+    if (!(el instanceof HTMLInputElement || el instanceof HTMLTextAreaElement || el instanceof HTMLSelectElement) || !el.name) continue;
+    if (el instanceof HTMLInputElement && (el.type === "hidden" || el.type === "file" || el.type === "password")) continue;
+    const vals = fd.getAll(el.name).map(String);
+    if (el instanceof HTMLInputElement && (el.type === "checkbox" || el.type === "radio")) el.checked = vals.includes(el.value);
+    else if (el instanceof HTMLSelectElement && el.multiple) for (const o of Array.from(el.options)) o.selected = vals.includes(o.value);
+    else if (vals.length) el.value = vals[0];
+  }
 }
 
 export function rid() {

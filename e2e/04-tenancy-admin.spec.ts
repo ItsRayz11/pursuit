@@ -10,8 +10,10 @@ test("one account cannot open another account's lead", async ({ browser }) => {
   expect(lead).toBeTruthy();
   const ben = await browser.newContext({ storageState: "e2e/.ben.json" });
   const p = await ben.newPage();
-  const res = await p.goto(`/leads/${lead.id}`);
-  expect(res?.status()).toBe(404);
+  await p.goto(`/leads/${lead.id}`);
+  // App pages stream behind a loading skeleton, so Next keeps status 200 and adds noindex; what matters is that nothing leaks.
+  await expect(p.getByRole("heading", { name: "We could not find that page" })).toBeVisible();
+  await expect(p.getByText("Sara Buyer")).toHaveCount(0);
   const csv = await p.request.get("/leads/export?kind=client");
   expect(await csv.text()).not.toContain("Sara Buyer");
   await ben.close();

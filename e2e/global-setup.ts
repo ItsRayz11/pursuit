@@ -2,7 +2,7 @@ import { q } from "./db";
 
 /** Fresh accounts and a fixed job feed for every run. */
 export default async function setup() {
-  await q(`TRUNCATE "user","session","account","verification","workspace","audit_log","ai_insight","notification","signal","ingest_run" RESTART IDENTITY CASCADE`);
+  await q(`TRUNCATE "user","session","account","verification","workspace","audit_log","ai_insight","notification","signal","ingest_run","rate_limit" RESTART IDENTITY CASCADE`);
   const now = Date.now();
   const day = 86400e3;
   const posts: [string, string, string, string, string, number, string][] = [

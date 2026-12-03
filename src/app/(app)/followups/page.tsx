@@ -30,7 +30,7 @@ export default async function FollowUps({ searchParams }: { searchParams: Promis
   if (view === "completed") {
     const rows = await listCompleted(c, { q, ownerId: ownerId || undefined });
     const dto: DoneRowDTO[] = rows.map((r) => ({ ...r, step: r.step, completedAt: r.completedAt?.toISOString() ?? null }));
-    body = <DoneList rows={dto} />;
+    body = <DoneList rows={dto} kind={c.kind} />;
   } else {
     const rows = await listFollowUps(c, { view, q, sort, ownerId: ownerId || undefined });
     const dto: TaskRowDTO[] = rows.map((r) => ({
@@ -38,10 +38,10 @@ export default async function FollowUps({ searchParams }: { searchParams: Promis
       dueAt: r.dueAt?.toISOString() ?? null, attempts: r.attempts, taskAttempts: r.taskAttempts, missedAt: r.missedAt?.toISOString() ?? null,
       escalatedAt: r.escalatedAt?.toISOString() ?? null, priority: r.priority, lastResult: r.lastResult,
     }));
-    body = <TaskList rows={dto} owners={ownerOpts} canManage={mgr} canWrite={canWrite(c)} selfId={c.memberId} />;
+    body = <TaskList rows={dto} owners={ownerOpts} canManage={mgr} canWrite={canWrite(c)} selfId={c.memberId} kind={c.kind} />;
   }
 
-  const href = (v: string) => `/followups?view=${v}${q ? `&q=${encodeURIComponent(q)}` : ""}${ownerId ? `&owner=${ownerId}` : ""}${sort ? `&sort=${sort}` : ""}`;
+  const href = (v: string, owner = ownerId) => `/followups?view=${v}${q ? `&q=${encodeURIComponent(q)}` : ""}${owner ? `&owner=${owner}` : ""}${sort ? `&sort=${sort}` : ""}`;
   const stats = view === "team" && mgr ? await ownerStats(c) : [];
 
   return (
@@ -67,7 +67,7 @@ export default async function FollowUps({ searchParams }: { searchParams: Promis
 
         {stats.length > 0 && (
           <div className="stat-grid">{stats.filter((s) => s.active).map((s) => (
-            <Link key={s.memberId} href={href("overdue") + `&owner=${s.memberId}`} className="stat" style={{ textDecoration: "none", color: "inherit" }}>
+            <Link key={s.memberId} href={href("overdue", s.memberId)} className="stat" style={{ textDecoration: "none", color: "inherit" }}>
               <span className="label">{s.name}</span><span className="v num" style={{ color: s.overdue ? "var(--crit)" : undefined }}>{s.overdue}</span><span className="d">overdue · {s.pending} open</span>
             </Link>))}</div>
         )}

@@ -24,6 +24,8 @@ export default async function Welcome() {
         <nav aria-label="Account"><Link href="/login">Sign in</Link><Link className="btn" href="/register">Sign up free</Link></nav>
       </header>
 
+      <main className="land-main">
+
       <section className="hero">
         <div className="hero-copy">
           <h1>Every hiring post is two opportunities.</h1>
@@ -81,6 +83,8 @@ export default async function Welcome() {
         <div><h3>Your AI key or ours</h3><p>Writing tools work on a shared daily allowance. Add your own Anthropic, OpenAI or Google key for unlimited use; it is encrypted at rest.</p></div>
         <div><h3>Teams and solo</h3><p>Invite teammates with roles (admin, manager, member, viewer), or keep a private workspace just for your job search.</p></div>
       </section>
+
+      </main>
 
       <footer className="land-foot">
         <span>Pursuit</span>

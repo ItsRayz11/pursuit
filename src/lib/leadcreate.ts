@@ -1,5 +1,5 @@
 import "server-only";
-import { and, eq, isNull, sql } from "drizzle-orm";
+import { and, eq, isNull, ne, sql } from "drizzle-orm";
 import { db, schema } from "@/db";
 import type { Ctx } from "@/lib/session";
 import { normalizePhone } from "@/lib/phone";
@@ -57,8 +57,9 @@ export async function insertLead(c: Ctx, n: NewLead): Promise<{ id: string }> {
   const ownerId = n.ownerId === undefined ? c.memberId : n.ownerId;
   if (ownerId && ownerId !== c.memberId) {
     const [m] = await db.select({ id: schema.workspaceMember.id }).from(schema.workspaceMember)
-      .where(and(eq(schema.workspaceMember.id, ownerId), eq(schema.workspaceMember.workspaceId, c.workspaceId)));
-    if (!m) throw new Error("That owner is not in this workspace.");
+      .where(and(eq(schema.workspaceMember.id, ownerId), eq(schema.workspaceMember.workspaceId, c.workspaceId),
+        eq(schema.workspaceMember.active, true), ne(schema.workspaceMember.role, "viewer")));
+    if (!m) throw new Error("That owner is not an active member who can work leads.");
   }
   const now = new Date();
   const dueHours = n.firstDueHours ?? (n.kind === "application" ? 24 : 1);

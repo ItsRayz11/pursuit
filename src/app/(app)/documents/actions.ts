@@ -3,7 +3,7 @@ import { revalidatePath } from "next/cache";
 import { and, eq } from "drizzle-orm";
 import { z } from "zod";
 import { db, schema } from "@/db";
-import { requireCtx } from "@/lib/session";
+import { canWrite, requireCtx } from "@/lib/session";
 import { scopeAny } from "@/lib/leads";
 import { generate } from "@/lib/ai";
 import { getSignal } from "@/lib/signals/query";
@@ -45,6 +45,7 @@ const Input = z.object({
  */
 export async function generateAction(fd: FormData): Promise<GenResult> {
   const c = await requireCtx();
+  if (!canWrite(c)) return { ok: false, error: "Your role is read-only. Ask an admin for access to generate documents." };
   const p = Input.safeParse(Object.fromEntries(fd));
   if (!p.success) return { ok: false, error: "Check the form and try again." };
   const v = p.data;
@@ -121,6 +122,7 @@ export async function generateAction(fd: FormData): Promise<GenResult> {
 /** ATS check of any resume text against any job description. */
 export async function atsAction(resume: string, jd: string): Promise<{ ok: true; ats: AtsResult } | { ok: false; error: string; needsKey?: boolean }> {
   const c = await requireCtx();
+  if (!canWrite(c)) return { ok: false, error: "Your role is read-only. Ask an admin for access to run checks." };
   if (resume.trim().length < 200) return { ok: false, error: "Paste the full resume text (at least a few lines)." };
   if (jd.trim().length < 100) return { ok: false, error: "Paste the full job description." };
   const q = atsPrompt(resume.slice(0, 12000), jd.slice(0, 8000));

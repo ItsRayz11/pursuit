@@ -67,7 +67,7 @@ export async function closeAction(_p: R, fd: FormData): Promise<R> {
     const ctx = await requireCtx();
     await closeLead(ctx, p.data);
     after(() => pushLeadNow(p.data.leadId));
-    return done("Lead closed.");
+    return done("Closed.");
   } catch (e) { return fail(e); }
 }
 
@@ -78,7 +78,7 @@ export async function reopenAction(_p: R, fd: FormData): Promise<R> {
     const ctx = await requireCtx();
     await reopenLead(ctx, p.data);
     after(() => pushLeadNow(p.data.leadId));
-    return done("Lead reopened.");
+    return done("Reopened.");
   } catch (e) { return fail(e); }
 }
 

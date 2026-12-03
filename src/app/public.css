@@ -85,7 +85,7 @@
 .post-top{display:flex;justify-content:space-between;gap:12px;align-items:baseline}
 .post-top b{font-weight:650;font-size:14.5px}
 .post-top time{font-size:11.5px;color:var(--muted);white-space:nowrap}
-.posts .co{font-size:13px;color:var(--muted)}
+.posts .post-co{font-size:13px;color:var(--muted)}
 .posts p{margin:4px 0 0;font-size:13.5px;line-height:1.45;padding-left:10px;border-left:3px solid var(--lens);transition:border-color .2s}
 .sides{display:grid;gap:16px}
 .side-card{padding:28px;border-radius:22px;border:1px solid var(--edge);background:var(--glass)}
@@ -122,3 +122,9 @@
 
 .land-nav nav a{white-space:nowrap}
 @media(max-width:480px){.land-nav .btn{padding:0 12px;font-size:13.5px;min-height:40px}.land-nav nav{gap:10px}.facts{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:12px}.facts dd{font-size:24px}}
+/* Feed dates read as words, not code; the hero copy stays beside the live feed while it scrolls past on desktop. */
+.post-top time.num{font-family:var(--f-body);font-variant-numeric:tabular-nums}
+@media(min-width:900px){.hero>div:first-child{position:sticky;top:24px}}
+/* The landing sections sit in <main> for screen readers without changing the page grid. */
+.land-main{display:contents}
+.land-nav nav a:not(.btn){display:inline-flex;align-items:center;min-height:44px;padding:0 6px}

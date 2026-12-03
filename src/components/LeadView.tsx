@@ -71,7 +71,7 @@ export async function LeadView({ id, modal = false }: { id: string; modal?: bool
           {pending?.firstMissedAt && <span className="pill mute" style={{ marginLeft: 4 }}>deadline missed</span>}
           {l.tier && <span className={`pill tier-${l.tier.replace(/\W/g, "")}`} style={{ marginLeft: 4 }}>{l.tier} · {l.score}</span>}
         </div>
-        {write && !l.closedAt && <QuickActions leadId={l.id} name={l.name} phone={l.phoneRaw} />}
+        {write && !l.closedAt && <QuickActions leadId={l.id} name={l.name} phone={l.phoneRaw} kind={kind} />}
         {write && !l.closedAt && <div className="acts"><RescheduleButton leadId={l.id} name={l.name} /></div>}
         <dl className="kv">
           {!app && <><dt>Owner</dt><dd>{mgr ? <AssignControl leadId={l.id} ownerId={l.ownerId} owners={owners} /> : owner?.n ?? "Unassigned"}</dd></>}

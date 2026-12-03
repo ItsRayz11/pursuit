@@ -7,22 +7,27 @@ import { PasswordField } from "@/components/auth/PasswordField";
 export function AccountSecurity({ email, hasPassword }: { email: string; hasPassword: boolean }) {
   const [msg, setMsg] = useState<{ ok: boolean; text: string } | null>(null);
   const [busy, setBusy] = useState(false);
+  // Remounting clears the controlled password fields after a successful change.
+  const [round, setRound] = useState(0);
   return (
     <section className="panel glass">
       <h2>Your account</h2>
       <p className="sub">Signed in as <b>{email}</b>.</p>
       {hasPassword ? (
-        <form style={{ display: "grid", gap: 10, maxWidth: 420 }} onSubmit={async (e) => {
+        <form key={round} style={{ display: "grid", gap: 10, maxWidth: 420 }} onSubmit={async (e) => {
           e.preventDefault();
-          const f = new FormData(e.currentTarget);
+          // React clears currentTarget after the handler yields, so keep the form element before awaiting.
+          const form = e.currentTarget;
+          const f = new FormData(form);
           const next = String(f.get("password"));
           if (next.length < 10) return setMsg({ ok: false, text: "Use at least 10 characters." });
           if (next !== String(f.get("confirm"))) return setMsg({ ok: false, text: "The new passwords do not match." });
           setBusy(true);
-          const r = await authClient.changePassword({ currentPassword: String(f.get("current")), newPassword: next, revokeOtherSessions: true });
+          const r = await authClient.changePassword({ currentPassword: String(f.get("current")), newPassword: next, revokeOtherSessions: true })
+            .catch(() => ({ error: { message: "Could not reach the server. Check your connection and try again." } }));
           setBusy(false);
           if (r.error) return setMsg({ ok: false, text: /invalid|incorrect/i.test(r.error.message ?? "") ? "The current password is wrong." : r.error.message ?? "Could not change the password." });
-          e.currentTarget.reset();
+          setRound((n) => n + 1);
           setMsg({ ok: true, text: "Password changed. Other devices were signed out." });
         }}>
           <PasswordField name="current" label="Current password" autoComplete="current-password" />

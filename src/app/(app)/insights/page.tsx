@@ -37,6 +37,7 @@ function Stat({ k, v, now, before }: { k: string; v: string | number; now?: numb
 
 export default async function Insights({ searchParams }: { searchParams: Promise<SP> }) {
   const c = await requireCtx();
+  const app = c.kind === "application";
   const sp = await searchParams;
   const f = parseFilters(c, { period: one(sp.period), owner: one(sp.owner), source: one(sp.source) });
   const mgr = canManage(c);
@@ -84,21 +85,21 @@ export default async function Insights({ searchParams }: { searchParams: Promise
       <section className="panel glass">
         <h2>{periodLabel}</h2>
         <div className="stat3">
-          <Stat k="New leads" v={cur.newLeads} now={cur.newLeads} before={prev.newLeads} />
-          <Stat k="First contacts made" v={cur.firstContacted} now={cur.firstContacted} before={prev.firstContacted} />
-          <Stat k="Contact attempts logged" v={cur.attempts} now={cur.attempts} before={prev.attempts} />
-          <Stat k="Converted" v={cur.converted} now={cur.converted} before={prev.converted} />
-          <Stat k="Closed or dropped" v={cur.closed} now={cur.closed} before={prev.closed} />
-          <Stat k="Average time to first contact" v={hrs(cur.avgFirstContactHrs)} />
+          <Stat k={app ? "Applications added" : "New leads"} v={cur.newLeads} now={cur.newLeads} before={prev.newLeads} />
+          <Stat k={app ? "Applications sent" : "First contacts made"} v={cur.firstContacted} now={cur.firstContacted} before={prev.firstContacted} />
+          <Stat k={app ? "Follow-ups logged" : "Contact attempts logged"} v={cur.attempts} now={cur.attempts} before={prev.attempts} />
+          <Stat k={app ? "Offers" : "Converted"} v={cur.converted} now={cur.converted} before={prev.converted} />
+          <Stat k={app ? "Rejected or withdrawn" : "Closed or dropped"} v={cur.closed} now={cur.closed} before={prev.closed} />
+          <Stat k={app ? "Average time from saved to applied" : "Average time to first contact"} v={hrs(cur.avgFirstContactHrs)} />
           <Stat k="Follow-up deadlines missed" v={cur.missed} now={cur.missed} before={prev.missed} />
         </div>
-        <p className="sub">{f.period === "today" || f.period === "7d" ? "The current day is still in progress, so comparisons with the previous period look lower until it ends. " : ""}Leads whose arrival date is missing in the sheet are left out of arrival-based counts. Conversion of new leads in this period: {pct(ms.converted, ms.leads)}. Leads can convert after the period they arrived in, so small periods understate it.</p>
+        <p className="sub">{f.period === "today" || f.period === "7d" ? "The current day is still in progress, so comparisons with the previous period look lower until it ends. " : ""}{app ? <>Offers from applications added in this period: {pct(ms.converted, ms.leads)}. Offers often come weeks after applying, so short periods understate it.</> : <>Leads whose arrival date is missing in the sheet are left out of arrival-based counts. Conversion of new leads in this period: {pct(ms.converted, ms.leads)}. Leads can convert after the period they arrived in, so small periods understate it.</>}</p>
       </section>
 
       <section className="panel glass">
         <h2>Right now</h2>
         <div className="stat3">
-          <Stat k="Active leads" v={snap.active} />
+          <Stat k={app ? "Active applications" : "Active leads"} v={snap.active} />
           <Stat k="Unassigned" v={snap.unassigned} />
           <Stat k="Overdue follow-ups" v={snap.overdue} />
         </div>
@@ -108,12 +109,12 @@ export default async function Insights({ searchParams }: { searchParams: Promise
         <h2>Day by day</h2>
         <div style={{ overflowX: "auto" }}>
           <table>
-            <thead><tr><th>Day</th><th>New</th><th>First contacted</th><th>Converted</th><th aria-label="New leads bar"></th></tr></thead>
+            <thead><tr><th>Day</th><th>New</th><th>{app ? "Applied" : "First contacted"}</th><th>{app ? "Offers" : "Converted"}</th><th aria-label="New leads bar"></th></tr></thead>
             <tbody>
               {[...days].reverse().map((d) => (
                 <tr key={d.day}>
                   <td>{label(d.day)}</td><td className="num">{d.newLeads}</td><td className="num">{d.contacted}</td><td className="num">{d.converted}</td>
-                  <td style={{ width: "30%" }}><div style={{ height: 8, borderRadius: 4, background: "var(--accent)", width: `${(d.newLeads / max) * 100}%`, minWidth: d.newLeads ? 4 : 0 }} role="img" aria-label={`${d.newLeads} new leads`} /></td>
+                  <td style={{ width: "30%" }}><div style={{ height: 8, borderRadius: 4, background: "var(--accent)", width: `${(d.newLeads / max) * 100}%`, minWidth: d.newLeads ? 4 : 0 }} role="img" aria-label={`${d.newLeads} new ${app ? "applications" : "leads"}`} /></td>
                 </tr>
               ))}
             </tbody>
@@ -127,7 +128,7 @@ export default async function Insights({ searchParams }: { searchParams: Promise
           <p className="sub">Shown side by side on purpose. Leads handed over is not a measure of performance, so there is no ranking. Open, overdue, first contacts and conversions are credited to the lead&apos;s current owner; attempts to whoever logged them; missed deadlines to the task owner. Unassigned leads and former members are not listed, so these rows will not add up to the cards above.</p>
           <div style={{ overflowX: "auto" }}>
             <table>
-              <thead><tr><th>Name</th><th>Open leads</th><th>Overdue now</th><th>First contacts</th><th>Attempts logged</th><th>Converted</th><th>Deadlines missed</th><th>Avg to first contact</th></tr></thead>
+              <thead><tr><th>Name</th><th>Open {app ? "applications" : "leads"}</th><th>Overdue now</th><th>First contacts</th><th>Attempts logged</th><th>Converted</th><th>Deadlines missed</th><th>Avg to first contact</th></tr></thead>
               <tbody>
                 {owners.length === 0 && <tr><td colSpan={8} className="sub">No team members.</td></tr>}
                 {owners.map((o) => (
@@ -143,13 +144,13 @@ export default async function Insights({ searchParams }: { searchParams: Promise
         </section>
       )}
 
-      <div className="grid2">
+      <div className={app ? "" : "grid2"}>
         <section className="panel glass">
           <h2>By source</h2>
-          <p className="sub">Leads that arrived in the period.</p>
+          <p className="sub">{app ? "Applications" : "Leads"} added in the period.</p>
           <div style={{ overflowX: "auto" }}>
             <table>
-              <thead><tr><th>Source</th><th>Leads</th><th>Contacted</th><th>Converted</th></tr></thead>
+              <thead><tr><th>Source</th><th>{app ? "Applications" : "Leads"}</th><th>{app ? "Applied" : "Contacted"}</th><th>{app ? "Offers" : "Converted"}</th></tr></thead>
               <tbody>
                 {sources.length === 0 && <tr><td colSpan={4} className="sub">None in this period.</td></tr>}
                 {sources.map((s) => (
@@ -159,7 +160,7 @@ export default async function Insights({ searchParams }: { searchParams: Promise
             </table>
           </div>
         </section>
-        <section className="panel glass">
+        {!app && <section className="panel glass">
           <h2>Activation milestones</h2>
           <p className="sub">Of {ms.leads} leads that arrived in the period.</p>
           <dl className="kv" style={{ gridTemplateColumns: "190px 1fr" }}>
@@ -168,7 +169,7 @@ export default async function Insights({ searchParams }: { searchParams: Promise
             <dt>Card purchased</dt><dd className="num">{ms.cardPurchased} ({pct(ms.cardPurchased, ms.leads)})</dd>
             <dt>Spending started</dt><dd className="num">{ms.spendingStarted} ({pct(ms.spendingStarted, ms.leads)})</dd>
           </dl>
-        </section>
+        </section>}
       </div>
     </>
   );

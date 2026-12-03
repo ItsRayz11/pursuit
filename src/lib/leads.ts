@@ -54,10 +54,10 @@ export const everInterested = sql`(${L.status} in ('interested', 'proposal_sent'
 /** Closed without converting. */
 export const lost = sql`(${L.closedAt} is not null and coalesce(${L.outcome}::text, '') <> 'converted')`;
 
-export type Seg = "all" | "new_today" | "unassigned" | "active" | "closed" | "overdue" | "interested" | "converted" | "lost" | "lost_interested";
+export type Seg = "all" | "new_today" | "unassigned" | "active" | "closed" | "overdue" | "interested" | "converted" | "lost" | "lost_interested" | "applied";
 export const SEGS: [Seg, string][] = [
   ["all", "All"], ["new_today", "New today"], ["unassigned", "Unassigned"],
-  ["overdue", "Overdue"], ["active", "Active"], ["interested", "Interested"], ["converted", "Converted"],
+  ["overdue", "Overdue"], ["active", "Active"], ["applied", "Applied, waiting"], ["interested", "Interested"], ["converted", "Converted"],
   ["lost_interested", "Dropped after interest"], ["lost", "Lost"], ["closed", "Closed"],
 ];
 
@@ -72,6 +72,7 @@ export function segFilter(seg: Seg, tz: string): SQL | undefined {
     case "converted": return sql`${L.status} = 'converted'`;
     case "lost": return lost;
     case "lost_interested": return sql`${lost} and ${everInterested}`;
+    case "applied": return sql`${L.closedAt} is null and ${L.status} = 'contacted'`;
     default: return undefined;
   }
 }
@@ -150,6 +151,7 @@ export async function segCounts(c: Ctx, tab: string | string[] = "") {
       converted: sql<number>`count(*) filter (where ${L.status} = 'converted')::int`,
       lost: sql<number>`count(*) filter (where ${lost})::int`,
       lost_interested: sql<number>`count(*) filter (where ${lost} and ${everInterested})::int`,
+      applied: sql<number>`count(*) filter (where ${L.closedAt} is null and ${L.status} = 'contacted')::int`,
     })
     .from(L)
     .where(and(scope(c), tabFilter(tab)));

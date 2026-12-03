@@ -77,6 +77,8 @@ export const auth = betterAuth({
     enabled: process.env.NODE_ENV === "production" || process.env.AUTH_RATE_LIMIT === "1",
     window: 60,
     max: 60,
+    // Serverless hosts run many short-lived instances; memory counters would reset per instance, so keep them in Postgres.
+    storage: "database",
     customRules: {
       "/sign-in/email": { window: 60, max: 8 },
       "/sign-up/email": { window: 60, max: 5 },
@@ -87,7 +89,9 @@ export const auth = betterAuth({
   databaseHooks: {
     user: {
       create: {
-        before: async (u) => ({ data: { ...u, platformRole: isOwner(u.email) ? "admin" : "user" } }),
+        // Platform admin only for a proven owner address. Without an email provider nothing can be proven, so the
+        // first sign-up with OWNER_EMAIL is trusted: the owner should register right after deploying.
+        before: async (u) => ({ data: { ...u, platformRole: isOwner(u.email) && (u.emailVerified || !emailEnabled()) ? "admin" : "user" } }),
         after: async (u, ctx) => {
           const inv = await findInvite(u.email, headerOf(ctx as Hooked, "x-invite-token"));
           await dbTx.transaction(async (tx) => {
@@ -106,6 +110,14 @@ export const auth = betterAuth({
             await tx.insert(schema.workspaceMember).values({ workspaceId: w.id, userId: u.id, role: "admin", displayName: u.name || first });
             await tx.insert(schema.auditLog).values({ workspaceId: w.id, actorId: u.id, action: "workspace.created", entity: "workspace", entityId: w.id });
           });
+        },
+      },
+      update: {
+        // The owner signed up before confirming the address: promote once the email is verified.
+        after: async (u) => {
+          if (u.emailVerified && isOwner(u.email) && (u as { platformRole?: string }).platformRole !== "admin") {
+            await db.update(schema.user).set({ platformRole: "admin" }).where(eq(schema.user.id, u.id));
+          }
         },
       },
     },

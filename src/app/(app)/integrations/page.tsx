@@ -1,3 +1,4 @@
+import Link from "next/link";
 import { and, desc, eq, inArray, isNull, ne, sql } from "drizzle-orm";
 import { notFound } from "next/navigation";
 import { db, schema } from "@/db";
@@ -99,7 +100,7 @@ export default async function IntegrationsPage({ searchParams }: { searchParams:
   return (
     <>
       <header className="top"><div><h1>Google Sheets</h1><p>A live sheet feeds new leads in. In two-way mode, edits made here are written back to the sheet. Leads are never deleted when a row disappears.</p></div></header>
-      {!sheetsAllowed && <p className="note-warn">Live sheet sync is not enabled for this workspace yet. It reads through a shared Google account, so the platform admin approves it per workspace. Until then, use <a href="/import?kind=client">Import</a> with a CSV or Excel download of the sheet.</p>}
+      {!sheetsAllowed && <p className="note-warn">Live sheet sync is not enabled for this workspace yet. It reads through a shared Google account, so the platform admin approves it per workspace. Until then, use <Link href="/import?kind=client">Import</Link> with a CSV or Excel download of the sheet.</p>}
 
       <section className="panel glass" aria-labelledby="start-here">
         <h2 id="start-here">Start here {nextStep === -1 ? <span className="pill ok">All set</span> : <span className="pill warn">Step {nextStep + 1} of {steps.length}</span>}</h2>

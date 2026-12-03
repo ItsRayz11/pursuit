@@ -37,7 +37,7 @@ export function FeedReader({ posts, ago }: { posts: PublicPost[]; ago: Record<st
         {posts.map((p) => (
           <li key={p.id}>
             <div className="post-top"><b>{p.title}</b><time className="num">{ago[p.id]}</time></div>
-            <span className="co">{p.company}</span>
+            <span className="post-co">{p.company}</span>
             <p>{lens === "job" ? jobAngle(p) : leadAngle(p)}</p>
           </li>
         ))}

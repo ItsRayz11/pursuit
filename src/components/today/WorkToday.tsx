@@ -61,7 +61,7 @@ export async function WorkToday({ c }: { c: Ctx }) {
       {!fresh && (
         <section className="metrics" aria-label="Your applications">
           <Link href="/followups?view=overdue" className="metric tone-red"><span className="m-ic"><AlarmClock size={22} /></span><span className="m-body"><span className="label">Follow-ups overdue</span><span className="v num">{m.overdue}</span><span className="s">{m.overdue ? "Nudge them today" : "All clear"}</span></span></Link>
-          <Link href="/applications?seg=active" className="metric tone-blue"><span className="m-ic"><Briefcase size={22} /></span><span className="m-body"><span className="label">Applied, waiting</span><span className="v num">{m.applied}</span><span className="s">{m.saved} saved, not applied yet</span></span></Link>
+          <Link href="/applications?seg=applied" className="metric tone-blue"><span className="m-ic"><Briefcase size={22} /></span><span className="m-body"><span className="label">Applied, waiting</span><span className="v num">{m.applied}</span><span className="s">{m.saved} saved, not applied yet</span></span></Link>
           <Link href="/applications?seg=interested" className="metric tone-purple"><span className="m-ic"><MessagesSquare size={22} /></span><span className="m-body"><span className="label">Interviewing</span><span className="v num">{m.interviewing}</span><span className="s">Including final rounds</span></span></Link>
           <Link href="/applications?seg=converted" className="metric tone-green"><span className="m-ic"><CheckCircle2 size={22} /></span><span className="m-body"><span className="label">Offers</span><span className="v num">{m.offers}</span><span className="s">{m.week} saved this week</span></span></Link>
         </section>

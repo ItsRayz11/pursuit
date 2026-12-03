@@ -4,6 +4,7 @@ import { useState } from "react";
 import { ActionForm, Submit } from "@/components/ActionForm";
 import { AssignControl, QuickActions, RescheduleButton } from "@/components/FollowUpActions";
 import { bulkAction } from "@/app/(app)/actions";
+import { Noun, resultLabel, stepLabel, type Kind } from "@/lib/labels";
 
 export type TaskRowDTO = {
   leadId: string; name: string; phone: string | null; source: string | null; ownerId: string | null; owner: string | null;
@@ -12,8 +13,6 @@ export type TaskRowDTO = {
 };
 export type DoneRowDTO = { leadId: string; name: string; owner: string | null; step: string; outcome: string | null; channel: string | null; completedAt: string | null; notes: string | null };
 
-const STEP: Record<string, string> = { contact_started: "First contact", h24: "24H follow-up", h48: "48H follow-up", final: "Final follow-up", completed: "Sequence complete" };
-const OUT: Record<string, string> = { reached: "Spoke to lead", no_answer: "No answer", interested: "Interested", callback_requested: "Callback requested", converted: "Converted", not_interested: "Not interested", dropped: "Dropped" };
 
 function rel(iso: string | null, now: number) {
   if (!iso) return "No follow-up";
@@ -33,8 +32,8 @@ function Due({ r, now }: { r: TaskRowDTO; now: number }) {
   );
 }
 
-export function TaskList({ rows, owners, canManage, canWrite, selfId }: {
-  rows: TaskRowDTO[]; owners: { id: string; name: string }[]; canManage: boolean; canWrite: boolean; selfId: string;
+export function TaskList({ rows, owners, canManage, canWrite, selfId, kind = "client" }: {
+  rows: TaskRowDTO[]; owners: { id: string; name: string }[]; canManage: boolean; canWrite: boolean; selfId: string; kind?: Kind;
 }) {
   const [sel, setSel] = useState<string[]>([]);
   const [now] = useState(() => Date.now());
@@ -49,27 +48,27 @@ export function TaskList({ rows, owners, canManage, canWrite, selfId }: {
       <div className="tbl"><div className="tblwrap"><table>
         <thead><tr>
           {canManage && <th style={{ width: 36 }}><input className="chk" type="checkbox" aria-label="Select all" checked={all} onChange={() => setSel(all ? [] : rows.map((r) => r.leadId))} /></th>}
-          <th>Lead</th><th>Owner</th><th>Step</th><th>Due</th><th>Tries</th><th>Actions</th>
+          <th>{Noun(kind)}</th><th>Owner</th><th>Step</th><th>Due</th><th>Tries</th><th>Actions</th>
         </tr></thead>
         <tbody>{rows.map((r) => (
           <tr key={r.leadId} style={{ cursor: "default" }}>
             {canManage && <td><input className="chk" type="checkbox" aria-label={`Select ${r.name}`} checked={sel.includes(r.leadId)} onChange={() => toggle(r.leadId)} /></td>}
             <td><LeadLink id={r.leadId} style={{ color: "inherit", textDecoration: "none" }}><b>{r.name}</b><div className="sub num">{r.phone}</div></LeadLink></td>
             <td>{canManage ? <AssignControl leadId={r.leadId} ownerId={r.ownerId} owners={owners} /> : r.owner ?? <span className="pill crit">Unassigned</span>}</td>
-            <td>{STEP[r.step ?? r.leadStep]}</td>
+            <td>{stepLabel(kind, r.step ?? r.leadStep)}</td>
             <td><Due r={r} now={now} /></td>
             <td className="num">{r.attempts}</td>
-            <td>{canAct(r) ? <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}><QuickActions leadId={r.leadId} name={r.name} phone={r.phone} compact /><RescheduleButton leadId={r.leadId} name={r.name} /></div> : <span className="sub">View only</span>}</td>
+            <td>{canAct(r) ? <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}><QuickActions leadId={r.leadId} name={r.name} phone={r.phone} kind={kind} compact /><RescheduleButton leadId={r.leadId} name={r.name} /></div> : <span className="sub">View only</span>}</td>
           </tr>))}</tbody>
       </table></div></div>
 
       <div className="cards m">{rows.map((r) => (
         <article key={r.leadId} className={`lead ${r.dueAt && new Date(r.dueAt).getTime() < now ? "overdue" : ""}`}>
           <div className="lead-top">
-            <LeadLink id={r.leadId} style={{ color: "inherit", textDecoration: "none" }}><b>{r.name}</b><div className="sub">{STEP[r.step ?? r.leadStep]} · {r.owner ?? "Unassigned"}</div></LeadLink>
+            <LeadLink id={r.leadId} style={{ color: "inherit", textDecoration: "none" }}><b>{r.name}</b><div className="sub">{stepLabel(kind, r.step ?? r.leadStep)} · {r.owner ?? "Unassigned"}</div></LeadLink>
             <Due r={r} now={now} />
           </div>
-          {canAct(r) && <div className="acts"><QuickActions leadId={r.leadId} name={r.name} phone={r.phone} /><RescheduleButton leadId={r.leadId} name={r.name} /></div>}
+          {canAct(r) && <div className="acts"><QuickActions leadId={r.leadId} name={r.name} phone={r.phone} kind={kind} /><RescheduleButton leadId={r.leadId} name={r.name} /></div>}
           {canManage && <AssignControl leadId={r.leadId} ownerId={r.ownerId} owners={owners} />}
         </article>))}
       </div>
@@ -94,14 +93,14 @@ export function TaskList({ rows, owners, canManage, canWrite, selfId }: {
   );
 }
 
-export function DoneList({ rows }: { rows: DoneRowDTO[] }) {
+export function DoneList({ rows, kind = "client" }: { rows: DoneRowDTO[]; kind?: Kind }) {
   if (!rows.length) return <div className="empty">Nothing completed yet. Log a result and it appears here.</div>;
   return (
     <div className="queue">{rows.map((r, i) => (
       <article key={i} className="lead">
         <div className="lead-top">
-          <LeadLink id={r.leadId} style={{ color: "inherit", textDecoration: "none" }}><b>{r.name}</b><div className="sub">{STEP[r.step]} · {r.owner ?? "Unassigned"} · {r.channel ?? "n/a"}</div></LeadLink>
-          <span className="pill ok">{OUT[r.outcome ?? ""] ?? "Done"}</span>
+          <LeadLink id={r.leadId} style={{ color: "inherit", textDecoration: "none" }}><b>{r.name}</b><div className="sub">{stepLabel(kind, r.step)} · {r.owner ?? "Unassigned"} · {r.channel ?? "n/a"}</div></LeadLink>
+          <span className="pill ok">{r.outcome ? resultLabel(kind, r.outcome) : "Done"}</span>
         </div>
         {r.notes && <p className="sub" style={{ margin: 0 }}>{r.notes}</p>}
         <div className="sub" suppressHydrationWarning>{r.completedAt ? new Date(r.completedAt).toLocaleString([], { month: "short", day: "numeric", hour: "numeric", minute: "2-digit" }) : ""}</div>

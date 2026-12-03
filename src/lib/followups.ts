@@ -105,7 +105,7 @@ export async function ownerStats(c: Ctx) {
     oldestOverdue: sql<Date | null>`min(${T.dueAt}) filter (where ${T.dueAt} < now())`,
   })
     .from(M)
-    .leftJoin(L, and(eq(L.ownerId, M.id), isNull(L.mergedIntoId)))
+    .leftJoin(L, and(eq(L.ownerId, M.id), isNull(L.mergedIntoId), eq(L.kind, c.kind)))
     .leftJoin(T, and(eq(T.leadId, L.id), eq(T.status, "pending"), isNull(L.closedAt)))
     .where(eq(M.workspaceId, c.workspaceId))
     .groupBy(M.id, M.displayName, M.role, M.active)
