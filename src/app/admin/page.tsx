@@ -1,6 +1,6 @@
 import type { Metadata } from "next";
 import Link from "next/link";
-import { ArrowLeft } from "lucide-react";
+import { ArrowLeft, ChevronDown } from "lucide-react";
 import { requirePlatformAdmin, adminUsers, adminWorkspaces, aiUsageByDay, platformStats, recentAudit } from "@/lib/admin";
 import { lastIngestRuns, type SourceResult } from "@/lib/signals/refresh";
 import { platformDailyLimit } from "@/lib/ai";
@@ -43,9 +43,13 @@ export default async function AdminPage({ searchParams }: { searchParams: Promis
 
         <SettingsPanel />
 
-        <section className="panel glass">
-          <div className="panel-head"><h2>Job sources</h2><RunIngestButton /></div>
-          <p className="sub">Last refresh {last ? `${fmt(last.finishedAt)} (${last.trigger}), ${last.stored} stored, status ${last.status}` : "never"}.</p>
+        <details className="panel glass fold">
+          <summary>
+            <h2>Job sources</h2>
+            <span className="fold-meta">{results.length ? `${results.filter((r) => !r.error && !r.skipped).length} working, ${results.filter((r) => r.error).length} failing, ${results.filter((r) => r.skipped).length} need a key` : "No refresh yet"}</span>
+            <ChevronDown size={18} className="chev" aria-hidden />
+          </summary>
+          <div className="panel-head"><p className="sub">Last refresh {last ? `${fmt(last.finishedAt)} (${last.trigger}), ${last.stored} stored, status ${last.status}` : "never"}.</p><RunIngestButton /></div>
           <div className="tblwrap"><table>
             <thead><tr><th>Source</th><th>Found</th><th>Stored</th><th>Time</th><th>Result</th></tr></thead>
             <tbody>{results.length === 0 && <tr><td colSpan={5} className="sub">No refresh has finished yet. Press Refresh now, or wait for the scheduled worker.</td></tr>}{results.map((r) => (
@@ -53,7 +57,7 @@ export default async function AdminPage({ searchParams }: { searchParams: Promis
                 <td>{r.error ? <span className="status-bad">{r.error}</span> : r.skipped ? <span className="status-skip">{r.skipped}</span> : <span className="status-ok">OK</span>}</td></tr>
             ))}</tbody>
           </table></div>
-        </section>
+        </details>
 
         <section className="panel glass">
           <div className="panel-head"><h2>Users</h2>

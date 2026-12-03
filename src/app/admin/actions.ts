@@ -5,7 +5,7 @@ import { z } from "zod";
 import { db, schema } from "@/db";
 import { assertPlatformAdmin } from "@/lib/admin";
 import { refreshSignals } from "@/lib/signals/refresh";
-import { encryptSecret, encryptionReady } from "@/lib/crypto";
+import { decryptSecret, encryptSecret, encryptionReady } from "@/lib/crypto";
 import { actionEmail, sendEmail } from "@/lib/email";
 import { testServiceAccount } from "@/lib/sheetsapi";
 import { SETTING_GROUPS, loadPlatformConfig, settingDef, settingSource, type SettingKey } from "@/lib/platform-config";
@@ -138,4 +138,19 @@ async function validateGroup(id: string, value: (k: SettingKey) => string | null
     try { if (new URL(url).protocol !== "https:") return "The webhook URL must start with https://."; } catch { return "The webhook URL is not a valid address."; }
   }
   return null;
+}
+
+/**
+ * Returns one saved secret so a platform admin can check it (the eye button on /admin). Values are never put in the page
+ * itself, only fetched on this explicit request. Host env values are not revealed: they are managed on the host.
+ */
+export async function revealSettingAction(key: string): Promise<{ value?: string; error?: string }> {
+  if (!(await assertPlatformAdmin())) return { error: "Not allowed." };
+  if (!SETTING_GROUPS.some((g) => (g.keys as readonly string[]).includes(key))) return { error: "Unknown setting." };
+  const k = key as SettingKey;
+  await loadPlatformConfig();
+  if (settingSource(k) !== "admin") return { error: settingSource(k) === "host" ? "This value is set on the host. View it in Netlify." : "Nothing saved." };
+  const [row] = await db.select({ v: schema.platformSetting.value }).from(schema.platformSetting).where(eq(schema.platformSetting.key, k));
+  if (!row) return { error: "Nothing saved." };
+  try { return { value: decryptSecret(row.v) }; } catch { return { error: "The saved value could not be decrypted." }; }
 }

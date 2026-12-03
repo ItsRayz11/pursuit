@@ -2,7 +2,9 @@ import { ActionForm, Submit } from "@/components/ActionForm";
 import { platformKeys } from "@/lib/ai/providers";
 import { encryptionReady, last4 } from "@/lib/crypto";
 import { SETTING_GROUPS, settingDef, settingSource, type SettingKey } from "@/lib/platform-config";
+import { ChevronDown } from "lucide-react";
 import { saveSettingsAction } from "./actions";
+import { SecretField } from "./SecretField";
 
 const appUrl = () => (process.env.BETTER_AUTH_URL || "https://pursuit-bgre.netlify.app").replace(/\/$/, "");
 
@@ -34,12 +36,23 @@ function Field({ k }: { k: SettingKey }) {
   return (
     <div className="field">
       <label htmlFor={`f-${k}`}>{d.label} {src === "admin" && <span className="pill ok">Saved</span>}</label>
-      {d.secret && "multiline" in d && d.multiline
-        ? <textarea id={`f-${k}`} name={k} rows={3} spellCheck={false} autoComplete="off" placeholder={src ? `Saved (ends in ${last4(v.trim())}). Paste a new key to replace it.` : d.placeholder} />
-        : <input id={`f-${k}`} name={k} type={d.secret ? "password" : "text"} autoComplete="off" spellCheck={false}
-            defaultValue={d.secret ? undefined : v} placeholder={d.secret && src ? `Saved, ends in ${last4(v)}. Leave blank to keep.` : ("placeholder" in d ? d.placeholder : undefined)} />}
+      {d.secret
+        ? <SecretField id={`f-${k}`} name={k} label={d.label} saved={src === "admin"} multiline={"multiline" in d && d.multiline}
+            placeholder={src ? `Saved, ends in ${last4(v)}. Leave blank to keep.` : ("placeholder" in d ? d.placeholder : undefined)} />
+        : <input id={`f-${k}`} name={k} type="text" autoComplete="off" spellCheck={false} data-1p-ignore data-lpignore="true"
+            defaultValue={v} placeholder={"placeholder" in d ? d.placeholder : undefined} />}
       {d.secret && src === "admin" && <label className="check"><input type="checkbox" name={`${k}__clear`} value="1" /> Remove the saved value</label>}
     </div>
+  );
+}
+
+/** One service, collapsed by default: the summary row shows its name and whether it is on. */
+function Card({ title, pill, children }: { title: string; pill: [string, string]; children: React.ReactNode }) {
+  return (
+    <details className="cfg-card">
+      <summary><h3>{title}</h3><span className={`pill ${pill[0]}`}>{pill[1]}</span><ChevronDown size={18} className="chev" aria-hidden /></summary>
+      <div className="cfg-body">{children}</div>
+    </details>
   );
 }
 
@@ -53,10 +66,9 @@ export function SettingsPanel() {
       <div className="cfg-grid">
         {SETTING_GROUPS.map((g) => {
           const set = g.keys.filter((k) => settingSource(k)).length;
-          const state = set === g.keys.length ? ["ok", "On"] : set === 0 ? ["mute", "Off"] : g.id === "feeds" ? ["ok", `${set} of ${g.keys.length} on`] : ["warn", "Incomplete"];
+          const state: [string, string] = set === g.keys.length ? ["ok", "On"] : set === 0 ? ["mute", "Off"] : g.id === "feeds" ? ["ok", `${set} of ${g.keys.length} on`] : ["warn", "Incomplete"];
           return (
-            <div key={g.id} className="cfg-card">
-              <div className="panel-head"><h3>{g.title}</h3><span className={`pill ${state[0]}`}>{state[1]}</span></div>
+            <Card key={g.id} title={g.title} pill={state}>
               <p className="cfg-what">{g.what}</p>
               <ActionForm action={saveSettingsAction} className="cfg-form">
                 <input type="hidden" name="group" value={g.id} />
@@ -64,17 +76,16 @@ export function SettingsPanel() {
                 <Help id={g.id} />
                 {ready && g.keys.some((k) => settingSource(k) !== "host") && <div><Submit className="btn" pendingText={g.id === "email" || g.id === "sheets" ? "Testing..." : "Saving..."}>Save</Submit></div>}
               </ActionForm>
-            </div>
+            </Card>
           );
         })}
-        <div className="cfg-card">
-          <div className="panel-head"><h3>Platform AI keys</h3><span className={`pill ${platformKeys().length ? "ok" : "warn"}`}>{platformKeys().length ? "On" : "Off"}</span></div>
+        <Card title="Platform AI keys" pill={platformKeys().length ? ["ok", "On"] : ["warn", "Off"]}>
           <p className="cfg-what">Used when a workspace has no key of its own.</p>
           <div className="chips">{platformKeys().length
             ? platformKeys().map((k) => <span key={k.provider} className="pill ok">{k.provider}: {k.model}</span>)
             : <span className="pill warn">None: users need their own keys</span>}</div>
           <p className="sub">Set on the host (ANTHROPIC_API_KEY, OPENAI_API_KEY, OPENROUTER_API_KEY and others).</p>
-        </div>
+        </Card>
       </div>
     </section>
   );
