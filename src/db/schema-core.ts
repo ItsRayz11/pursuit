@@ -62,6 +62,14 @@ export const rateLimit = pgTable("rate_limit", {
   lastRequest: bigint("last_request", { mode: "number" }).notNull(),
 });
 
+/** Server settings a platform admin saves on /admin (lib/platform-config.ts). Values are AES-GCM encrypted; a real env var wins. */
+export const platformSetting = pgTable("platform_setting", {
+  key: text("key").primaryKey(),
+  value: text("value").notNull(),
+  updatedBy: text("updated_by"),
+  updatedAt: ts("updated_at").notNull().defaultNow(),
+});
+
 /* ---------- Enums ---------- */
 export const roleEnum = pgEnum("member_role", ["admin", "manager", "bd", "viewer"]);
 export const leadStatusEnum = pgEnum("lead_status", [

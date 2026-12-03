@@ -5,6 +5,7 @@ import { pushAllTwoWay } from "@/lib/sheetwrite";
 import { refreshSignals } from "@/lib/signals/refresh";
 import { pruneRateLimits } from "@/lib/ratelimit";
 import { safeEqual } from "@/lib/tokens";
+import { loadPlatformConfig } from "@/lib/platform-config";
 
 export const dynamic = "force-dynamic";
 export const maxDuration = 120;
@@ -20,6 +21,7 @@ async function handle(req: Request) {
   const given = (req.headers.get("authorization") ?? "").replace(/^Bearer\s+/i, "");
   if (!secret || !given || !safeEqual(given, secret)) return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
   try {
+    await loadPlatformConfig(); // webhook, feed keys and the Sheets service account may be saved on /admin
     const result = await sweep();
     const sheets = await syncAllConnections(30_000).catch(() => ({ connections: 0, created: 0, failed: 1, skipped: 0 }));
     const writeback = await pushAllTwoWay(15_000).catch(() => ({ updated: 0, adopted: 0, conflicts: 0, appended: 0, skipped: 0, errors: ["write-back failed"] }));

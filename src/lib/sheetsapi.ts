@@ -37,11 +37,12 @@ export function buildAssertion(email: string, key: string, nowSec: number, token
   return `${head}.${body}.${b64url(sig)}`;
 }
 
-let cached: { token: string; expiresAt: number } | null = null;
+let cached: { token: string; expiresAt: number; email: string } | null = null;
 
 async function accessToken(signal?: AbortSignal): Promise<string> {
-  if (cached && cached.expiresAt > Date.now() + 60_000) return cached.token;
   const email = serviceAccountEmail(), key = privateKey();
+  // The account can be changed on /admin while the server runs: never reuse a token minted for another account.
+  if (cached && cached.email === email && cached.expiresAt > Date.now() + 60_000) return cached.token;
   if (!email || !key) throw new SheetsAccessError("Google service account is not configured.");
   const assertion = buildAssertion(email, key, Math.floor(Date.now() / 1000));
   const res = await fetch("https://oauth2.googleapis.com/token", {
@@ -54,8 +55,22 @@ async function accessToken(signal?: AbortSignal): Promise<string> {
     throw new SheetsAccessError("Google rejected the service account key. Check GOOGLE_SERVICE_ACCOUNT_EMAIL and GOOGLE_PRIVATE_KEY.");
   }
   const j = (await res.json()) as { access_token: string; expires_in: number };
-  cached = { token: j.access_token, expiresAt: Date.now() + j.expires_in * 1000 };
+  cached = { token: j.access_token, expiresAt: Date.now() + j.expires_in * 1000, email };
   return j.access_token;
+}
+
+/** Checks a service account before it is saved: Google must accept the key and email together. */
+export async function testServiceAccount(email: string, key: string): Promise<string | null> {
+  let assertion: string;
+  try { assertion = buildAssertion(email, key, Math.floor(Date.now() / 1000)); } catch { return "That private key could not be read. Paste the whole key, including the BEGIN and END lines, or the whole JSON key file."; }
+  try {
+    const res = await fetch("https://oauth2.googleapis.com/token", {
+      method: "POST", signal: AbortSignal.timeout(15_000),
+      headers: { "content-type": "application/x-www-form-urlencoded" },
+      body: new URLSearchParams({ grant_type: "urn:ietf:params:oauth:grant-type:jwt-bearer", assertion }),
+    });
+    return res.ok ? null : `Google rejected this service account (${res.status}). Check that the email and key come from the same JSON key file.`;
+  } catch { return "Google could not be reached to check the key. Try again."; }
 }
 
 async function call<T>(path: string, init: RequestInit & { deadline?: number } = {}): Promise<T> {

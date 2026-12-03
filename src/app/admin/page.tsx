@@ -4,11 +4,9 @@ import { ArrowLeft } from "lucide-react";
 import { requirePlatformAdmin, adminUsers, adminWorkspaces, aiUsageByDay, platformStats, recentAudit } from "@/lib/admin";
 import { lastIngestRuns, type SourceResult } from "@/lib/signals/refresh";
 import { platformDailyLimit } from "@/lib/ai";
-import { platformKeys } from "@/lib/ai/providers";
-import { emailEnabled } from "@/lib/email";
-import { googleEnabled } from "@/lib/auth";
 import { ActionForm, Submit } from "@/components/ActionForm";
 import { RunIngestButton } from "./RunIngestButton";
+import { SettingsPanel } from "./SettingsPanel";
 import { setPlatformRoleAction, setSheetSyncAction, setUserDisabledAction } from "./actions";
 
 export const dynamic = "force-dynamic";
@@ -43,15 +41,7 @@ export default async function AdminPage({ searchParams }: { searchParams: Promis
           ))}
         </section>
 
-        <section className="panel glass">
-          <h2>Configuration</h2>
-          <dl className="kv kv-wide">
-            <dt>Email (verification, resets)</dt><dd>{emailEnabled() ? <span className="pill ok">On</span> : <span className="pill warn">Off: set RESEND_API_KEY and EMAIL_FROM</span>}</dd>
-            <dt>Google sign-in</dt><dd>{googleEnabled() ? <span className="pill ok">On</span> : <span className="pill mute">Off: set GOOGLE_CLIENT_ID and GOOGLE_CLIENT_SECRET</span>}</dd>
-            <dt>Platform AI keys</dt><dd>{platformKeys().length ? platformKeys().map((k) => <span key={k.provider} className="pill ok" style={{ marginRight: 4 }}>{k.provider}: {k.model}</span>) : <span className="pill warn">None: users need their own keys</span>}</dd>
-            <dt>Telegram / X / Jooble feeds</dt><dd>{["TWITTERAPI_IO_KEY", "JOOBLE_API_KEY"].map((k) => <span key={k} className={`pill ${process.env[k] ? "ok" : "mute"}`} style={{ marginRight: 4 }}>{k} {process.env[k] ? "set" : "not set"}</span>)}</dd>
-          </dl>
-        </section>
+        <SettingsPanel />
 
         <section className="panel glass">
           <div className="panel-head"><h2>Job sources</h2><RunIngestButton /></div>

@@ -5,6 +5,10 @@ import { z } from "zod";
 import { db, schema } from "@/db";
 import { assertPlatformAdmin } from "@/lib/admin";
 import { refreshSignals } from "@/lib/signals/refresh";
+import { encryptSecret, encryptionReady } from "@/lib/crypto";
+import { actionEmail, sendEmail } from "@/lib/email";
+import { testServiceAccount } from "@/lib/sheetsapi";
+import { SETTING_GROUPS, loadPlatformConfig, settingDef, settingSource, type SettingKey } from "@/lib/platform-config";
 
 type Res = { ok?: boolean; message?: string; error?: string } | undefined;
 const deny: Res = { error: "Not allowed." };
@@ -50,4 +54,88 @@ export async function runIngestAction(): Promise<Res> {
   revalidatePath("/admin");
   if (r.skipped) return { error: "A refresh is already running." };
   return { ok: true, message: `${r.status}: ${r.stored} posts stored.` };
+}
+
+/**
+ * Saves one group of server settings from /admin. Secret fields left blank keep their saved value; the "clear" box removes it.
+ * A value set in the host's env is never overwritten here. Email and the Sheets service account are tested before saving,
+ * because a wrong value there turns on features (required email verification, private sheet reads) that would then fail.
+ */
+export async function saveSettingsAction(_p: Res, fd: FormData): Promise<Res> {
+  const me = await assertPlatformAdmin();
+  if (!me) return deny;
+  if (!encryptionReady()) return { error: "TOKEN_ENCRYPTION_KEY is not set on the server, so settings cannot be stored safely." };
+  const group = SETTING_GROUPS.find((g) => g.id === fd.get("group"));
+  if (!group) return { error: "Invalid request." };
+  await loadPlatformConfig({ force: true });
+
+  // The values this group will have after saving: unchanged, new, or cleared (null).
+  const next = new Map<SettingKey, string | null>();
+  for (const key of group.keys as readonly SettingKey[]) {
+    if (settingSource(key) === "host") continue;
+    const raw = String(fd.get(key) ?? "").trim();
+    if (fd.get(`${key}__clear`) === "1") next.set(key, null);
+    else if (raw) next.set(key, raw);
+    else if (!settingDef(key).secret) next.set(key, null); // plain fields show their value, so an emptied field means remove
+  }
+  const value = (k: SettingKey) => (next.has(k) ? next.get(k) ?? null : process.env[k]?.trim() || null);
+
+  // A whole JSON key file pasted into the private key box: take both fields from it.
+  if (group.id === "sheets" && next.get("GOOGLE_PRIVATE_KEY")?.startsWith("{")) {
+    try {
+      const j = JSON.parse(next.get("GOOGLE_PRIVATE_KEY")!) as { private_key?: string; client_email?: string };
+      if (!j.private_key) return { error: "That JSON has no private_key field. Download a new key for the service account." };
+      next.set("GOOGLE_PRIVATE_KEY", j.private_key);
+      if (j.client_email && settingSource("GOOGLE_SERVICE_ACCOUNT_EMAIL") !== "host") next.set("GOOGLE_SERVICE_ACCOUNT_EMAIL", j.client_email);
+    } catch { return { error: "That looks like JSON but could not be read. Paste the whole key file, or only the private_key value." }; }
+  }
+
+  const err = await validateGroup(group.id, value, me.userId);
+  if (err) return { error: err };
+
+  for (const [key, v] of next) {
+    if (v === null) await db.delete(schema.platformSetting).where(eq(schema.platformSetting.key, key));
+    else await db.insert(schema.platformSetting).values({ key, value: encryptSecret(v), updatedBy: me.userId })
+      .onConflictDoUpdate({ target: schema.platformSetting.key, set: { value: encryptSecret(v), updatedBy: me.userId, updatedAt: new Date() } });
+  }
+  await loadPlatformConfig({ force: true });
+  revalidatePath("/admin");
+  return { ok: true, message: group.id === "email" && value("RESEND_API_KEY") && value("EMAIL_FROM") ? "Saved. A test email was sent to you." : "Saved." };
+}
+
+async function validateGroup(id: string, value: (k: SettingKey) => string | null, adminId: string): Promise<string | null> {
+  const tooLong = (["RESEND_API_KEY", "EMAIL_FROM", "GOOGLE_CLIENT_ID", "GOOGLE_CLIENT_SECRET", "TWITTERAPI_IO_KEY", "JOOBLE_API_KEY", "WEBHOOK_URL", "WEBHOOK_SECRET", "GOOGLE_SERVICE_ACCOUNT_EMAIL"] as SettingKey[])
+    .find((k) => (value(k)?.length ?? 0) > 500);
+  if (tooLong) return `${settingDef(tooLong).label} is too long.`;
+  if (id === "email") {
+    const key = value("RESEND_API_KEY"), from = value("EMAIL_FROM");
+    if (!key && !from) return null;
+    if (!key || !from) return "Email needs both the Resend API key and the from address.";
+    if (!/^(?:[^<>@]*<)?[^\s<>@]+@[^\s<>@]+\.[^\s<>@]+>?$/.test(from)) return "The from address should look like hello@yourdomain.com or Pursuit <hello@yourdomain.com>.";
+    const [u] = await db.select({ email: schema.user.email }).from(schema.user).where(eq(schema.user.id, adminId));
+    const m = actionEmail("Pursuit email is working", "This test confirms that Pursuit can send verification, password reset and invitation emails.", "Open Pursuit", process.env.BETTER_AUTH_URL || "https://pursuit-bgre.netlify.app");
+    const r = await sendEmail(u.email, "Pursuit email test", m.text, m.html, { apiKey: key, from });
+    return r.ok ? null : `Not saved: the test email to ${u.email} failed. ${r.error ?? ""}`.trim();
+  }
+  if (id === "google") {
+    const cid = value("GOOGLE_CLIENT_ID"), sec = value("GOOGLE_CLIENT_SECRET");
+    if (!cid && !sec) return null;
+    if (!cid || !sec) return "Google sign-in needs both the client ID and the client secret.";
+    if (!cid.endsWith(".apps.googleusercontent.com")) return "The client ID should end with .apps.googleusercontent.com.";
+    return null;
+  }
+  if (id === "sheets") {
+    const email = value("GOOGLE_SERVICE_ACCOUNT_EMAIL"), key = value("GOOGLE_PRIVATE_KEY");
+    if (!email && !key) return null;
+    if (!email || !key) return "The service account needs both the email and the private key.";
+    if (!/^[^\s@]+@[^\s@]+\.iam\.gserviceaccount\.com$/.test(email)) return "The service account email should end with .iam.gserviceaccount.com.";
+    // Same normalising as sheetsapi.ts: hosts store the key on one line with literal "\n", sometimes in quotes.
+    return testServiceAccount(email, key.replace(/^"|"$/g, "").replace(/\\n/g, "\n"));
+  }
+  if (id === "webhook") {
+    const url = value("WEBHOOK_URL");
+    if (!url) return value("WEBHOOK_SECRET") ? "Add the webhook URL, or clear the secret." : null;
+    try { if (new URL(url).protocol !== "https:") return "The webhook URL must start with https://."; } catch { return "The webhook URL is not a valid address."; }
+  }
+  return null;
 }

@@ -4,6 +4,7 @@ import { db, schema } from "@/db";
 import { syncConnection } from "@/lib/sheetsync";
 import { pushConnection } from "@/lib/sheetwrite";
 import { safeEqual } from "@/lib/tokens";
+import { loadPlatformConfig } from "@/lib/platform-config";
 
 export const dynamic = "force-dynamic";
 export const maxDuration = 60;
@@ -26,6 +27,7 @@ export async function POST(req: Request) {
     .where(eq(schema.spreadsheetConnection.spreadsheetId, spreadsheetId));
   if (!conns.length) return NextResponse.json({ ok: true, connections: 0 }); // unknown sheet: nothing to do, and no hint whether it exists
 
+  await loadPlatformConfig();
   const deadline = Date.now() + 45_000;
   let ran = 0;
   for (const c of conns) {

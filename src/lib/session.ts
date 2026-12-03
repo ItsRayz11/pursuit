@@ -4,7 +4,8 @@ import { redirect } from "next/navigation";
 import { and, asc, eq } from "drizzle-orm";
 import { cache } from "react";
 import { db, schema } from "@/db";
-import { auth } from "@/lib/auth";
+import { getAuth } from "@/lib/auth";
+import { loadPlatformConfig } from "@/lib/platform-config";
 
 export type Mode = "work" | "clients";
 export const WS_COOKIE = "pursuit_ws";
@@ -26,7 +27,10 @@ export type Ctx = {
   onboarded: boolean;
 };
 
-export const getSession = cache(async () => auth.api.getSession({ headers: await headers() }));
+export const getSession = cache(async () => {
+  await loadPlatformConfig(); // settings saved on /admin (email, Google, feeds) reach process.env before anything reads them
+  return getAuth().api.getSession({ headers: await headers() });
+});
 
 /**
  * Resolves the signed-in user to an active membership. The workspace comes from the pursuit_ws cookie when the user is
