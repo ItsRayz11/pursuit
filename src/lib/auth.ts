@@ -73,6 +73,9 @@ export const auth = betterAuth({
   },
   socialProviders: google,
   account: { accountLinking: { enabled: true, trustedProviders: ["google"] } },
+  // Rate limits key on the client address. Without the host's own header (see next.config.ts) Better Auth reads only a single-value
+  // x-forwarded-for, and when that is missing every visitor would share one bucket.
+  advanced: process.env.AUTH_IP_HEADER ? { ipAddress: { ipAddressHeaders: [process.env.AUTH_IP_HEADER] } } : undefined,
   rateLimit: {
     enabled: process.env.NODE_ENV === "production" || process.env.AUTH_RATE_LIMIT === "1",
     window: 60,

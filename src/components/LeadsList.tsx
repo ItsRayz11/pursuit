@@ -4,7 +4,7 @@ import { LeadLink } from "@/components/LeadLink";
 import { LeadViewToggle } from "@/components/LeadViewToggle";
 import { TabFilter } from "@/components/TabFilter";
 import { canWrite, type Ctx } from "@/lib/session";
-import { SEGS, listLeads, relTime, segCounts, trackedTabs, type Seg } from "@/lib/leads";
+import { SEGS, TODAY_SEGS, listLeads, parseSeg, relTime, segCounts, trackedTabs, type Seg } from "@/lib/leads";
 import { parseTabKeys, visibleTabTitle } from "@/lib/tabs";
 import { Noun, listPath, outcomeLabel, statusLabel } from "@/lib/labels";
 import { requestNow } from "@/lib/time";
@@ -19,7 +19,7 @@ export async function LeadsList({ c, sp }: { c: Ctx; sp: Record<string, string |
   const app = kind === "application";
   const base = listPath(kind);
   const one = (v: string | string[] | undefined) => (Array.isArray(v) ? v[0] : v) ?? "";
-  const seg = (SEGS.some(([k]) => k === one(sp.seg)) ? one(sp.seg) : "all") as Seg;
+  const seg = parseSeg(one(sp.seg));
   const q = one(sp.q);
   const tabs = app ? [] : await trackedTabs(c);
   const known = new Set(tabs.map((t) => t.key));
@@ -27,7 +27,7 @@ export async function LeadsList({ c, sp }: { c: Ctx; sp: Record<string, string |
   const [rows, counts] = await Promise.all([listLeads(c, seg, q, tab), segCounts(c, tab)]);
   const tabQ = tab.length ? `&tab=${tab.join(",")}` : "";
   const now = requestNow();
-  const segs = SEGS.filter(([k]) => (app ? k !== "unassigned" : k !== "applied"));
+  const segs = [...SEGS.filter(([k]) => (app ? k !== "unassigned" : k !== "applied")), ...TODAY_SEGS.filter(([k]) => k === seg)];
 
   const due = (r: (typeof rows)[number]) =>
     r.closedAt ? <span className="pill ok">{r.outcome ? outcomeLabel(kind, r.outcome) : "Closed"}</span>

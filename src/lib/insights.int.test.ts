@@ -19,8 +19,17 @@ d("insights (database)", () => {
   const created: string[] = [];
   const DAY = 86_400_000;
 
+  /**
+   * "Now" for the fixtures. In the last hour before local midnight a first contact 30 minutes after arrival would land on the next day,
+   * so the fixtures move one hour back then; that keeps every lead on the same local day as before.
+   */
+  function anchor() {
+    const hour = Number(new Intl.DateTimeFormat("en-US", { timeZone: ctx.tz, hour: "numeric", hourCycle: "h23" }).format(new Date()));
+    return Date.now() - (hour === 23 ? 3_600_000 : 0);
+  }
+
   async function mk(o: { ago: number; owner?: boolean; firstContactAfterH?: number; converted?: boolean; milestone?: boolean }) {
-    const acquired = new Date(Date.now() - o.ago * DAY);
+    const acquired = new Date(anchor() - o.ago * DAY);
     const [l] = await db.insert(schema.lead).values({
       workspaceId: ctx.workspaceId, name: `INS ${tag}`, source: tag, acquiredAt: acquired, ownerId: o.owner === false ? null : ctx.memberId,
       firstContactedAt: o.firstContactAfterH != null ? new Date(acquired.getTime() + o.firstContactAfterH * 3_600_000) : null,

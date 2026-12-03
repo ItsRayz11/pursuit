@@ -1,6 +1,6 @@
 import { NextResponse } from "next/server";
 import { getCtx } from "@/lib/session";
-import { SEGS, listLeads, withKind, type Seg } from "@/lib/leads";
+import { listLeads, parseSeg, withKind } from "@/lib/leads";
 import { outcomeLabel, statusLabel } from "@/lib/labels";
 
 export const dynamic = "force-dynamic";
@@ -19,7 +19,7 @@ export async function GET(req: Request) {
   const kind = u.searchParams.get("kind") === "application" ? "application" : "client";
   const c = withKind(base, kind);
   const segQ = u.searchParams.get("seg") ?? "all";
-  const seg = (SEGS.some(([k]) => k === segQ) ? segQ : "all") as Seg;
+  const seg = parseSeg(segQ);
   const rows = await listLeads(c, seg, u.searchParams.get("q") ?? "", u.searchParams.get("tab") ?? "", 50_000);
   const head = ["Name", "Company", "Role", "Email", "Phone", "Location", "Stage", "Outcome", "Next follow-up", "Owner", "Score", "Tier", "Source", "Added"];
   const lines = [head.join(","), ...rows.map((r) => [

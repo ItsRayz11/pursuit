@@ -87,9 +87,9 @@ export async function ClientsToday({ c, raw }: { c: Ctx; raw: string | string[] 
           <Tile href="/leads?seg=unassigned" tone="blue" icon={<UserPlus size={22} />} label="Unassigned" v={m.unassigned} sub="Need an owner" />
           <Tile href="/leads?seg=new_today" tone="green" icon={<Sparkles size={22} />} label="New today" v={m.newToday}
             sub={pct == null ? `Yesterday: ${m.newYesterday}` : `${pct >= 0 ? "+" : ""}${pct}% vs yesterday (${m.newYesterday})`} />
-          <Tile href="/followups?view=completed" tone="blue" icon={<PhoneCall size={22} />} label="Contacted today" v={m.contactedToday} sub="Contact logged" />
-          <Tile href="/leads?seg=converted" tone="green" icon={<CheckCircle2 size={22} />} label="Converted today" v={m.convertedToday} sub={`Active leads: ${m.active}`} />
-          <Tile href="/leads?seg=closed" tone="purple" icon={<XCircle size={22} />} label="Closed or dropped" v={m.closedToday} sub="Today" />
+          <Tile href="/leads?seg=contacted_today" tone="blue" icon={<PhoneCall size={22} />} label="Contacted today" v={m.contactedToday} sub="Contact logged" />
+          <Tile href="/leads?seg=converted_today" tone="green" icon={<CheckCircle2 size={22} />} label="Converted today" v={m.convertedToday} sub={`Active leads: ${m.active}`} />
+          <Tile href="/leads?seg=closed_today" tone="purple" icon={<XCircle size={22} />} label="Closed or dropped" v={m.closedToday} sub="Today" />
           <Tile href="/leads?seg=active" tone="teal" icon={<Layers size={22} />} label="Total active leads" v={m.active} sub="In progress" />
         </section>
       )}

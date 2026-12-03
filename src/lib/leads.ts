@@ -26,6 +26,11 @@ export const withKind = (c: Ctx, kind: Ctx["kind"]): Ctx => ({ ...c, kind, mode:
 const dayOf = (col: unknown, tz: string) => sql`(${col} at time zone ${tz})::date`;
 const today = (tz: string) => sql`(now() at time zone ${tz})::date`;
 
+/** "Today" activity, shared by the Today tiles and the list each tile opens, so the two always agree. */
+const contactedToday = (tz: string) => sql`${dayOf(L.lastContactedAt, tz)} = ${today(tz)}`;
+const convertedToday = (tz: string) => sql`${dayOf(L.convertedAt, tz)} = ${today(tz)}`;
+const closedToday = (tz: string) => sql`${dayOf(L.closedAt, tz)} = ${today(tz)}`;
+
 export async function overviewMetrics(c: Ctx) {
   const [r] = await db
     .select({
@@ -33,9 +38,9 @@ export async function overviewMetrics(c: Ctx) {
       newYesterday: sql<number>`count(*) filter (where ${dayOf(L.acquiredAt, c.tz)} = ${today(c.tz)} - 1)::int`,
       active: sql<number>`count(*) filter (where ${L.closedAt} is null)::int`,
       unassigned: sql<number>`count(*) filter (where ${L.closedAt} is null and ${L.ownerId} is null)::int`,
-      contactedToday: sql<number>`count(*) filter (where ${dayOf(L.lastContactedAt, c.tz)} = ${today(c.tz)})::int`,
-      convertedToday: sql<number>`count(*) filter (where ${dayOf(L.convertedAt, c.tz)} = ${today(c.tz)})::int`,
-      closedToday: sql<number>`count(*) filter (where ${dayOf(L.closedAt, c.tz)} = ${today(c.tz)})::int`,
+      contactedToday: sql<number>`count(*) filter (where ${contactedToday(c.tz)})::int`,
+      convertedToday: sql<number>`count(*) filter (where ${convertedToday(c.tz)})::int`,
+      closedToday: sql<number>`count(*) filter (where ${closedToday(c.tz)})::int`,
       overdue: sql<number>`count(*) filter (where ${L.closedAt} is null and ${L.nextFollowUpAt} < now())::int`,
       dueToday: sql<number>`count(*) filter (where ${L.closedAt} is null and ${L.nextFollowUpAt} >= now() and ${dayOf(L.nextFollowUpAt, c.tz)} = ${today(c.tz)})::int`,
     })
@@ -54,12 +59,16 @@ export const everInterested = sql`(${L.status} in ('interested', 'proposal_sent'
 /** Closed without converting. */
 export const lost = sql`(${L.closedAt} is not null and coalesce(${L.outcome}::text, '') <> 'converted')`;
 
-export type Seg = "all" | "new_today" | "unassigned" | "active" | "closed" | "overdue" | "interested" | "converted" | "lost" | "lost_interested" | "applied";
+export type Seg = "all" | "new_today" | "unassigned" | "active" | "closed" | "overdue" | "interested" | "converted" | "lost" | "lost_interested" | "applied"
+  | "contacted_today" | "converted_today" | "closed_today";
 export const SEGS: [Seg, string][] = [
   ["all", "All"], ["new_today", "New today"], ["unassigned", "Unassigned"],
   ["overdue", "Overdue"], ["active", "Active"], ["applied", "Applied, waiting"], ["interested", "Interested"], ["converted", "Converted"],
   ["lost_interested", "Dropped after interest"], ["lost", "Lost"], ["closed", "Closed"],
 ];
+/** Opened from the Today tiles. Not in the filter row; shown there only while one is selected. */
+export const TODAY_SEGS: [Seg, string][] = [["contacted_today", "Contacted today"], ["converted_today", "Converted today"], ["closed_today", "Closed today"]];
+export const parseSeg = (v: string): Seg => ([...SEGS, ...TODAY_SEGS].some(([k]) => k === v) ? v : "all") as Seg;
 
 export function segFilter(seg: Seg, tz: string): SQL | undefined {
   switch (seg) {
@@ -73,6 +82,9 @@ export function segFilter(seg: Seg, tz: string): SQL | undefined {
     case "lost": return lost;
     case "lost_interested": return sql`${lost} and ${everInterested}`;
     case "applied": return sql`${L.closedAt} is null and ${L.status} = 'contacted'`;
+    case "contacted_today": return contactedToday(tz);
+    case "converted_today": return convertedToday(tz);
+    case "closed_today": return closedToday(tz);
     default: return undefined;
   }
 }
@@ -152,6 +164,9 @@ export async function segCounts(c: Ctx, tab: string | string[] = "") {
       lost: sql<number>`count(*) filter (where ${lost})::int`,
       lost_interested: sql<number>`count(*) filter (where ${lost} and ${everInterested})::int`,
       applied: sql<number>`count(*) filter (where ${L.closedAt} is null and ${L.status} = 'contacted')::int`,
+      contacted_today: sql<number>`count(*) filter (where ${contactedToday(c.tz)})::int`,
+      converted_today: sql<number>`count(*) filter (where ${convertedToday(c.tz)})::int`,
+      closed_today: sql<number>`count(*) filter (where ${closedToday(c.tz)})::int`,
     })
     .from(L)
     .where(and(scope(c), tabFilter(tab)));

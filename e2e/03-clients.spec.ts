@@ -65,3 +65,15 @@ test("switching mode changes the navigation and Today", async ({ page }) => {
   await page.locator("nav.side").getByRole("radio", { name: "Find clients" }).click();
   await expect(page.locator("nav.side").getByRole("link", { name: "Discover" })).toBeVisible();
 });
+
+test("each today tile opens a list with the same count", async ({ page }) => {
+  for (const label of ["Contacted today", "Converted today", "Closed or dropped"]) {
+    await page.goto("/");
+    const tile = page.locator("main a.metric").filter({ hasText: label });
+    const n = Number(await tile.locator(".v").textContent());
+    await tile.click();
+    await expect(page).toHaveURL(/seg=(contacted|converted|closed)_today/);
+    await expect(page.locator(".seg a.on .c")).toHaveText(String(n));
+    if (label === "Contacted today") await expect(page.locator("tbody tr").filter({ hasText: "Sara Buyer" })).toHaveCount(1);
+  }
+});
