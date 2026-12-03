@@ -20,8 +20,15 @@ test("landing page shows the live feed and the job/lead lens", async ({ page }) 
   await page.getByRole("radio", { name: "a lead for me" }).click();
   await expect(reader.getByText(/Building a marketing team/).first()).toBeVisible();
   expect(blocked).toEqual([]);
-  const again = (await page.request.get("/welcome")).headers()["content-security-policy"];
-  expect(again).not.toBe(csp); // a fresh nonce per request
+  // Every page gets its own policy and nonce, and Next puts that nonce on its scripts.
+  for (const path of ["/welcome", "/login", "/register", "/privacy", "/leads"]) {
+    const r = await page.request.get(path);
+    const h = r.headers()["content-security-policy"] ?? "";
+    const nonce = h.match(/'nonce-([^']+)'/)?.[1];
+    expect(nonce, path).toBeTruthy();
+    expect(h, path).not.toBe(csp);
+    expect(await r.text(), path).toContain(`nonce="${nonce}"`);
+  }
   expect((await page.request.get("/api/auth/ok")).headers()["content-security-policy"]).toContain("default-src 'none'");
 });
 

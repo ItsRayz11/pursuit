@@ -24,4 +24,5 @@ export function proxy(req: NextRequest) {
 }
 
 // Pages only: API routes, build assets and files with an extension (favicon, images) are left alone.
-export const config = { matcher: ["/((?!api/|_next/static|_next/image|favicon\.ico|.*\.[a-zA-Z0-9]+$).*)"] };
+// "[.]" rather than an escaped dot: the build drops backslashes from matchers, and a bare "." would match any character.
+export const config = { matcher: ["/((?!api/|_next/static|_next/image|.*[.][a-zA-Z0-9]+$).*)"] };
