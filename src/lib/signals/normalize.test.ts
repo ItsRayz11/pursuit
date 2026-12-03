@@ -37,6 +37,13 @@ describe("text helpers", () => {
   it("cleans html and entities and caps length", () => {
     expect(cleanText("<p>Hello&nbsp;<b>world</b> &amp; co</p>")).toBe("Hello world & co");
     expect(cleanText("x".repeat(50), 10)).toHaveLength(10);
+    // RSS (WeWorkRemotely) escapes its HTML; the tags must not survive as text.
+    expect(cleanText("&lt;p&gt;&lt;strong&gt;Headquarters:&lt;/strong&gt; Remote&lt;/p&gt;&lt;p&gt;We build&amp;nbsp;tools&lt;/p&gt;")).toBe("Headquarters: Remote\nWe build tools");
+    expect(cleanText("Caf&#233; &#x2014; 5 &lt; 6")).toBe("Café — 5 < 6");
+    expect(jobSnippet("<p><strong>Headquarters:</strong> Remote</p>")).toBe("Headquarters: Remote");
+    expect(jobSnippet("Plain text, 5 < 6")).toBe("Plain text, 5 < 6");
+    expect(jobSnippet("&lt;p&gt;Weaves flowers and leaves.&lt;/p&")).toBe("Weaves flowers and leaves.");
+    expect(cleanText("Fish &amp; chips &am")).toBe("Fish & chips");
   });
   it("company names", () => {
     expect(companyKey("  Uniswap  Labs. ")).toBe("uniswap labs");

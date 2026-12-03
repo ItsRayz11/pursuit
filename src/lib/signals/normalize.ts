@@ -67,10 +67,19 @@ export function prettyCompany(name: string): string {
 /** Decodes the few entities feeds use and strips tags; never returns more than `max` characters. */
 export function cleanText(html: string | null | undefined, max = 2000): string {
   if (!html) return "";
-  return html
-    .replace(/<br\s*\/?>/gi, "\n").replace(/<[^>]+>/g, " ")
-    .replace(/&nbsp;/g, " ").replace(/&amp;/g, "&").replace(/&lt;/g, "<").replace(/&gt;/g, ">").replace(/&quot;/g, '"').replace(/&#39;|&apos;/g, "'")
-    .replace(/[ \t]+/g, " ").replace(/\n{3,}/g, "\n\n").trim().slice(0, max);
+  // RSS feeds escape their HTML (&lt;p&gt;): strip tags, unescape, then strip and unescape again for the tags that revealed.
+  const tags = (t: string) => t.replace(/<br\s*\/?>/gi, "\n").replace(/<\/(p|div|li|h[1-6])>/gi, "\n").replace(/<[^>]+>/g, " ");
+  return decodeEntities(tags(decodeEntities(tags(html))))
+    .replace(/<\/?[a-z][^<>]*$|&[a-z#0-9]{0,8}$/i, "") // a source cut the text mid-tag ("...leaves.</p&")
+    .replace(/[ \t]+/g, " ").replace(/ *\n */g, "\n").replace(/\n{3,}/g, "\n\n").trim().slice(0, max);
+}
+
+function decodeEntities(t: string): string {
+  const cp = (n: number) => String.fromCodePoint(n > 0 && n < 0x110000 ? n : 0xfffd);
+  return t
+    .replace(/&nbsp;/g, " ").replace(/&lt;/g, "<").replace(/&gt;/g, ">").replace(/&quot;/g, '"').replace(/&#0?39;|&apos;/g, "'")
+    .replace(/&#(\d+);/g, (_, n) => cp(Number(n))).replace(/&#x([0-9a-f]+);/gi, (_, h) => cp(parseInt(h, 16)))
+    .replace(/&amp;/g, "&"); // last, so "&amp;lt;" stays text "&lt;" after one pass
 }
 
 /** Parses a date a feed gave us; null for missing, invalid or future-dated values (a post cannot be from tomorrow). */
@@ -86,7 +95,8 @@ export function safeDate(v: unknown, now = Date.now()): Date | null {
 /** Display-only cleanup for feed descriptions: scrapers often glue tag lists and labels in front of the real text. */
 export function jobSnippet(text: string | null | undefined): string {
   if (!text) return "";
-  return text
+  // Rows stored before cleanText handled escaped RSS HTML still hold tags; clean those on the way out too.
+  return (/<\/?[a-z][^>]*>|&lt;|&#\d+;/i.test(text) ? cleanText(text) : text)
     .replace(/^Tags:\s[\s\S]*?Jobs(?=[A-Z][a-z])/, "")
     .replace(/^About the job\s*/i, "")
     .replace(/^Job description:\s*/i, "")
