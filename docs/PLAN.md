@@ -47,7 +47,7 @@ Anti-goals
 
 ## 5. Design decisions
 
-**Tenancy.** Drop `workspace.singleton`. Sign-up creates the user + a personal workspace (role admin). Invites add a user to another workspace. A user can belong to several workspaces; the active one is a cookie `pursuit_ws` validated against membership (fallback: first membership). `user.platformRole` (`'user' | 'admin'`): the user whose email equals `OWNER_EMAIL` becomes `admin` on sign-up. `user.disabledAt` blocks sign-in.
+**Tenancy.** Drop `workspace.singleton`. Sign-up creates the user + a personal workspace (role admin). Invites add a user to another workspace. A user can belong to several workspaces; the active one is a cookie `pursuit_ws` validated against membership (fallback: first membership). `user.platformRole` (`'user' | 'admin'`): the user whose email equals `OWNER_EMAIL` becomes `admin` once that address is verified; without an email provider the first admin is claimed at `/admin-claim` with `OWNER_CLAIM_SECRET`. `user.disabledAt` blocks sign-in.
 
 **Modes.** `workspace.settings.mode` default and a per-user cookie `pursuit_mode` (`work` | `clients`). Nav shows mode switch; each mode has its own nav set. Overview page (`/`) shows the active mode's "Today".
 
@@ -138,7 +138,7 @@ Tests: 220 unit + integration (Vitest), 59 end-to-end (Playwright, production bu
 ### Task 1: Multi-tenant schema + auth
 Files: `src/db/schema.ts`, `src/lib/auth.ts`, `src/lib/session.ts`, `src/lib/workspace.ts` (new), `src/app/setup/*` (delete), `src/app/(app)/layout.tsx`, drizzle migration.
 - [x] Schema: drop `workspace.singleton`; add `user.platformRole text default 'user'`, `user.disabledAt`; lead columns + `lead_kind` enum (section 5); tables `signal`, `ingest_run`, `discovery_run`, `provider_key`, `ai_usage`, `career_profile`, `document`, `saved_signal`.
-- [x] Better Auth: open sign-up; `after` hook creates personal workspace + admin membership in a tx, or claims invite when `x-invite-token` is valid; sets `platformRole='admin'` when email = `OWNER_EMAIL`; `before` session hook rejects disabled users; password reset + verification via `lib/email.ts`; Google social provider when env present; rate limit on.
+- [x] Better Auth: open sign-up; `after` hook creates personal workspace + admin membership in a tx, or claims invite when `x-invite-token` is valid; sets `platformRole='admin'` when email = `OWNER_EMAIL` and verified (or via `/admin-claim`); `before` session hook rejects disabled users; password reset + verification via `lib/email.ts`; Google social provider when env present; rate limit on.
 - [x] `getCtx()` resolves active workspace from `pursuit_ws` cookie → membership; adds `mode`, `platformRole`. `switchWorkspace(id)` + `setMode(mode)` server actions.
 - [x] Tests: `src/lib/workspace.int.test.ts` — sign-up makes workspace; invite joins second workspace; cross-tenant `getLead` returns null.
 

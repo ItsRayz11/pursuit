@@ -25,7 +25,8 @@ const VARS: V[] = [
   { name: "TOKEN_ENCRYPTION_KEY", need: "required", where: "Vercel", from: "LeadFlow had one / Leads-Gen used SECRETS_ENCRYPTION_KEY (different format, do not reuse)", how: "Generate fresh 32+ random chars. Never change later: saved user API keys become unreadable.", why: "Encrypts API keys people save in Settings." },
   { name: "CRON_SECRET", need: "required", where: "Both", from: "LeadFlow had one, generate new", how: "Long random string. Same value in Vercel and as GitHub secret.", why: "Protects /api/worker/tick (reminders, sheet sync, feed refresh)." },
   { name: "INGEST_SECRET", need: "required", where: "Both", from: "New", how: "Long random string. Same value in Vercel and as GitHub secret.", why: "Protects /api/ingest/signals (Telegram job posts)." },
-  { name: "OWNER_EMAIL", need: "required", where: "Vercel", from: "LeadFlow had one", how: "The email you will sign up with. That account becomes admin.", why: "Grants /admin access." },
+  { name: "OWNER_EMAIL", need: "required", where: "Vercel", from: "LeadFlow had one", how: "The email you will sign up with. That account becomes admin once the address is verified (email link or Google sign-in).", why: "Grants /admin access." },
+  { name: "OWNER_CLAIM_SECRET", need: "recommended", where: "Vercel", from: "New", how: "32+ random characters. Needed when no email provider is set: sign in, open /admin-claim, enter it. Delete it after.", why: "Makes the first platform admin without email verification." },
   // ---- AI ----
   { name: "ANTHROPIC_API_KEY", need: "recommended", where: "Vercel", from: "Leads-Gen (env or Integrations page, stored in Supabase) / Career Hub", how: "console.anthropic.com > API keys. If it was only saved in Leads-Gen's Integrations page, create a new key.", why: "Shared free AI allowance (CV, cover letter, ATS, outreach)." },
   { name: "OPENAI_API_KEY", need: "optional", where: "Vercel", from: "Leads-Gen", how: "platform.openai.com > API keys.", why: "Alternate AI provider." },
@@ -62,7 +63,7 @@ const NOT_CARRIED = [
   ["AGENTROUTER_API_KEY, WEB3_CAREER_API_TOKEN", "Leads-Gen connectors", "Keep; not used yet."],
   ["NEXT_PUBLIC_SUPABASE_URL, NEXT_PUBLIC_SUPABASE_ANON_KEY, SUPABASE_URL, SUPABASE_SERVICE_ROLE_KEY", "Leads-Gen and Career Hub database", "Not needed. Pursuit uses Neon. Do not delete the Supabase projects until data is exported."],
   ["SECRETS_ENCRYPTION_KEY", "Leads-Gen stored keys", "Needed only to read keys saved in the old Integrations page. Replaced by TOKEN_ENCRYPTION_KEY."],
-  ["SETUP_TOKEN", "LeadFlow first-admin bootstrap", "Not needed. OWNER_EMAIL does this now."],
+  ["SETUP_TOKEN", "LeadFlow first-admin bootstrap", "Replaced by OWNER_CLAIM_SECRET and /admin-claim."],
 ];
 
 const file = process.argv[2] ?? ".env.local";
@@ -122,7 +123,7 @@ ${NOT_CARRIED.map((r) => `| ${r[0]} | ${r[1]} | ${r[2]} |`).join("\n")}
 
 1. Reset the Neon password, set \`DATABASE_URL\`.
 2. Generate \`BETTER_AUTH_SECRET\`, \`TOKEN_ENCRYPTION_KEY\`, \`CRON_SECRET\`, \`INGEST_SECRET\`. Set \`BETTER_AUTH_URL\`, \`OWNER_EMAIL\`.
-3. Deploy on Vercel, sign up with \`OWNER_EMAIL\`.
+3. Deploy on Vercel, sign up with \`OWNER_EMAIL\`. Without an email provider, open /admin-claim and enter \`OWNER_CLAIM_SECRET\`.
 4. Add \`ANTHROPIC_API_KEY\` (copy from old projects).
 5. Add \`APP_URL\` + \`CRON_SECRET\` as GitHub secrets (reminder worker).
 6. Resend (\`RESEND_API_KEY\`, \`EMAIL_FROM\`) for password reset.

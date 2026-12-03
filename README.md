@@ -61,7 +61,8 @@ database at the start of every run and refuses to run against anything that is n
 ## Deploy
 
 1. Create a Postgres database (Neon) and run `DATABASE_URL=... npm run db:migrate`.
-2. Import the repository in Vercel and set the environment variables from `.env.example`.
+2. Import the repository in Vercel and set the environment variables from `.env.example`. After the first deploy, sign up
+   with `OWNER_EMAIL`. Without an email provider, open `/admin-claim` and enter `OWNER_CLAIM_SECRET` to become platform admin.
 3. Add GitHub repository secrets `APP_URL` and `CRON_SECRET` so `.github/workflows/worker-tick.yml` calls the worker
    every 5 minutes (reminders, sheet sync, job feed). Vercel's daily cron in `vercel.json` is a backup.
 4. Optional: the Telegram worker (`workers/telegram`, see its `.env.example`) runs daily from

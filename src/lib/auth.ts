@@ -36,7 +36,8 @@ const google = process.env.GOOGLE_CLIENT_ID && process.env.GOOGLE_CLIENT_SECRET
  * Public sign-up.
  *  - Every new user gets a personal workspace and is its admin. Onboarding (/onboarding) names it and picks a mode.
  *  - Signing up with a valid invitation token (x-invite-token header) joins the inviting workspace instead.
- *  - The user whose email equals OWNER_EMAIL becomes platform admin (sees /admin).
+ *  - The user whose email equals OWNER_EMAIL becomes platform admin (sees /admin) once that address is verified (email link or
+ *    Google). Without an email provider, the first admin is set at /admin-claim with OWNER_CLAIM_SECRET (lib/ownerclaim.ts).
  *  - A user disabled by a platform admin cannot start a session.
  *  - When email is configured (RESEND_API_KEY + EMAIL_FROM) the address must be verified before signing in.
  */
@@ -92,9 +93,8 @@ export const auth = betterAuth({
   databaseHooks: {
     user: {
       create: {
-        // Platform admin only for a proven owner address. Without an email provider nothing can be proven, so the
-        // first sign-up with OWNER_EMAIL is trusted: the owner should register right after deploying.
-        before: async (u) => ({ data: { ...u, platformRole: isOwner(u.email) && (u.emailVerified || !emailEnabled()) ? "admin" : "user" } }),
+        // Platform admin only for a proven owner address: anyone can type OWNER_EMAIL into the sign-up form.
+        before: async (u) => ({ data: { ...u, platformRole: isOwner(u.email) && u.emailVerified ? "admin" : "user" } }),
         after: async (u, ctx) => {
           const inv = await findInvite(u.email, headerOf(ctx as Hooked, "x-invite-token"));
           await dbTx.transaction(async (tx) => {

@@ -13,7 +13,7 @@ export const user = pgTable("user", {
   email: text("email").notNull().unique(),
   emailVerified: boolean("email_verified").notNull().default(false),
   image: text("image"),
-  // Platform-level role (separate from workspace roles). "admin" sees /admin. Set for OWNER_EMAIL at sign-up.
+  // Platform-level role (separate from workspace roles). "admin" sees /admin. Set for a verified OWNER_EMAIL, or claimed once at /admin-claim.
   platformRole: text("platform_role").notNull().default("user"),
   // Set by a platform admin. A disabled user cannot create a session.
   disabledAt: ts("disabled_at"),

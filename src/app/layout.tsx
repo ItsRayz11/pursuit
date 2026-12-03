@@ -1,4 +1,5 @@
 import type { Metadata, Viewport } from "next";
+import { connection } from "next/server";
 import { Bricolage_Grotesque, Figtree, JetBrains_Mono } from "next/font/google";
 import "./globals.css";
 import "./public.css";
@@ -18,7 +19,9 @@ export const metadata: Metadata = {
 };
 export const viewport: Viewport = { viewportFit: "cover", themeColor: [{ media: "(prefers-color-scheme: light)", color: "#e9f0ee" }, { media: "(prefers-color-scheme: dark)", color: "#0c1413" }] };
 
-export default function RootLayout({ children }: { children: React.ReactNode }) {
+/** Rendered per request: the Content-Security-Policy nonce from src/proxy.ts only reaches pages rendered after it ran. */
+export default async function RootLayout({ children }: { children: React.ReactNode }) {
+  await connection();
   return (
     <html lang="en" className={`${display.variable} ${body.variable} ${data.variable}`}>
       <body>{children}</body>

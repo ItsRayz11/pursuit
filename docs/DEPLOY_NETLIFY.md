@@ -23,7 +23,7 @@ Site configuration > Environment variables. Set them in the UI, not in `netlify.
 
 Use the list in [ENV_CHECKLIST.md](ENV_CHECKLIST.md). The minimum to start:
 
-`DATABASE_URL`, `BETTER_AUTH_SECRET`, `BETTER_AUTH_URL`, `TOKEN_ENCRYPTION_KEY`, `CRON_SECRET`, `INGEST_SECRET`, `OWNER_EMAIL`.
+`DATABASE_URL`, `BETTER_AUTH_SECRET`, `BETTER_AUTH_URL`, `TOKEN_ENCRYPTION_KEY`, `CRON_SECRET`, `INGEST_SECRET`, `OWNER_EMAIL`, and `OWNER_CLAIM_SECRET` (32+ random characters) unless email is set up.
 
 `BETTER_AUTH_URL` is the site address, for example `https://pursuit.netlify.app` (no trailing slash). Deploy once to learn the address, set it, then deploy again.
 
@@ -39,7 +39,7 @@ For the Telegram scanner, also add `INGEST_SECRET`, `TG_API_ID`, `TG_API_HASH`, 
 ## 5. After the first deploy
 
 0. New Netlify projects can start with **Team login protection** on, so every visitor gets a 401 and a Netlify login page. Turn it off under Project configuration > Access & security (Visitor access) so people can sign up. Pursuit's own sign-in still protects all data.
-1. Open the site and sign up with `OWNER_EMAIL`. That account gets `/admin`.
+1. Open the site and sign up with `OWNER_EMAIL`. With email set up, confirm the address and that account gets `/admin`. Without email, open `/admin-claim`, enter `OWNER_CLAIM_SECRET`, then delete that variable. The page closes for good once an admin exists.
 2. In `/admin`, press **Refresh now** under Job sources and check that the sources show OK.
 3. If you use Google sign-in, add `<BETTER_AUTH_URL>/api/auth/callback/google` as a redirect URI in Google Cloud.
 4. Custom domain: Domain management > Add a domain. Then update `BETTER_AUTH_URL` and `APP_URL` and redeploy.
