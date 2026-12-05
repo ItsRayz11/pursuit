@@ -12,6 +12,7 @@ import { safeHref } from "@/lib/url";
 import { listPath, outcomeLabel, outcomeOptions, statusLabel, statusOptions } from "@/lib/labels";
 import { DIMENSION_HINTS, DIMENSION_LABELS, type Dimension, type ScoreResult } from "@/lib/scoring/score";
 import { requestNow } from "@/lib/time";
+import { FindContacts } from "@/components/FindContacts";
 
 const MS = [
   ["appDownloadedAt", "App downloaded"], ["referralSharedAt", "Referral shared"], ["cardPurchasedAt", "Card purchased"], ["spendingStartedAt", "Spending started"],
@@ -87,6 +88,8 @@ export async function LeadView({ id, modal = false }: { id: string; modal?: bool
         </dl>
         {l.notes && <p className="prose notes">{l.notes}</p>}
       </section>
+
+      {!app && write && <FindContacts leadId={l.id} current={l.email} />}
 
       {sc && (
         <section className="panel glass">

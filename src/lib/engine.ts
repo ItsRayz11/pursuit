@@ -299,6 +299,8 @@ export async function updateLead(ctx: Ctx, i: {
   name?: string; phone?: string | null; email?: string | null; source?: string | null; campaign?: string | null;
   status?: string; priority?: "low" | "normal" | "high" | "urgent";
   company?: string | null; title?: string | null; website?: string | null; location?: string | null; notes?: string | null;
+  /** A line added to the end of the notes as they are inside this transaction, so a concurrent edit is not overwritten. Skipped when already there. */
+  appendNotes?: string;
 }) {
   return dbTx.transaction(async (tx) => {
     const lead = await loadLead(tx, ctx, i.leadId);
@@ -323,6 +325,9 @@ export async function updateLead(ctx: Ctx, i: {
     if (i.title !== undefined) set("title", i.title?.trim() || null);
     if (i.location !== undefined) set("location", i.location?.trim() || null);
     if (i.notes !== undefined) set("notes", i.notes?.trim() || null);
+    if (i.appendNotes?.trim() && !(upd.notes ?? lead.notes ?? "").includes(i.appendNotes.trim())) {
+      set("notes", [upd.notes ?? lead.notes, i.appendNotes.trim()].filter(Boolean).join("\n"));
+    }
     if (i.website !== undefined) {
       const w = i.website?.trim() || null;
       set("website", w);

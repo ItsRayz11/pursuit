@@ -1,0 +1,49 @@
+"use client";
+import Link from "next/link";
+import { useState, useTransition } from "react";
+import { Check, UserSearch } from "lucide-react";
+import { findContactsAction, applyContactAction, type ContactsResult } from "@/app/(app)/leads/contacts-actions";
+
+const LABEL: Record<string, string> = { hunter: "Hunter", prospeo: "Prospeo", pdl: "People Data Labs", apollo: "Apollo" };
+
+/** Looks up emails at the lead's company and lets the user put one on the lead. */
+export function FindContacts({ leadId, current }: { leadId: string; current: string | null }) {
+  const [pending, start] = useTransition();
+  const [res, setRes] = useState<ContactsResult | null>(null);
+  const [used, setUsed] = useState<string | null>(current?.toLowerCase() ?? null);
+  const [err, setErr] = useState<string | null>(null);
+  return (
+    <section className="panel glass" aria-live="polite">
+      <div className="panel-head">
+        <h2>Contacts</h2>
+        <button type="button" className="chip" disabled={pending} onClick={() => start(async () => { setErr(null); setRes(await findContactsAction(leadId)); })}>
+          <UserSearch size={16} aria-hidden />{pending ? "Looking up" : res?.ok ? "Look up again" : "Find contacts"}
+        </button>
+      </div>
+      {!res && <p className="sub">Finds emails of founders and marketing or growth leads at this company, using the contact providers connected in Settings. Each lookup may spend your credits with them.</p>}
+      {res && !res.ok && <p className="err" role="alert">{res.error} {res.needsKey && <Link href="/settings#data-keys">Open Settings</Link>}</p>}
+      {res?.ok && (
+        <>
+          {res.contacts.length === 0 ? <p className="sub">No decision-maker emails found at {res.domain}.</p> : (
+            <ul className="list">{res.contacts.map((p) => {
+              const on = used === p.email.toLowerCase();
+              return (
+                <li key={p.email}>
+                  <div><b>{p.name}</b><span className="sub">{[p.title, p.email, LABEL[p.provider], !p.verified && "not verified by the provider"].filter(Boolean).join(" · ")}</span></div>
+                  {on ? <span className="chip saved"><Check size={16} aria-hidden />On this lead</span> : (
+                    <button type="button" className="chip accent" disabled={pending} onClick={() => start(async () => {
+                      const r = await applyContactAction(leadId, p);
+                      if (r.ok) { setUsed(p.email.toLowerCase()); setErr(null); } else setErr(r.error ?? "Could not save.");
+                    })}>Use this email</button>
+                  )}
+                </li>
+              );
+            })}</ul>
+          )}
+          {res.notes.map((n) => <p key={n} className="sub">{n}</p>)}
+        </>
+      )}
+      {err && <p className="err" role="alert">{err}</p>}
+    </section>
+  );
+}

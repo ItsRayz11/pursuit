@@ -1,10 +1,13 @@
 import "server-only";
 import { and, desc, eq, gte, ilike, inArray, isNotNull, or, sql, type SQL } from "drizzle-orm";
 import { db, schema } from "@/db";
+import { COLLAB_SOURCE_PREFIX, COLLAB_SQL_REGEX } from "@/lib/career/opportunities";
 
 const S = schema.signal;
+/** Collab-channel posts are offers, not jobs: shown only on Opportunities. */
+const notCollabPost = () => sql`${S.source} not like ${`${COLLAB_SOURCE_PREFIX}%`}`;
 
-export type JobFilters = { q?: string; sector?: string; work?: string; source?: string; days?: number; page?: number };
+export type JobFilters = { q?: string; sector?: string; work?: string; source?: string; days?: number; page?: number; collab?: boolean };
 export const SECTORS = ["blockchain", "engineering", "marketing", "design", "product", "general"] as const;
 export const WORK_TYPES = ["remote", "hybrid", "onsite", "freelance"] as const;
 export const PAGE_SIZE = 30;
@@ -27,6 +30,8 @@ function where(f: JobFilters): SQL | undefined {
   if (f.sector && (SECTORS as readonly string[]).includes(f.sector)) parts.push(eq(S.sector, f.sector));
   if (f.work && (WORK_TYPES as readonly string[]).includes(f.work)) parts.push(eq(S.workType, f.work));
   if (f.source) parts.push(eq(S.source, f.source));
+  if (f.collab) parts.push(sql`(${S.title} || ' ' || coalesce(${S.description}, '')) ~* ${COLLAB_SQL_REGEX}`);
+  else parts.push(notCollabPost());
   return and(...parts);
 }
 
@@ -48,7 +53,7 @@ export async function searchJobs(f: JobFilters) {
 export type JobRow = Awaited<ReturnType<typeof searchJobs>>["rows"][number];
 
 export async function jobSources() {
-  return db.selectDistinct({ s: S.source }).from(S).orderBy(S.source).then((r) => r.map((x) => x.s));
+  return db.selectDistinct({ s: S.source }).from(S).where(notCollabPost()).orderBy(S.source).then((r) => r.map((x) => x.s));
 }
 
 export async function getSignal(id: string) {
@@ -64,7 +69,7 @@ export async function matchingJobs(keywords: string[], limit = 6) {
   const likes = kws.map((k) => `%${k.replace(/[%_\\]/g, (c) => `\\${c}`)}%`);
   return db.select({ id: S.id, title: S.title, company: S.company, location: S.location, postedAt: S.postedAt, firstSeenAt: S.firstSeenAt, url: S.url, source: S.source })
     .from(S)
-    .where(and(within(14), or(...likes.map((l) => or(ilike(S.title, l), sql`exists (select 1 from unnest(${S.skills}) s where s ilike ${l})`)))))
+    .where(and(within(14), notCollabPost(), or(...likes.map((l) => or(ilike(S.title, l), sql`exists (select 1 from unnest(${S.skills}) s where s ilike ${l})`)))))
     .orderBy(sql`coalesce(${S.postedAt}, ${S.firstSeenAt}) desc`).limit(limit);
 }
 
@@ -85,7 +90,7 @@ export type CompanyFilters = { q?: string; sector?: string; days?: number; minRo
 export async function hiringCompanies(f: CompanyFilters) {
   const days = f.days ?? 30;
   const page = Math.max(1, Math.min(50, f.page ?? 1));
-  const parts: (SQL | undefined)[] = [within(days), sql`${S.company} not in ('Unknown company', 'Company')`];
+  const parts: (SQL | undefined)[] = [within(days), notCollabPost(), sql`${S.company} not in ('Unknown company', 'Company')`];
   const q = f.q?.trim();
   if (q) {
     const like = `%${q.replace(/[%_\\]/g, (c) => `\\${c}`)}%`;

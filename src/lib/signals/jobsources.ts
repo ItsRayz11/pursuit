@@ -2,6 +2,7 @@
 // channels. Each source is listed in JOB_SOURCES; lib/signals/refresh.ts runs them, records per-source results and stores signals.
 import { createHash } from "node:crypto"
 import { settledItems } from "./normalize"
+import { COLLAB_SOURCE_PREFIX, isCollab } from "@/lib/career/opportunities"
 export interface JobItem {
   id: string
   title: string
@@ -17,7 +18,6 @@ export interface JobItem {
   salary: string
 }
 
-export const JOB_SOURCE_COUNT = 19
 
 // ── Helpers ──────────────────────────────────────────────────────────────────
 
@@ -696,7 +696,8 @@ function stripTelegramHtml(html: string): string {
     .trim()
 }
 
-async function parseTelegramChannel(username: string, label: string): Promise<JobItem[]> {
+/** With `keep`, the channel is a collab channel: posts are kept by that filter, tagged as collab posts and credited to the channel. */
+async function parseTelegramChannel(username: string, label: string, keep?: (text: string) => boolean): Promise<JobItem[]> {
   try {
     const res = await fetch(`https://t.me/s/${username}`, {
       headers: { 'User-Agent': 'Mozilla/5.0 (compatible; PursuitBot/1.0)' },
@@ -727,7 +728,7 @@ async function parseTelegramChannel(username: string, label: string): Promise<Jo
         /\b(solidity|blockchain|web3|defi|nft|crypto|token)\b/i,
         /\$\d+/i, /\d+k\s*(usd|\/mo)/i,
       ]
-      if (!JOB_SIGNALS.some(p => p.test(text))) continue
+      if (keep ? !keep(text) : !JOB_SIGNALS.some(p => p.test(text))) continue
 
       const lines = text.split('\n').map(l => l.trim()).filter(l => l.length > 5)
       const title = lines[0]?.slice(0, 100) || label
@@ -735,13 +736,13 @@ async function parseTelegramChannel(username: string, label: string): Promise<Jo
       jobs.push({
         id: `tg_${username}_${url.split('/').pop()}`,
         title,
-        company: extractCompanyFromTitle(title) || label,
+        company: keep ? label : (extractCompanyFromTitle(title) || label),
         location: 'Remote',
         work_type: detectWorkType(title, text, 'remote'),
         description: text.slice(0, 350),
         skills: extractSkillsFromText(text),
         posted_date: isoOrEmpty(date),
-        source: `Telegram · ${label}`,
+        source: keep ? `${COLLAB_SOURCE_PREFIX}${label}` : `Telegram · ${label}`,
         apply_url: url,
         sector: detectSector(title, extractSkillsFromText(text)),
         salary: '',
@@ -756,6 +757,28 @@ async function parseTelegramChannel(username: string, label: string): Promise<Jo
 async function parseTelegramJobs(): Promise<JobItem[]> {
   const results = await Promise.allSettled(
     TELEGRAM_JOB_CHANNELS.map(ch => parseTelegramChannel(ch.username, ch.label))
+  )
+  return settledItems(results)
+}
+
+// Ambassador, KOL, community and grant channels (ported from web3-career-hub /api/collabs). Only posts that read as a
+// collaboration are kept; they show on Opportunities in Work mode. The broad job channels above already cover the rest.
+const TELEGRAM_COLLAB_CHANNELS = [
+  { username: 'web3ambassador',    label: 'Web3 Ambassador'    },
+  { username: 'cryptoambassadors', label: 'Crypto Ambassadors' },
+  { username: 'kolcrypto',         label: 'KOL Crypto'         },
+  { username: 'kolnetwork',        label: 'KOL Network'        },
+  { username: 'web3community',     label: 'Web3 Community'     },
+  { username: 'defi_ambassador',   label: 'DeFi Ambassador'    },
+  { username: 'CryptoKolNetwork',  label: 'Crypto KOL Network' },
+  { username: 'ambassadornews',    label: 'Ambassador News'    },
+  { username: 'web3grants',        label: 'Web3 Grants'        },
+  { username: 'grantsnews',        label: 'Grants News'        },
+]
+
+async function parseTelegramCollabs(): Promise<JobItem[]> {
+  const results = await Promise.allSettled(
+    TELEGRAM_COLLAB_CHANNELS.map(ch => parseTelegramChannel(ch.username, ch.label, isCollab))
   )
   return settledItems(results)
 }
@@ -848,6 +871,7 @@ export const JOB_SOURCES: JobSource[] = [
   { name: 'ReliefWeb Pakistan', run: parseReliefWebPakistan },
   { name: 'Jooble', run: parseJoobleJobs, needs: 'JOOBLE_API_KEY' },
   { name: 'Telegram channels', run: parseTelegramJobs },
+  { name: 'Telegram collab channels', run: parseTelegramCollabs },
   { name: 'Greenhouse boards', run: parseGreenhouse },
   { name: 'Lever boards', run: parseLever },
   { name: 'Ashby boards', run: parseAshby },

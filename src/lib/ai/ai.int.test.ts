@@ -77,6 +77,6 @@ d("AI key resolution and the platform daily cap (database)", () => {
     await db.update(schema.providerKey).set({ encryptedKey: encryptSecret("bad-key") }).where(eq(schema.providerKey.workspaceId, ws));
     const r = await run();
     expect(r.ok).toBe(false);
-    if (!r.ok) expect(r.error).toMatch(/openai key was rejected/);
+    if (!r.ok) expect(r.error).toMatch(/OpenAI key was rejected/);
   });
 });

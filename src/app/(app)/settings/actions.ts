@@ -7,6 +7,7 @@ import { canManage, requireCtx } from "@/lib/session";
 import { encryptSecret, encryptionReady, last4 } from "@/lib/crypto";
 import { testKey } from "@/lib/ai";
 import { AI_PROVIDERS, type Provider } from "@/lib/ai/providers";
+import { DATA_PROVIDER_IDS, type DataProvider } from "@/lib/datakeys";
 
 export type Res = { ok?: boolean; message?: string; error?: string } | undefined;
 
@@ -58,6 +59,40 @@ export async function deleteKeyAction(_p: Res, fd: FormData): Promise<Res> {
   if (!canManage(c)) return { error: "Only admins and managers can manage keys." };
   const provider = String(fd.get("provider") ?? "");
   if (!(AI_PROVIDERS as string[]).includes(provider)) return { error: "Unknown provider." };
+  await db.delete(schema.providerKey).where(and(eq(schema.providerKey.workspaceId, c.workspaceId), eq(schema.providerKey.provider, provider)));
+  await db.insert(schema.auditLog).values({ workspaceId: c.workspaceId, actorId: c.userId, action: "key.deleted", entity: "provider_key", data: { provider } });
+  revalidatePath("/settings");
+  return { ok: true, message: "Key removed." };
+}
+
+/**
+ * Stores a paid data provider key (contact lookup, maps, Quora). Not test-called on save: a test request to these providers
+ * can spend credits, so the key is checked on first use and its errors show on the search or lookup that used it.
+ */
+export async function saveDataKeyAction(_p: Res, fd: FormData): Promise<Res> {
+  const c = await requireCtx();
+  if (!canManage(c)) return { error: "Only admins and managers can manage keys." };
+  if (!encryptionReady()) return { error: "This server has no TOKEN_ENCRYPTION_KEY set, so keys cannot be stored safely." };
+  const p = z.object({
+    provider: z.enum(DATA_PROVIDER_IDS as [DataProvider, ...DataProvider[]]),
+    key: z.string().trim().min(8, "Paste the full key").max(400),
+  }).safeParse(Object.fromEntries(fd));
+  if (!p.success) return { error: p.error.issues[0].message };
+  const { provider, key } = p.data;
+  if (provider === "decodo" && !/^[^:\s]+:\S+$/.test(key)) return { error: "Decodo needs your username and password written as username:password." };
+  const row = { encryptedKey: encryptSecret(key), last4: last4(key), model: null, enabled: true, lastTestStatus: null, lastTestedAt: null };
+  await db.insert(schema.providerKey).values({ workspaceId: c.workspaceId, provider, createdBy: c.userId, ...row })
+    .onConflictDoUpdate({ target: [schema.providerKey.workspaceId, schema.providerKey.provider], set: row });
+  await db.insert(schema.auditLog).values({ workspaceId: c.workspaceId, actorId: c.userId, action: "key.saved", entity: "provider_key", data: { provider } });
+  revalidatePath("/settings");
+  return { ok: true, message: "Key saved. It is checked the first time it is used." };
+}
+
+export async function deleteDataKeyAction(_p: Res, fd: FormData): Promise<Res> {
+  const c = await requireCtx();
+  if (!canManage(c)) return { error: "Only admins and managers can manage keys." };
+  const provider = String(fd.get("provider") ?? "");
+  if (!(DATA_PROVIDER_IDS as string[]).includes(provider)) return { error: "Unknown provider." };
   await db.delete(schema.providerKey).where(and(eq(schema.providerKey.workspaceId, c.workspaceId), eq(schema.providerKey.provider, provider)));
   await db.insert(schema.auditLog).values({ workspaceId: c.workspaceId, actorId: c.userId, action: "key.deleted", entity: "provider_key", data: { provider } });
   revalidatePath("/settings");

@@ -4,16 +4,24 @@ import { useState, useTransition } from "react";
 import { Sparkles } from "lucide-react";
 import { generateAction, type GenResult } from "@/app/(app)/documents/actions";
 import { TONES } from "@/lib/career/prompts";
+import { PROMPT_TEMPLATES, usableInWriter } from "@/lib/career/templates";
 import { AtsView } from "./AtsView";
 import { DocTools } from "./DocTools";
 
 type Target = { title: string; company: string; hasDescription: boolean } | null;
 
 /** Apply kit (CV, cover letter, ATS check) for Work mode, or an outreach draft for a client lead. */
-export function Generator({ mode, jobId, leadId, target }: { mode: "career" | "outreach"; jobId: string; leadId: string; target: Target }) {
+export function Generator({ mode, jobId, leadId, target, template = "" }: { mode: "career" | "outreach"; jobId: string; leadId: string; target: Target; template?: string }) {
   const [pending, start] = useTransition();
   const [res, setRes] = useState<GenResult | null>(null);
   const [tab, setTab] = useState(0);
+  const tpl = PROMPT_TEMPLATES.find((x) => x.id === template && usableInWriter(x));
+  const tplTone = tpl?.tone;
+  const startTone = TONES.some(([v]) => v === tplTone) ? tplTone : "professional";
+  const [kind, setKind] = useState("apply_kit");
+  const [style, setStyle] = useState(tpl?.id ?? "");
+  const styleCat = PROMPT_TEMPLATES.find((x) => x.id === style)?.category;
+  const styleUnused = (styleCat === "resume" && kind === "cover_letter") || (styleCat === "cover_letter" && kind === "cv");
 
   function submit(e: React.FormEvent<HTMLFormElement>) {
     e.preventDefault();
@@ -42,11 +50,19 @@ export function Generator({ mode, jobId, leadId, target }: { mode: "career" | "o
             <fieldset className="opt" style={{ border: 0, padding: 0, margin: 0 }}>
               <legend className="sr">Document</legend>
               {[["apply_kit", "Apply kit (CV + cover letter + ATS)"], ["cv", "CV only"], ["cover_letter", "Cover letter only"]].map(([v, l], i) => (
-                <label key={v}><input type="radio" name="kind" value={v} defaultChecked={i === 0} /><span>{l}</span></label>
+                <label key={v}><input type="radio" name="kind" value={v} defaultChecked={i === 0} onChange={() => setKind(v)} /><span>{l}</span></label>
               ))}
             </fieldset>
             <label className="field"><span>Tone</span>
-              <select name="tone" defaultValue="professional">{TONES.map(([v, l]) => <option key={v} value={v}>{l}</option>)}</select>
+              <select name="tone" defaultValue={startTone}>{TONES.map(([v, l]) => <option key={v} value={v}>{l}</option>)}</select>
+            </label>
+            <label className="field"><span>Style (optional)</span>
+              <select name="template" defaultValue={tpl?.id ?? ""} onChange={(e) => setStyle(e.target.value)}>
+                <option value="">None</option>
+                {PROMPT_TEMPLATES.filter(usableInWriter).map((x) => <option key={x.id} value={x.id}>{x.name}: {x.description}</option>)}
+              </select>
+              <small className="sub">From the <Link href="/documents/prompts">prompt library</Link>. Resume styles shape the CV, cover-letter styles the letter.</small>
+              {styleUnused && <small className="err" role="status">This style is for {styleCat === "resume" ? "a CV" : "a cover letter"}, so it will not change the {kind === "cv" ? "CV" : "cover letter"}. Pick a matching style or Apply kit.</small>}
             </label>
             {target ? (
               <p className="sub">Tailored to <b>{target.title || "this role"}</b>{target.company ? ` at ${target.company}` : ""}.{!target.hasDescription && " The post has no full description; paste it below for a better match and the ATS check."}</p>

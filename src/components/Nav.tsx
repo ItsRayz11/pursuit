@@ -3,7 +3,7 @@ import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
 import { useEffect, useState, useTransition } from "react";
 import {
-  BarChart3, Bell, BellRing, Briefcase, Compass, FileText, Home, LogOut, Menu, Radar, Settings, Shield, Sheet, Upload, UserRound,
+  Award, BarChart3, Bell, BellRing, Briefcase, Compass, FileText, Home, LogOut, Menu, MessageCircle, Radar, Settings, Shield, Sheet, Upload, UserRound,
   Users, UsersRound, X, type LucideIcon,
 } from "lucide-react";
 import { authClient } from "@/lib/auth-client";
@@ -28,7 +28,9 @@ const WORK: Item[] = [
   { href: "/jobs", label: "Jobs", Icon: Compass, tab: true },
   { href: "/applications", label: "Applications", Icon: Briefcase, tab: true },
   { href: "/followups", label: "Follow-ups", Icon: Bell, badge: "overdue", tab: true },
+  { href: "/opportunities", label: "Opportunities", Icon: Award },
   { href: "/documents", label: "Documents", Icon: FileText },
+  { href: "/assistant", label: "Assistant", Icon: MessageCircle },
   { href: "/profile", label: "Career profile", Icon: UserRound },
   { href: "/insights", label: "Insights", Icon: BarChart3 },
   { href: "/import", label: "Import", Icon: Upload },

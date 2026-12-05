@@ -146,3 +146,11 @@ details[open]>summary .chev{transform:rotate(180deg)}
 /* Plain text links inside the app and notices use the mode accent, not browser blue. */
 .main a:not([class]),.note-warn a,.sub a:not([class]),.empty a{color:var(--accent);font-weight:600;text-decoration:underline;text-underline-offset:2px;text-decoration-thickness:1px}
 .main a:not([class]):hover,.note-warn a:hover{text-decoration-thickness:2px}
+/* Career assistant */
+.chat{display:grid;gap:12px}
+.chat-log{display:grid;gap:10px;align-content:start;min-height:240px;max-height:62vh;overflow:auto;padding:2px}
+.bubble{max-width:min(72ch,92%);padding:10px 14px;border-radius:14px;white-space:pre-wrap;line-height:1.55;font-size:14px;border:1px solid var(--edge);background:var(--glass-strong)}
+.bubble.user{justify-self:end;background:var(--accent-soft);border-color:transparent}
+.bubble.assistant{justify-self:start}
+.chat-form{display:flex;flex-wrap:wrap;gap:10px;align-items:flex-end}
+.chat-form .grow{flex:1 1 280px}

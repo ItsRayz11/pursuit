@@ -10,6 +10,7 @@ import { getSignal } from "@/lib/signals/query";
 import { normalizeCareer, profileContext } from "@/lib/career/types";
 import { atsPrompt, coverLetterPrompt, cvPrompt, outreachPrompt, parseAts, type AtsResult, type Target, type Tone } from "@/lib/career/prompts";
 import { loadCareer, workspaceServices } from "@/lib/workspace-settings";
+import { PROMPT_TEMPLATES } from "@/lib/career/templates";
 
 export type GenResult = { ok: true; docs: { id: string; kind: string; title: string; content: string }[]; ats?: AtsResult | null; note?: string } | { ok: false; error: string; needsKey?: boolean };
 
@@ -37,6 +38,7 @@ const Input = z.object({
   company: z.string().max(200).optional(),
   description: z.string().max(8000).optional(),
   channel: z.enum(["email", "linkedin", "telegram", "x"]).default("email"),
+  template: z.string().max(60).optional(),
 });
 
 /**
@@ -92,17 +94,20 @@ export async function generateAction(fd: FormData): Promise<GenResult> {
   if (!career.profile.full_name) return { ok: false, error: "Fill in at least your name and experience in Career profile first. The writing tools only use what is there." };
   const ctx = profileContext(career);
   const tone = v.tone as Tone;
+  const tpl = PROMPT_TEMPLATES.find((x) => x.id === v.template);
+  const cvStyle = tpl?.category === "resume" ? tpl.prompt : null;
+  const letterStyle = tpl?.category === "cover_letter" ? tpl.prompt : null;
   const docs = [];
 
   if (v.kind === "cv" || v.kind === "apply_kit") {
-    const r = await run("cv", cvPrompt(ctx, t, tone), 6000);
+    const r = await run("cv", cvPrompt(ctx, t, tone, cvStyle), 6000);
     if (!r.ok) return r;
-    docs.push(await save("cv", `CV${forWhat}`, r.text, { tone }));
+    docs.push(await save("cv", `CV${forWhat}`, r.text, { tone, template: cvStyle ? tpl?.id : undefined }));
   }
   if (v.kind === "cover_letter" || v.kind === "apply_kit") {
-    const r = await run("cover_letter", coverLetterPrompt(ctx, t, tone), 2500);
+    const r = await run("cover_letter", coverLetterPrompt(ctx, t, tone, letterStyle), 2500);
     if (!r.ok) return docs.length ? { ok: true, docs, note: `The cover letter failed: ${r.error}` } : r;
-    docs.push(await save("cover_letter", `Cover letter${forWhat}`, r.text, { tone }));
+    docs.push(await save("cover_letter", `Cover letter${forWhat}`, r.text, { tone, template: letterStyle ? tpl?.id : undefined }));
   }
   let ats: AtsResult | null = null;
   if (v.kind === "apply_kit" && t.description && docs[0]) {

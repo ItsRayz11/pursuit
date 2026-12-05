@@ -2,7 +2,8 @@ import { expect, test } from "@playwright/test";
 import { mkdirSync } from "node:fs";
 
 mkdirSync("test-results/screens", { recursive: true });
-const ROUTES = ["/", "/discover", "/leads", "/followups", "/import", "/settings", "/jobs", "/documents/new", "/insights", "/team", "/admin"];
+const ROUTES = ["/", "/discover", "/leads", "/followups", "/import", "/settings", "/jobs", "/documents/new", "/insights", "/team", "/admin",
+  "/discover/search", "/opportunities", "/opportunities?tab=funding", "/documents/prompts", "/documents/ai-check", "/assistant"];
 
 for (const w of [375, 768, 1440]) {
   test.describe(`${w}px`, () => {

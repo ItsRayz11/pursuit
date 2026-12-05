@@ -10,6 +10,7 @@ import { ago } from "@/lib/publicstats";
 import { Pager } from "@/components/Pager";
 import { SaveButton } from "@/components/SaveButton";
 import { RefreshFeedButton } from "@/components/RefreshFeedButton";
+import { DiscoverTabs } from "@/components/discover/DiscoverTabs";
 import { addCompanyLeadAction } from "../jobs/actions";
 import { workspaceServices } from "@/lib/workspace-settings";
 import { requestNow } from "@/lib/time";
@@ -45,6 +46,7 @@ export default async function DiscoverPage({ searchParams }: { searchParams: Pro
         <div><h1>Discover</h1><p>{res.total.toLocaleString("en-US")} companies hiring in the last {f.days} days. Hiring is a signal they are growing and buying.</p></div>
         <RefreshFeedButton />
       </header>
+      <DiscoverTabs on="hiring" />
 
       {services.length === 0 && (
         <p className="note-warn">Tell Pursuit what you sell in <Link href="/settings">Settings</Link> (for example: community management, design, recruiting) so scores include how well each company fits.</p>

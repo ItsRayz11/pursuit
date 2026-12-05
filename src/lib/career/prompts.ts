@@ -20,7 +20,13 @@ const target = (t: Target) => (t.title || t.company || t.description
 
 const BANNED = `Never use: "I am writing to express", "passionate about", "results-driven", "team player", "fast-paced environment", "dynamic", "leverage", "synergy", "spearheaded", "delve".`;
 
-export function cvPrompt(profile: string, t: Target, tone: Tone) {
+/** A prompt-library template's text, added as style notes. The facts-only rules above it still win. */
+const styleNotes = (style?: string | null) => (style ? `
+STYLE NOTES (follow them only where the profile's real facts support it; never invent anything to satisfy them)
+${style.slice(0, 1200)}
+` : "");
+
+export function cvPrompt(profile: string, t: Target, tone: Tone, style?: string | null) {
   return {
     system: "You write CVs that read as if an experienced professional wrote them. You only use facts you are given and never invent employers, dates, numbers or skills.",
     prompt: `Write a complete CV in plain text with clear section headings. Tone: ${TONE[tone]}
@@ -29,12 +35,12 @@ Rules:
 - Achievement-focused bullets with strong verbs; quantify only where the data gives numbers.
 - ATS-friendly: standard headings (Summary, Experience, Skills, Education, Certifications, Projects), no tables.
 ${t.title ? "- Order and phrase the content for the target job below, using its wording where the candidate's real experience supports it.\n" : ""}- ${BANNED}
-
+${styleNotes(style)}
 ${profile}${target(t)}`,
   };
 }
 
-export function coverLetterPrompt(profile: string, t: Target, tone: Tone) {
+export function coverLetterPrompt(profile: string, t: Target, tone: Tone, style?: string | null) {
   return {
     system: "You write short cover letters that get read: specific to the company and role, human, and never generic.",
     prompt: `Write a cover letter in plain text, 3 or 4 paragraphs, under 350 words. Tone: ${TONE[tone]}
@@ -43,7 +49,7 @@ Rules:
 - Connect two or three real achievements from the profile to what the job asks for.
 - Close confidently with a clear next step.
 - Use only facts from the profile. ${BANNED}
-${t.title ? "" : "- No target job was given: write a strong general letter for the candidate's target role.\n"}
+${t.title ? "" : "- No target job was given: write a strong general letter for the candidate's target role.\n"}${styleNotes(style)}
 ${profile}${target(t)}`,
   };
 }

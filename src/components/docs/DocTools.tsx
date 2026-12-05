@@ -1,7 +1,8 @@
 "use client";
 import { useState, useTransition } from "react";
+import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { Copy, Download, Trash2 } from "lucide-react";
+import { Copy, Download, ScanText, Trash2 } from "lucide-react";
 import { deleteDocumentAction } from "@/app/(app)/documents/actions";
 
 export function DocTools({ id, title, content }: { id: string; title: string; content: string }) {
@@ -22,6 +23,7 @@ export function DocTools({ id, title, content }: { id: string; title: string; co
         <Copy size={16} aria-hidden />{copied ? "Copied" : "Copy"}
       </button>
       <button type="button" className="chip" onClick={download}><Download size={16} aria-hidden />Download .txt</button>
+      <Link className="chip" href={`/documents/ai-check?doc=${id}`}><ScanText size={16} aria-hidden />Check for AI tone</Link>
       <button type="button" className="chip" disabled={pending} onClick={() => { if (confirm("Delete this document?")) start(async () => { await deleteDocumentAction(id); router.push("/documents"); }); }}>
         <Trash2 size={16} aria-hidden />Delete
       </button>

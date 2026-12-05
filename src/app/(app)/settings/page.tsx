@@ -12,7 +12,8 @@ import { AI_PROVIDERS, DEFAULT_MODEL, PROVIDER_LABEL, platformKeys } from "@/lib
 import { platformDailyLimit, platformUsedToday } from "@/lib/ai";
 import { encryptionReady } from "@/lib/crypto";
 import type { WorkspaceSettings } from "@/lib/workspace-settings";
-import { deleteKeyAction, saveKeyAction, workspaceProfileAction } from "./actions";
+import { deleteDataKeyAction, deleteKeyAction, saveDataKeyAction, saveKeyAction, workspaceProfileAction } from "./actions";
+import { DATA_PROVIDERS, DATA_PROVIDER_IDS } from "@/lib/datakeys";
 
 export const dynamic = "force-dynamic";
 export const metadata: Metadata = { title: "Settings" };
@@ -63,7 +64,7 @@ export default async function SettingsPage() {
       <section className="panel glass" id="keys">
         <h2>AI keys</h2>
         <p className="sub">
-          {keys.length ? "Your own key is used first, with no daily limit." : hasPlatform ? `Without your own key, writing tools use the shared allowance: ${Math.max(0, limit - used)} of ${limit} requests left today (resets at midnight UTC).` : "Add a key to use the writing tools."}
+          {keys.some((k) => (AI_PROVIDERS as string[]).includes(k.provider)) ? "Your own key is used first, with no daily limit." : hasPlatform ? `Without your own key, writing tools use the shared allowance: ${Math.max(0, limit - used)} of ${limit} requests left today (resets at midnight UTC).` : "Add a key to use the writing tools."}
           {" "}Keys are encrypted before they are stored and never shown again in full.
         </p>
         {!encryptionReady() && <p className="note-warn">This server has no TOKEN_ENCRYPTION_KEY, so keys cannot be saved.</p>}
@@ -81,6 +82,28 @@ export default async function SettingsPage() {
                 </ActionForm>
               ) : <span />}
               {mgr && k ? <ActionForm action={deleteKeyAction}><input type="hidden" name="provider" value={p} /><Submit className="chip" pendingText="Removing">Remove</Submit></ActionForm> : <span />}
+            </div>
+          );
+        })}
+      </section>
+
+      <section className="panel glass" id="data-keys">
+        <h2>Data keys</h2>
+        <p className="sub">Optional paid sources for Discover and lead contacts. Each one uses your own account and credits with that provider. Keys are encrypted and never shown again in full.</p>
+        {DATA_PROVIDER_IDS.map((p) => {
+          const k = keys.find((x) => x.provider === p);
+          const d = DATA_PROVIDERS[p];
+          return (
+            <div key={p} className="keyrow">
+              <div><b>{d.label}</b> <span className="sub">{d.use}</span><div className="sub">{k ? <>Saved, ending in <span className="num">{k.last4}</span></> : d.hint}</div></div>
+              {mgr ? (
+                <ActionForm action={saveDataKeyAction}>
+                  <input type="hidden" name="provider" value={p} />
+                  <input type="password" name="key" placeholder={k ? "Paste a new key to replace it" : p === "decodo" ? "username:password" : "Paste key"} autoComplete="off" aria-label={`${d.label} key`} required />
+                  <Submit className="chip primary" pendingText="Saving">{k ? "Replace" : "Save"}</Submit>
+                </ActionForm>
+              ) : <span />}
+              {mgr && k ? <ActionForm action={deleteDataKeyAction}><input type="hidden" name="provider" value={p} /><Submit className="chip" pendingText="Removing">Remove</Submit></ActionForm> : <span />}
             </div>
           );
         })}

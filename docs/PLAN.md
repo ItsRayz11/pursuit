@@ -120,12 +120,12 @@ Copy and microcopy, exact layouts, which Career Hub feeds to drop if dead, index
 Built and tested: everything in Tasks 0-10 below, with these deviations:
 
 - **Database for development and tests** is a local PostgreSQL 17 (`npm run db:local`, embedded-postgres): the development PC network blocks AWS, so Neon cannot be reached from it. Production stays on Neon (project `pursuit`, aws-ap-southeast-1) and is migrated by `vercel-build`.
-- **Discovery runs** use the shared, continuously refreshed signal feed plus on-the-fly scoring instead of a separate SSE "run". Leads-Gen's paid connectors (Apollo, Hunter, Prospeo, PDL contact enrichment; Serper / Decodo maps; AI live web search; Quora and Hacker News signals) are **not ported yet**. Their code stays in the old Leads-Gen repo.
-- **Career Hub extras not ported**: scholarships, collaborations, the prompts library, the AI-detector, LinkedIn import and the chat assistant.
+- **Discovery** uses the shared, continuously refreshed signal feed plus on-the-fly scoring (Discover > Hiring now). Leads-Gen's other connectors are ported (5 December 2026) as Discover > Search the web: Hacker News (free), AI live web search (Claude, OpenAI or Gemini, through the same own-key-then-shared-allowance rules as the writing tools), Google Maps through Serper or Decodo, and Quora through Firecrawl. Each run is a `discovery_run` row; nothing becomes a lead until the user adds it; 20 runs per workspace per 24 hours. Contact lookup (Hunter, Prospeo, People Data Labs, Apollo) is the Find contacts panel on a client lead, and keeps only provider-verified emails. Paid keys are per workspace (Settings > Data keys, encrypted in `provider_key`); there are no platform keys for them.
+- **Career Hub extras** are ported (5 December 2026): Opportunities (collaboration posts filtered from the feed, plus a new Telegram collab-channels source; curated ambassador programs; curated grants and scholarships, trackable as applications), Documents > Prompt library (also a Style choice in the writer), Documents > AI writing check, Import from LinkedIn on Career profile, and the Assistant (conversation kept in the browser tab only). Twitter/X agency signals from Leads-Gen stay unported: the X hiring-posts source already covers the paid twitterapi.io path.
 - **Google Sheets sync** (from LeadFlow) works as before but needs platform-admin approval per workspace (shared service account).
 - **Email** (verification, password reset, invite emails) is wired to Resend and is off until RESEND_API_KEY and EMAIL_FROM are set.
 
-Tests: 220 unit + integration (Vitest), 59 end-to-end (Playwright, production build, phone/tablet/desktop).
+Tests: 266 unit + integration (Vitest), 85 end-to-end (Playwright, production build, phone/tablet/desktop).
 
 ## Tasks
 

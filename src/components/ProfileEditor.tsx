@@ -1,8 +1,10 @@
 "use client";
-import { useRef, useState, useTransition } from "react";
-import { Download, Plus, Trash2, Upload } from "lucide-react";
+import { useEffect, useRef, useState, useTransition } from "react";
+import { ClipboardPaste, Download, Plus, Trash2, Upload } from "lucide-react";
 import { saveProfileAction } from "@/app/(app)/documents/actions";
+import { importLinkedInAction } from "@/app/(app)/documents/extra-actions";
 import { normalizeCareer, type CareerData, type Profile } from "@/lib/career/types";
+import { mergeCareer, mergeSummary } from "@/lib/career/extras";
 
 type ListKey = "experiences" | "education" | "skills" | "certifications" | "projects";
 const rid = () => Math.random().toString(36).slice(2, 10);
@@ -37,6 +39,12 @@ export function ProfileEditor({ initial }: { initial: CareerData }) {
   const [msg, setMsg] = useState<{ ok: boolean; text: string } | null>(null);
   const [pending, start] = useTransition();
   const file = useRef<HTMLInputElement>(null);
+  const [li, setLi] = useState(false);
+  const [liText, setLiText] = useState("");
+  const [liPending, startLi] = useTransition();
+  // The import takes up to a minute; its result is merged into the form as it is then, not as it was at the click.
+  const latest = useRef(d);
+  useEffect(() => { latest.current = d; }, [d]);
   const setP = (k: keyof Profile, v: string) => setD({ ...d, profile: { ...d.profile, [k]: k === "years_experience" ? Number(v) || 0 : v } });
   const setItem = (key: ListKey, i: number, k: string, v: unknown) => setD({ ...d, [key]: (d[key] as Record<string, unknown>[]).map((x, j) => (j === i ? { ...x, [k]: v } : x)) });
   const save = (data = d) => start(async () => {
@@ -49,6 +57,7 @@ export function ProfileEditor({ initial }: { initial: CareerData }) {
       <section className="panel glass">
         <div className="panel-head"><h2>About you</h2>
           <div className="chips">
+            <button type="button" className="chip" aria-expanded={li} onClick={() => setLi(!li)}><ClipboardPaste size={16} aria-hidden />Import from LinkedIn</button>
             <button type="button" className="chip" onClick={() => file.current?.click()}><Upload size={16} aria-hidden />Import JSON</button>
             <button type="button" className="chip" onClick={() => {
               const url = URL.createObjectURL(new Blob([JSON.stringify(d, null, 2)], { type: "application/json" }));
@@ -62,6 +71,27 @@ export function ProfileEditor({ initial }: { initial: CareerData }) {
             }} />
           </div>
         </div>
+        {li && (
+          <div className="repeat-item" style={{ display: "grid", gap: 8 }} aria-busy={liPending}>
+            <label className="field"><span>Your LinkedIn profile text</span>
+              <textarea rows={8} maxLength={20000} value={liText} onChange={(e) => setLiText(e.target.value)} placeholder="Open your LinkedIn profile, select everything from your name to the end of the page, copy it, and paste it here." />
+            </label>
+            <small className="sub">AI reads the text and adds roles, education, skills and certifications to the form. Fields you already filled are kept. Nothing is saved until you press Save.</small>
+            <div className="chips">
+              <button type="button" className="chip primary" disabled={liPending || liText.trim().length < 100} onClick={() => startLi(async () => {
+                const r = await importLinkedInAction(liText);
+                if (r.ok) {
+                  const base = latest.current, merged = mergeCareer(base, r.data);
+                  latest.current = merged;
+                  setD(merged); setLi(false); setLiText("");
+                  setMsg({ ok: true, text: `Imported from LinkedIn: ${mergeSummary(base, merged)}. Review it, then save.` });
+                }
+                else setMsg({ ok: false, text: r.error });
+              })}>{liPending ? "Reading. This takes up to a minute." : "Import"}</button>
+              <button type="button" className="chip" onClick={() => setLi(false)}>Cancel</button>
+            </div>
+          </div>
+        )}
         <div className="grid2" style={{ gap: 10 }}>
           {PROFILE_FIELDS.filter(([, , t]) => t !== "area").map(([k, l, t]) => (
             <label key={k} className="field"><span>{l}</span>

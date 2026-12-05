@@ -1,11 +1,11 @@
 import "server-only";
-import { and, eq, sql } from "drizzle-orm";
+import { and, eq, inArray, sql } from "drizzle-orm";
 import { db, schema } from "@/db";
 import { dbTx } from "@/db/tx";
 import { decryptSecret } from "@/lib/crypto";
-import { AI_PROVIDERS, DEFAULT_MODEL, callProvider, platformKeys, type Provider } from "./providers";
+import { AI_PROVIDERS, DEFAULT_MODEL, PROVIDER_LABEL, callProvider, platformKeys, type Provider } from "./providers";
 
-export type UseCase = "cv" | "cover_letter" | "ats" | "apply_kit" | "outreach" | "qualify" | "insight";
+export type UseCase = "cv" | "cover_letter" | "ats" | "apply_kit" | "outreach" | "qualify" | "insight" | "ai_check" | "linkedin" | "chat" | "web_search";
 export type GenerateOk = { ok: true; text: string; provider: Provider; model: string; keySource: "byok" | "platform"; remainingToday: number | null };
 /** Provider errors arrive as raw JSON with request ids. People need one plain sentence. */
 export function friendlyAiError(raw: string): string {
@@ -29,11 +29,12 @@ export async function platformUsedToday(workspaceId: string): Promise<number> {
   return n;
 }
 
-/** The workspace's own enabled keys for AI providers, decrypted, Claude first. */
-async function byokKeys(workspaceId: string) {
+/** The workspace's own enabled keys for the given AI providers, decrypted, in AI_PROVIDERS order (Claude first). */
+async function byokKeys(workspaceId: string, allowed: readonly Provider[] = AI_PROVIDERS) {
   const rows = await db.select().from(schema.providerKey).where(and(eq(schema.providerKey.workspaceId, workspaceId), eq(schema.providerKey.enabled, true)));
   const out: { provider: Provider; key: string; model: string }[] = [];
   for (const p of AI_PROVIDERS) {
+    if (!allowed.includes(p)) continue;
     const r = rows.find((x) => x.provider === p);
     if (!r) continue;
     try { out.push({ provider: p, key: decryptSecret(r.encryptedKey), model: r.model || DEFAULT_MODEL[p] }); } catch { /* key unreadable with this server's TOKEN_ENCRYPTION_KEY */ }
@@ -41,24 +42,29 @@ async function byokKeys(workspaceId: string) {
   return out;
 }
 
+export type KeyPick = { provider: Provider; key: string; model: string; source: "byok" | "platform" };
+type RunArgs = { workspaceId: string; userId: string; useCase: UseCase; providers?: readonly Provider[] };
+
 /**
- * Runs one AI task for a workspace. Key order: the workspace's own key (no limit), then a platform key while today's
- * platform calls stay under PLATFORM_AI_DAILY_LIMIT. Never invents output: every failure comes back as a message to show.
- * Every attempt is recorded in ai_usage (also the counter for the daily limit).
+ * Picks a key and runs one AI call with it. Key order: the workspace's own key (no limit), then a platform key while today's
+ * platform calls stay under PLATFORM_AI_DAILY_LIMIT. `providers` limits which providers may serve the call (web search only
+ * works on some). Every attempt is recorded in ai_usage, which is also the counter for the daily limit.
  */
-export async function generate(args: {
-  workspaceId: string; userId: string; useCase: UseCase; system: string; prompt: string; maxTokens?: number; creative?: boolean;
-}): Promise<GenerateOk | GenerateErr> {
-  const own = await byokKeys(args.workspaceId);
-  let pick: { provider: Provider; key: string; model: string; source: "byok" | "platform" } | null = own[0] ? { ...own[0], source: "byok" } : null;
+export async function runWithKey<T>(args: RunArgs, call: (k: KeyPick) => Promise<T>): Promise<{ ok: true; value: T; pick: KeyPick; remainingToday: number | null } | GenerateErr> {
+  const allowed = args.providers ?? AI_PROVIDERS;
+  const own = await byokKeys(args.workspaceId, allowed);
+  let pick: KeyPick | null = own[0] ? { ...own[0], source: "byok" } : null;
   let remaining: number | null = null;
   let reservation: string | null = null;
-  const usageRow = (p: { provider: Provider; model: string; source: "byok" | "platform" }, ok: boolean) => ({
+  const usageRow = (p: KeyPick, ok: boolean) => ({
     workspaceId: args.workspaceId, userId: args.userId, day: today(), useCase: args.useCase, provider: p.provider, model: p.model, keySource: p.source, ok,
   });
   if (!pick) {
-    const plat = platformKeys()[0];
-    if (!plat) return { ok: false, needsKey: true, error: "No AI key is set up yet. Add your own key in Settings, under AI and data keys." };
+    const plat = platformKeys().find((k) => allowed.includes(k.provider));
+    if (!plat) {
+      const which = allowed.length < AI_PROVIDERS.length ? ` from ${allowed.map((p) => PROVIDER_LABEL[p]).join(", ")}` : "";
+      return { ok: false, needsKey: true, error: `No AI key${which} is set up yet. Add your own key in Settings, under AI keys.` };
+    }
     const limit = platformDailyLimit();
     const p = { ...plat, source: "platform" as const };
     // Reserve the slot before calling the provider. The per-workspace advisory lock makes count + insert atomic,
@@ -76,21 +82,31 @@ export async function generate(args: {
     remaining = limit - r.used;
     pick = p;
   }
+  const chosen = pick;
   const record = (ok: boolean) => reservation
     ? db.update(schema.aiUsage).set({ ok }).where(eq(schema.aiUsage.id, reservation))
-    : db.insert(schema.aiUsage).values(usageRow(pick!, ok));
+    : db.insert(schema.aiUsage).values(usageRow(chosen, ok));
   try {
-    const text = await callProvider(pick.provider, {
-      apiKey: pick.key, model: pick.model, system: args.system, prompt: args.prompt, maxTokens: args.maxTokens ?? 4000, creative: args.creative ?? false,
-    });
+    const value = await call(chosen);
     await record(true);
-    return { ok: true, text, provider: pick.provider, model: pick.model, keySource: pick.source, remainingToday: remaining };
+    return { ok: true, value, pick: chosen, remainingToday: remaining };
   } catch (e) {
     await record(false).catch(() => {});
     const msg = e instanceof Error ? e.message : "The AI request failed.";
     const auth = /401|403|invalid.*key|authentication/i.test(msg);
-    return { ok: false, needsKey: auth && pick.source === "byok", error: auth && pick.source === "byok" ? `Your ${pick.provider} key was rejected. Check it in Settings.` : friendlyAiError(msg) };
+    return { ok: false, needsKey: auth && chosen.source === "byok", error: auth && chosen.source === "byok" ? `Your ${PROVIDER_LABEL[chosen.provider]} key was rejected. Check it in Settings.` : friendlyAiError(msg) };
   }
+}
+
+/** Runs one AI writing task for a workspace. Never invents output: every failure comes back as a message to show. */
+export async function generate(args: {
+  workspaceId: string; userId: string; useCase: UseCase; system: string; prompt: string; maxTokens?: number; creative?: boolean;
+}): Promise<GenerateOk | GenerateErr> {
+  const r = await runWithKey(args, (k) => callProvider(k.provider, {
+    apiKey: k.key, model: k.model, system: args.system, prompt: args.prompt, maxTokens: args.maxTokens ?? 4000, creative: args.creative ?? false,
+  }));
+  if (!r.ok) return r;
+  return { ok: true, text: r.value, provider: r.pick.provider, model: r.pick.model, keySource: r.pick.source, remainingToday: r.remainingToday };
 }
 
 /** A tiny request to confirm a key works. */
@@ -101,4 +117,16 @@ export async function testKey(provider: Provider, key: string, model?: string | 
   } catch (e) {
     return { ok: false, error: friendlyAiError(e instanceof Error ? e.message : "") };
   }
+}
+
+/** One line for writing pages: whether the workspace uses its own key or the shared allowance, and how much is left. */
+export async function aiAllowanceText(workspaceId: string): Promise<string> {
+  const [own, used] = await Promise.all([
+    db.select({ p: schema.providerKey.provider }).from(schema.providerKey)
+      .where(and(eq(schema.providerKey.workspaceId, workspaceId), eq(schema.providerKey.enabled, true), inArray(schema.providerKey.provider, AI_PROVIDERS))),
+    platformUsedToday(workspaceId),
+  ]);
+  if (own.length) return "Using your own key: no daily limit.";
+  if (platformKeys().length) return `${Math.max(0, platformDailyLimit() - used)} of ${platformDailyLimit()} free AI requests left today.`;
+  return "No AI key is set up. Add one in Settings.";
 }

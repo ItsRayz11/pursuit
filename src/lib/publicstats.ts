@@ -2,12 +2,15 @@ import "server-only";
 import { desc, sql } from "drizzle-orm";
 import { unstable_cache } from "next/cache";
 import { db, schema } from "@/db";
+import { COLLAB_SOURCE_PREFIX } from "@/lib/career/opportunities";
 
 export type PublicPost = { id: string; title: string; company: string; location: string | null; sector: string | null; postedAt: string | null; source: string };
 
 /** Live numbers for the public pages (landing, sign-in). Cached for 10 minutes; never exposes anything user-owned. */
 export const publicStats = unstable_cache(async () => {
   const S = schema.signal;
+  // Collab-channel posts are offers, not hiring posts.
+  const jobsOnly = sql`${S.source} not like ${`${COLLAB_SOURCE_PREFIX}%`}`;
   try {
     const [[c], latest] = await Promise.all([
       db.select({
@@ -15,9 +18,9 @@ export const publicStats = unstable_cache(async () => {
         week: sql<number>`count(*) filter (where coalesce(${S.postedAt}, ${S.firstSeenAt}) > now() - interval '7 days')::int`,
         companies: sql<number>`count(distinct lower(${S.company}))::int`,
         sources: sql<number>`count(distinct ${S.source})::int`,
-      }).from(S),
+      }).from(S).where(jobsOnly),
       db.select({ id: S.id, title: S.title, company: S.company, location: S.location, sector: S.sector, postedAt: S.postedAt, source: S.source })
-        .from(S).where(sql`${S.postedAt} is not null and ${S.postedAt} <= now()`).orderBy(desc(S.postedAt)).limit(8),
+        .from(S).where(sql`${S.postedAt} is not null and ${S.postedAt} <= now() and ${jobsOnly}`).orderBy(desc(S.postedAt)).limit(8),
     ]);
     return { ...c, latest: latest.map((l) => ({ ...l, postedAt: l.postedAt?.toISOString() ?? null })) as PublicPost[] };
   } catch {
