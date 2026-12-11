@@ -1,6 +1,7 @@
 import { ActionForm, Submit } from "@/components/ActionForm";
 import { previewWorksheet } from "@/lib/sheetops";
 import { DEFAULT_COLUMN_MAP, type ColumnMap } from "@/lib/sheetparse";
+import { NOW_LABEL, STAGE_LABEL, journeyFromSheet } from "@/lib/journey";
 import { confirmMappingAction, saveMappingAction } from "./actions";
 
 type Mapping = { id: string; sheetGid: string; sheetTitle: string; headerRow: number; columnMap: unknown; confirmedAt: Date | null };
@@ -16,7 +17,7 @@ function Pick({ name, label, value, headers, optional }: { name: string; label: 
 }
 
 /** Shows what a mapping would import (headers, counts, three sample rows) and lets a manager change it. Nothing is imported from here. */
-export async function MappingPanel({ spreadsheetId, m, tz, show }: { spreadsheetId: string; m: Mapping; tz: string; show: boolean }) {
+export async function MappingPanel({ spreadsheetId, m, tz, show, card = false }: { spreadsheetId: string; m: Mapping; tz: string; show: boolean; card?: boolean }) {
   const map = { ...DEFAULT_COLUMN_MAP, ...(m.columnMap as Partial<ColumnMap>) } as ColumnMap;
   if (!show) {
     // Reading the sheet on every page view is slow and can hit Google rate limits, so a confirmed mapping previews only on request.
@@ -32,6 +33,15 @@ export async function MappingPanel({ spreadsheetId, m, tz, show }: { spreadsheet
   let err: string | null = null;
   try { pv = await previewWorksheet(spreadsheetId, m.sheetGid, map, m.headerRow, tz); } catch (e) { err = e instanceof Error ? e.message : "Could not read the sheet."; }
 
+  const tally = new Map<string, number>();
+  let review = 0;
+  if (card) for (const r of pv?.rows ?? []) {
+    const j = journeyFromSheet({ status: r.sheetStatus, stage: r.progress.stage, card: r.progress.card, onboarded: r.progress.onboarded });
+    const k = `${STAGE_LABEL[j.stage ?? "new"]} · ${NOW_LABEL[j.now ?? "your_turn"]}`;
+    tally.set(k, (tally.get(k) ?? 0) + 1);
+    if (j.review) review++;
+  }
+
   return (
     <div style={{ marginTop: 12 }}>
       <h3>{m.sheetTitle} {m.confirmedAt ? <span className="pill ok">Mapped</span> : <span className="pill warn">Not confirmed</span>}</h3>
@@ -41,6 +51,18 @@ export async function MappingPanel({ spreadsheetId, m, tz, show }: { spreadsheet
         <>
           {pv.missing.length > 0 && <p className="err" role="alert">Columns not found: {pv.missing.join(", ")}. Fix the mapping below.</p>}
           <p className="sub">{pv.valid} importable rows{pv.skipped.length ? `. Skipped: ${pv.skipped.map((s) => `${s.count} × ${s.reason}`).join("; ")}` : ""}.</p>
+          {pv.skippedRows.length > 0 && (
+            <details><summary>Which rows are skipped</summary>
+              <ul className="reasons">{pv.skippedRows.slice(0, 100).map((s) => <li key={s.row}>Row {s.row}: {s.reason}</li>)}</ul>
+              {pv.skippedRows.length > 100 && <p className="sub">And {pv.skippedRows.length - 100} more.</p>}
+            </details>
+          )}
+          {tally.size > 0 && (
+            <details open><summary>How the leads will be sorted</summary>
+              <dl className="kv" style={{ gridTemplateColumns: "minmax(0,1fr) auto" }}>{[...tally].sort((a, b) => b[1] - a[1]).map(([k, n]) => [<dt key={k}>{k}</dt>, <dd key={`${k}n`} className="num">{n}</dd>])}</dl>
+              {review > 0 && <p className="sub">{review} {review === 1 ? "row contradicts itself and is" : "rows contradict themselves and are"} marked “Needs a check”.</p>}
+            </details>
+          )}
           {pv.sample.length > 0 && (
             <div style={{ overflowX: "auto" }}>
               <table>

@@ -82,7 +82,7 @@ describe("lead counts: what a tab import actually counts", () => {
   it("does not count a repeated header or a row without an id or name as a lead", () => {
     const r = parse([",,A1,11/2/2026,c,fb,Ann,0300", ",,id,created_time,campaign_name,platform,full_name,whatsapp_number", ",,,11/2/2026,c,fb,No Id,0302", ",,A3,11/2/2026,c,fb,,0303"]);
     expect(r.rows.map((x) => x.externalId)).toEqual(["A1"]);
-    expect(r.skipped.map((s) => s.reason)).toEqual(expect.arrayContaining(["repeated header row", "no lead id", "no name"]));
+    expect(r.skipped.map((s) => s.reason)).toEqual(expect.arrayContaining(["repeated header row", "no usable lead id, phone or email", "no name"]));
   });
   it("counts a repeated lead id once", () => {
     const r = parse([",,A1,11/2/2026,c,fb,Ann,0300", ",,A1,11/2/2026,c,fb,Ann again,0300"]);

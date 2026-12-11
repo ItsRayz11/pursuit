@@ -60,3 +60,23 @@ describe("a CRM edit always wins", () => {
     expect(mayApplyProgress({ ...lead, status: "contacted", followUpStep: "h24", closedAt: new Date() }, base)).toBe(false);
   });
 });
+
+describe("a card team's wording", () => {
+  const card = (i: Parameters<typeof planProgress>[0]) => planProgress(i, { cardFlow: true });
+  it("keeps an onboarded lead open: they have the card but may not have paid yet", () => {
+    expect(card({ status: "✅ Onboarded", onboarded: "TRUE" })).toMatchObject({ closeAs: null, status: "interested", milestones: ["appDownloadedAt", "referralSharedAt", "cardPurchasedAt"] });
+  });
+  it("counts spending as won, still open", () => {
+    expect(card({ status: "⭐ Interested", card: "4.💸 Spending" })).toMatchObject({ closeAs: null, status: "converted" });
+  });
+  it("keeps silent leads open so they can be followed up", () => {
+    expect(card({ status: "📵 No Response" })).toMatchObject({ closeAs: null, status: "no_response" });
+    expect(card({ stage: "⚪ No Response" })).toMatchObject({ closeAs: null, status: "no_response" });
+  });
+  it("reads the other words the team uses", () => {
+    for (const status of ["💬 In Discussion", "📞 Contacted", "🔁 Follow-up"]) expect(card({ status }).status).toBe("contacted");
+    expect(card({ status: "📩 Missing Inbox" }).status).toBe("new");
+    expect(card({ status: "👎 Low Quality" })).toMatchObject({ closeAs: "invalid", status: "cold" });
+    expect(card({ status: "❌ Not Interested" })).toMatchObject({ closeAs: "not_interested" });
+  });
+});

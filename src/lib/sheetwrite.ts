@@ -2,7 +2,7 @@ import "server-only";
 import { and, eq, gt, inArray, isNull, ne, sql } from "drizzle-orm";
 import { formatInTimeZone } from "date-fns-tz";
 import { db, schema } from "@/db";
-import { DEFAULT_COLUMN_MAP, indexesOf, type ColumnMap } from "@/lib/sheetparse";
+import { DEFAULT_COLUMN_MAP, indexesOf, resolveMap, type ColumnMap } from "@/lib/sheetparse";
 import { buildNewRow, indexRows, planLeadWrites, type Values, type WriteField } from "@/lib/sheetplan";
 import { learnLabels, planProgressWrite, sheetText } from "@/lib/sheetlabels";
 import { stateOf } from "@/lib/sheetprogress";
@@ -130,7 +130,7 @@ type Mapping = typeof schema.worksheetMapping.$inferSelect;
  */
 async function pushProgress(conn: Conn, m: Mapping, opts: { leadId?: string; deadline?: number }, out: PushSummary, known?: string[][]) {
   if ((m.valueMaps as { writeProgress?: boolean } | null)?.writeProgress !== true) return;
-  const map = colMap(m);
+  const saved = colMap(m);
   const pending = await db.select().from(L).where(and(
     eq(L.connectionId, conn.id), eq(L.sheetGid, m.sheetGid), sql`${L.externalId} is not null`, isNull(L.mergedIntoId),
     sql`${L.custom}->'progressBase' is not null and ${L.custom}->'sheetProgress' is not null`,
@@ -144,6 +144,7 @@ async function pushProgress(conn: Conn, m: Mapping, opts: { leadId?: string; dea
   const headerRow = Math.max(0, m.headerRow - 1);
   const table = known ?? await readTableApi(conn.spreadsheetId, m.sheetGid, opts.deadline);
   const headers = (table[headerRow] ?? []).map((h) => h ?? "");
+  const map = resolveMap(headers, saved); // two "Status" columns: never write a status over the owner's name
   const statusCol = indexesOf(headers, map.sheetStatus)[0], stageCol = indexesOf(headers, map.followUp)[0];
   if (statusCol === undefined && stageCol === undefined) return;
   const labels = learnLabels(table, headerRow, map.sheetStatus, map.followUp);

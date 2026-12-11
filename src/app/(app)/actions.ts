@@ -6,9 +6,10 @@ import { requireCtx } from "@/lib/session";
 import { pushLeadNow } from "@/lib/sheetwrite";
 import {
   EngineError, addNote, assignLead, bulkAssign, bulkReschedule, closeLead, recordOutcome, reopenLead,
-  scheduleNext, setMilestone, updateLead,
+  scheduleNext, setJourney, setMilestone, updateLead,
 } from "@/lib/engine";
 import { schema } from "@/db";
+import { NOWS, STAGES } from "@/lib/journey";
 
 export type R = { ok?: boolean; error?: string; message?: string; link?: string } | undefined;
 
@@ -121,7 +122,19 @@ export async function milestoneAction(_p: R, fd: FormData): Promise<R> {
   try {
     const ctx = await requireCtx();
     await setMilestone(ctx, { ...p.data, on: p.data.on === "1" });
+    after(() => pushLeadNow(p.data.leadId));
     return done("Updated.");
+  } catch (e) { return fail(e); }
+}
+
+export async function journeyAction(_p: R, fd: FormData): Promise<R> {
+  const p = z.object({ leadId: uuid, requestId: req, stage: z.enum(STAGES).optional(), now: z.enum(NOWS).optional(), reason: z.string().max(300).optional() }).safeParse(obj(fd));
+  if (!p.success) return { error: "Choose a stage and what is happening now." };
+  try {
+    const ctx = await requireCtx();
+    const r = await setJourney(ctx, p.data);
+    if (!r.duplicate) after(() => pushLeadNow(p.data.leadId));
+    return done("unchanged" in r && r.unchanged ? "Nothing to change." : "Journey updated.");
   } catch (e) { return fail(e); }
 }
 

@@ -4,10 +4,14 @@ import { LeadLink } from "@/components/LeadLink";
 import { LeadViewToggle } from "@/components/LeadViewToggle";
 import { TabFilter } from "@/components/TabFilter";
 import { canWrite, type Ctx } from "@/lib/session";
-import { SEGS, TODAY_SEGS, listLeads, parseSeg, relTime, segCounts, trackedTabs, type Seg } from "@/lib/leads";
+import { JOURNEY_SEGS, SEGS, TODAY_SEGS, listLeads, parseSeg, relTime, segCounts, trackedTabs, type Seg } from "@/lib/leads";
 import { parseTabKeys, visibleTabTitle } from "@/lib/tabs";
 import { Noun, listPath, outcomeLabel, statusLabel } from "@/lib/labels";
 import { requestNow } from "@/lib/time";
+import { JourneyPills } from "@/components/Journey";
+import { workspaceSettings } from "@/lib/workspace-settings";
+import { isCardFlow } from "@/lib/journey-db";
+import { NOW_LABEL, STAGE_LABEL, type Now, type Stage } from "@/lib/journey";
 
 const APP_SEG_LABEL: Partial<Record<Seg, string>> = {
   new_today: "Saved today", interested: "Interviewing", converted: "Offers", lost_interested: "Rejected after interview", lost: "Closed without offer",
@@ -24,10 +28,13 @@ export async function LeadsList({ c, sp }: { c: Ctx; sp: Record<string, string |
   const tabs = app ? [] : await trackedTabs(c);
   const known = new Set(tabs.map((t) => t.key));
   const tab = app ? [] : parseTabKeys(sp.tab).filter((k) => known.has(k) || !k.includes(":"));
-  const [rows, counts] = await Promise.all([listLeads(c, seg, q, tab), segCounts(c, tab)]);
+  const [rows, counts, settings] = await Promise.all([listLeads(c, seg, q, tab), segCounts(c, tab), app ? null : workspaceSettings(c.workspaceId)]);
+  const card = isCardFlow(settings);
+  const stageText = (r: (typeof rows)[number]) => (card ? `${STAGE_LABEL[r.stage as Stage] ?? r.stage} · ${NOW_LABEL[r.nowState as Now] ?? r.nowState}` : statusLabel(kind, r.status));
   const tabQ = tab.length ? `&tab=${tab.join(",")}` : "";
   const now = requestNow();
-  const segs = [...SEGS.filter(([k]) => (app ? k !== "unassigned" : k !== "applied")), ...TODAY_SEGS.filter(([k]) => k === seg)];
+  const common = SEGS.filter(([k]) => (app ? k !== "unassigned" : k !== "applied"));
+  const segs = [...common.slice(0, 1), ...(card ? JOURNEY_SEGS : []), ...common.slice(1), ...TODAY_SEGS.filter(([k]) => k === seg)];
 
   const due = (r: (typeof rows)[number]) =>
     r.closedAt ? <span className="pill ok">{r.outcome ? outcomeLabel(kind, r.outcome) : "Closed"}</span>
@@ -79,7 +86,7 @@ export async function LeadsList({ c, sp }: { c: Ctx; sp: Record<string, string |
                 <tr key={r.id}>
                   <td><LeadLink id={r.id} style={{ color: "inherit", textDecoration: "none" }}><b>{label(r)}</b><div className="sub">{subline(r)}</div></LeadLink></td>
                   {!app && <td>{r.owner ?? <span className="pill crit">Unassigned</span>}</td>}
-                  <td><span className="pill acc">{statusLabel(kind, r.status)}</span></td>
+                  <td>{card ? <JourneyPills stage={r.stage} now={r.nowState} /> : <span className="pill acc">{statusLabel(kind, r.status)}</span>}{r.reviewNote && <div className="sub" title={r.reviewNote}>Needs a check</div>}</td>
                   <td>{due(r)}</td>
                   {!app && <td>{r.score != null ? <span className={`pill tier-${(r.tier ?? "").replace(/\W/g, "")}`}>{r.tier} <span className="num">{r.score}</span></span> : <span className="sub">–</span>}</td>}
                   <td>{r.source}</td>
@@ -88,7 +95,7 @@ export async function LeadsList({ c, sp }: { c: Ctx; sp: Record<string, string |
             </table></div></div>
             <div className="cards m">{rows.map((r) => (
               <LeadLink key={r.id} id={r.id} className="lead" style={{ color: "inherit", textDecoration: "none" }}>
-                <div className="lead-top"><div><b>{label(r)}</b><div className="sub">{[subline(r), statusLabel(kind, r.status), app ? null : r.owner ?? "Unassigned"].filter(Boolean).join(" · ")}</div></div>{due(r)}</div>
+                <div className="lead-top"><div><b>{label(r)}</b><div className="sub">{[subline(r), stageText(r), app ? null : r.owner ?? "Unassigned"].filter(Boolean).join(" · ")}</div></div>{due(r)}</div>
               </LeadLink>))}</div>
           </>
         )}

@@ -229,4 +229,20 @@ d("sheet ingestion (database)", () => {
     const [ok] = await db.select().from(schema.spreadsheetConnection).where(eq(schema.spreadsheetConnection.id, connId));
     expect(ok.healthy).toBe(true); // recovers on its own
   });
+
+  it("keeps one lead when a shortened id is repaired in the sheet, and when it is shortened again", async () => {
+    const mail = `weak${tag}@example.com`;
+    const row = (ext: string) => `,,${ext},11/2/2026,camp,fb,Weak Id,${mail},`;
+    const mine = async () => (await leads()).filter((l) => l.emailNorm === mail);
+    body = [row("1.23E+17")];
+    await sync.syncConnection(connId, "manual");
+    const [first] = await mine();
+    expect(first.externalId).toBe(`e:${mail}`);
+    body = [row(id(901))];
+    await sync.syncConnection(connId, "manual");
+    expect((await mine()).map((l) => [l.id, l.externalId])).toEqual([[first.id, id(901)]]);
+    body = [row("1.23E+17")];
+    await sync.syncConnection(connId, "manual");
+    expect((await mine()).map((l) => [l.id, l.externalId])).toEqual([[first.id, id(901)]]);
+  });
 });

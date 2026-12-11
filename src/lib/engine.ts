@@ -7,6 +7,8 @@ import { notify } from "@/lib/notify";
 import {
   dueFor, nextStep, readSettings, retryAt, type Settings, type Step,
 } from "@/lib/schedule";
+import { cardFlowOf, recordJourney } from "@/lib/journey-db";
+import { NOW_LABEL, STAGE_LABEL, isStop, milestonesOf, rank, stageOfMilestone, type Now, type Stage } from "@/lib/journey";
 
 const L = schema.lead;
 const T = schema.followUpTask;
@@ -89,16 +91,49 @@ async function advance(tx: Tx, ctx: Ctx, lead: LeadRow, task: TaskRow, anchor: D
   return { followUpStep: next, nextFollowUpAt: due };
 }
 
-function closeFields(outcome: LeadOutcome, now: Date, reason?: string | null): LeadUpdate {
+function closeFields(lead: LeadRow, outcome: LeadOutcome, now: Date, reason?: string | null): LeadUpdate {
   const status = outcome === "converted" ? "converted" : outcome === "not_interested" ? "not_interested" : outcome === "no_response" ? "no_response" : "cold";
   return {
     outcome, status, closedAt: now, closureReason: reason || null, followUpStep: "completed", nextFollowUpAt: null,
-    convertedAt: outcome === "converted" ? now : null,
+    // Someone who paid and later stops is still a conversion; its date is kept.
+    convertedAt: outcome === "converted" ? lead.convertedAt ?? now : rank(lead.stage) >= rank("first_payment") ? lead.convertedAt : null,
   };
 }
 
 async function saveLead(tx: Tx, ctx: Ctx, lead: LeadRow, upd: LeadUpdate, now: Date) {
   await tx.update(L).set({ ...upd, updatedAt: now, updatedBy: ctx.userId, version: lead.version + 1 }).where(eq(L.id, lead.id));
+}
+
+/** What a logged result says about the journey. Two unanswered attempts in a row count as "gone quiet". */
+function journeyOf(outcome: Outcome, lead: LeadRow): { stage?: Stage; now?: Now } {
+  switch (outcome) {
+    case "reached": return { stage: "talking", now: "waiting" };
+    case "interested": return { stage: "interested", now: "waiting" };
+    case "callback_requested": return { stage: "talking", now: "busy" };
+    case "converted": return { stage: "first_payment", now: "your_turn" };
+    case "not_interested": return { now: "said_no" };
+    case "dropped": return { now: "not_a_fit" };
+    case "no_answer": return lead.lastResult === "no_answer" ? { now: "gone_quiet" } : lead.nowState === "call_first" ? {} : { now: "waiting" };
+  }
+}
+
+const NOW_OF_CLOSE: Record<LeadOutcome, Now> = {
+  converted: "your_turn", not_interested: "said_no", no_response: "gone_quiet", dropped: "not_a_fit", duplicate: "not_a_fit", invalid: "not_a_fit", other: "not_a_fit",
+};
+
+/** Fields that open a closed lead again, with a follow-up task so it cannot be forgotten. */
+async function reopenFields(tx: Tx, ctx: Ctx, lead: LeadRow, now: Date): Promise<LeadUpdate> {
+  const s = await settingsOf(tx, ctx);
+  const upd: LeadUpdate = { outcome: null, closedAt: null, closureReason: null, convertedAt: null, status: lead.firstContactedAt ? "contacted" : "new" };
+  if (rank(lead.stage) >= rank("first_payment") && await cardFlowOf(tx, ctx.workspaceId)) Object.assign(upd, { status: "converted", convertedAt: lead.convertedAt ?? now });
+  const step: Step = lead.firstContactedAt ? "h24" : "contact_started";
+  upd.followUpStep = step;
+  if (lead.ownerId && !(await pendingTask(tx, lead.id))) {
+    const due = dueFor(step, lead.firstContactedAt ?? now, now, s);
+    await createTask(tx, ctx, lead, step, due, { anchor: lead.firstContactedAt });
+    upd.nextFollowUpAt = due;
+  }
+  return upd;
 }
 
 /* ---------------- record a contact attempt / result ---------------- */
@@ -153,7 +188,7 @@ export async function recordOutcome(ctx: Ctx, i: {
       }
       case "reached":
       case "interested": {
-        if (lead.status === "new" || (i.outcome === "interested" && lead.status !== "proposal_sent")) upd.status = i.outcome === "interested" ? "interested" : "contacted";
+        if (lead.status === "new" || (i.outcome === "interested" && lead.status !== "proposal_sent" && lead.status !== "converted")) upd.status = i.outcome === "interested" ? "interested" : "contacted";
         if (task) {
           await finishTask(task);
           Object.assign(upd, await advance(tx, ctx, lead, task, anchor, now, s));
@@ -176,12 +211,14 @@ export async function recordOutcome(ctx: Ctx, i: {
       case "not_interested":
       case "dropped": {
         if (task) await finishTask(task);
-        Object.assign(upd, closeFields(i.outcome, now, notes));
+        Object.assign(upd, closeFields(lead, i.outcome, now, notes));
         type = "closed";
         break;
       }
     }
 
+    if (i.outcome === "converted" && !lead.spendingStartedAt && await cardFlowOf(tx, ctx.workspaceId)) upd.spendingStartedAt = now;
+    Object.assign(upd, await recordJourney(tx, lead, { ...journeyOf(i.outcome, lead), at: now, source: "crm", actorId: ctx.userId, reason: i.outcome === "not_interested" || i.outcome === "callback_requested" ? notes : null }));
     await saveLead(tx, ctx, lead, upd, now);
     await log(tx, ctx, lead, { type, summary, key, channel: i.channel, outcome: i.outcome, data: { notes, taskId: task?.id ?? null } });
     return { duplicate: false as const, nextAt: (upd.nextFollowUpAt as Date | null | undefined) ?? lead.nextFollowUpAt };
@@ -260,7 +297,9 @@ export async function closeLead(ctx: Ctx, i: { leadId: string; outcome: LeadOutc
     const now = new Date();
     const task = await pendingTask(tx, lead.id);
     if (task) await tx.update(T).set({ status: "cancelled", updatedAt: now, notes: `Lead closed: ${i.outcome}` }).where(eq(T.id, task.id));
-    await saveLead(tx, ctx, lead, closeFields(i.outcome, now, i.reason), now);
+    const journey = await recordJourney(tx, lead, { stage: i.outcome === "converted" ? "first_payment" : null, now: NOW_OF_CLOSE[i.outcome], at: now, source: "crm", actorId: ctx.userId, reason: i.reason });
+    const paid: LeadUpdate = i.outcome === "converted" && !lead.spendingStartedAt && await cardFlowOf(tx, ctx.workspaceId) ? { spendingStartedAt: now } : {};
+    await saveLead(tx, ctx, lead, { ...closeFields(lead, i.outcome, now, i.reason), ...paid, ...journey }, now);
     await log(tx, ctx, lead, { type: "closed", summary: `Closed as ${i.outcome.replace("_", " ")}${i.reason ? `: ${i.reason}` : ""}`, key, data: { outcome: i.outcome, reason: i.reason ?? null } });
     return { duplicate: false as const };
   });
@@ -273,17 +312,8 @@ export async function reopenLead(ctx: Ctx, i: { leadId: string; requestId: strin
     if (await seen(tx, lead.id, key)) return { duplicate: true as const };
     if (!lead.closedAt) throw new EngineError("This lead is not closed.");
     const now = new Date();
-    const s = await settingsOf(tx, ctx);
-    const upd: LeadUpdate = { outcome: null, closedAt: null, closureReason: null, convertedAt: null, status: lead.firstContactedAt ? "contacted" : "new" };
-    if (lead.ownerId && !(await pendingTask(tx, lead.id))) {
-      const step: Step = lead.firstContactedAt ? "h24" : "contact_started";
-      const due = dueFor(step, lead.firstContactedAt ?? now, now, s);
-      await createTask(tx, ctx, lead, step, due, { anchor: lead.firstContactedAt });
-      upd.followUpStep = step;
-      upd.nextFollowUpAt = due;
-    } else {
-      upd.followUpStep = lead.firstContactedAt ? "h24" : "contact_started";
-    }
+    const upd = await reopenFields(tx, ctx, lead, now);
+    Object.assign(upd, await recordJourney(tx, lead, { now: "your_turn", at: now, source: "crm", actorId: ctx.userId, reason: "Reopened" }));
     await saveLead(tx, ctx, lead, upd, now);
     await log(tx, ctx, lead, { type: "reopened", summary: "Lead reopened", key });
     return { duplicate: false as const };
@@ -344,6 +374,10 @@ export async function updateLead(ctx: Ctx, i: {
     }
     if (Object.keys(changes).length === 0) return { duplicate: false as const, unchanged: true as const };
     const now = new Date();
+    if (statusChange) {
+      const stage: Stage | null = i.status === "contacted" ? "talking" : i.status === "interested" || i.status === "proposal_sent" ? "interested" : null;
+      Object.assign(upd, await recordJourney(tx, lead, { stage, at: now, source: "crm", actorId: ctx.userId }));
+    }
     await saveLead(tx, ctx, lead, upd, now);
     await log(tx, ctx, lead, {
       type: statusChange && Object.keys(changes).length === 1 ? "status_changed" : "edited",
@@ -378,8 +412,73 @@ export async function setMilestone(ctx: Ctx, i: { leadId: string; requestId: str
     if (await seen(tx, lead.id, key)) return { duplicate: true as const };
     const now = new Date();
     if (Boolean(lead[i.milestone]) === i.on) return { duplicate: false as const, unchanged: true as const };
-    await saveLead(tx, ctx, lead, { [i.milestone]: i.on ? now : null } as LeadUpdate, now);
+    const upd: LeadUpdate = { [i.milestone]: i.on ? now : null };
+    const cardFlow = await cardFlowOf(tx, ctx.workspaceId);
+    const paid = i.milestone === "spendingStartedAt";
+    if (i.on) {
+      // Someone who said no or went quiet, and then used the card after all, is an open lead again. Their history keeps both.
+      const back = cardFlow && !!lead.closedAt && lead.outcome !== "converted";
+      if (back) Object.assign(upd, await reopenFields(tx, ctx, lead, now), { status: "interested" });
+      if (cardFlow && paid) Object.assign(upd, { status: "converted", convertedAt: lead.convertedAt ?? now });
+      const moved = back || (cardFlow && paid);
+      Object.assign(upd, await recordJourney(tx, lead, { stage: stageOfMilestone(i.milestone), now: moved ? "your_turn" : null, at: now, source: "crm", actorId: ctx.userId }));
+    } else if (stageOfMilestone(i.milestone) === lead.stage) {
+      // Clearing the milestone that gave the lead its stage is a correction: go back to the furthest one still recorded.
+      const left = MILESTONES.filter((m) => m !== i.milestone && lead[m]).map(stageOfMilestone);
+      const stage = left.reduce<Stage>((a, b) => (rank(b) > rank(a) ? b : a), "interested");
+      Object.assign(upd, await recordJourney(tx, lead, { stage, at: now, source: "crm", actorId: ctx.userId, reason: "Corrected", manual: true }));
+      if (cardFlow && paid && lead.status === "converted" && !lead.closedAt) Object.assign(upd, { status: "interested", convertedAt: null });
+    }
+    await saveLead(tx, ctx, lead, upd, now);
     await log(tx, ctx, lead, { type: "milestone", summary: `${MS_LABEL[i.milestone]} ${i.on ? "recorded" : "cleared"}`, key });
+    return { duplicate: false as const };
+  });
+}
+
+/**
+ * Sets Stage or Now by hand. Going back a stage is allowed here and kept in the history as a correction.
+ * "Said no" and "Not a fit" close the lead and cancel its follow-up; choosing anything else opens a closed lead again.
+ */
+export async function setJourney(ctx: Ctx, i: { leadId: string; requestId: string; stage?: Stage; now?: Now; reason?: string }) {
+  return dbTx.transaction(async (tx) => {
+    const lead = await loadLead(tx, ctx, i.leadId);
+    const key = `journey:${i.requestId}`;
+    if (await seen(tx, lead.id, key)) return { duplicate: true as const };
+    if (lead.kind !== "client") throw new EngineError("Stages apply to client leads only.");
+    const now = new Date();
+    const toStage = i.stage && i.stage !== lead.stage ? i.stage : undefined;
+    const toNow = i.now && i.now !== lead.nowState ? i.now : undefined;
+    if (!toStage && !toNow && !lead.reviewNote) return { duplicate: false as const, unchanged: true as const };
+    const upd: LeadUpdate = { reviewNote: null };
+    const said: string[] = [];
+
+    if (toNow && isStop(toNow)) {
+      const task = await pendingTask(tx, lead.id);
+      if (task) await tx.update(T).set({ status: "cancelled", updatedAt: now, notes: NOW_LABEL[toNow] }).where(eq(T.id, task.id));
+      Object.assign(upd, closeFields(lead, toNow === "said_no" ? "not_interested" : "invalid", now, i.reason));
+    } else if (toNow && lead.closedAt) {
+      Object.assign(upd, await reopenFields(tx, ctx, lead, now));
+    }
+    if (toStage) {
+      const need = milestonesOf(toStage);
+      for (const m of MILESTONES) {
+        if (need.includes(m)) { if (!lead[m]) upd[m] = now; }
+        else if (lead[m] && rank(stageOfMilestone(m)) > rank(toStage)) upd[m] = null;
+      }
+      said.push(`Stage: ${STAGE_LABEL[toStage]}`);
+    }
+    if (toNow) said.push(`Now: ${NOW_LABEL[toNow]}`);
+    // Keep the plain status in step, so lists, reports and the sheet agree with the stage.
+    const closed = upd.closedAt === undefined ? lead.closedAt : upd.closedAt;
+    if (!closed) {
+      const stage = toStage ?? (lead.stage as Stage);
+      const won = rank(stage) >= rank("first_payment");
+      upd.status = won ? "converted" : toNow === "gone_quiet" ? "no_response" : rank(stage) >= rank("interested") ? "interested" : stage === "talking" ? "contacted" : "new";
+      upd.convertedAt = won ? lead.convertedAt ?? now : null;
+    }
+    Object.assign(upd, await recordJourney(tx, lead, { stage: toStage, now: toNow, at: now, source: "crm", actorId: ctx.userId, reason: i.reason, manual: true }));
+    await saveLead(tx, ctx, lead, upd, now);
+    await log(tx, ctx, lead, { type: "edited", summary: `${said.join(". ") || "Checked and confirmed"}${i.reason?.trim() ? ` (${i.reason.trim()})` : ""}`, key, data: { stage: toStage ?? null, now: toNow ?? null } });
     return { duplicate: false as const };
   });
 }

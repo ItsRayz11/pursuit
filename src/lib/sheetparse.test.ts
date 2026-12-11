@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { fromZonedTime } from "date-fns-tz";
-import { DEFAULT_COLUMN_MAP, cleanAlias, parseCsv, parseSheetDate, parseSheetUrl, parseTabList, parseWorksheet } from "./sheetparse";
+import { DEFAULT_COLUMN_MAP, cleanAlias, indexesOf, parseCsv, parseSheetDate, parseSheetUrl, parseTabList, parseWorksheet, resolveMap } from "./sheetparse";
 
 const TZ = "Asia/Karachi";
 const csv = [
@@ -32,8 +32,8 @@ items.push({name: "Class Data", pageUrl: "https:\/\/x", gid: "0"});</script>`;
 
 describe("sheet url", () => {
   it("extracts the spreadsheet id and gid", () => {
-    const u = "https://docs.google.com/spreadsheets/d/1l4jCxAY_vZXdb-MejHX2dc-VfOHp2906LuaX45NV6Kw/edit?gid=1316863377#gid=1316863377";
-    expect(parseSheetUrl(u)).toEqual({ spreadsheetId: "1l4jCxAY_vZXdb-MejHX2dc-VfOHp2906LuaX45NV6Kw", gid: "1316863377" });
+    const u = "https://docs.google.com/spreadsheets/d/1ExampleExampleExampleExampleExampleExample/edit?gid=123456789#gid=123456789";
+    expect(parseSheetUrl(u)).toEqual({ spreadsheetId: "1ExampleExampleExampleExampleExampleExample", gid: "123456789" });
     expect(parseSheetUrl("https://evil.example/spreadsheets/d/abc")).toBeNull();
   });
   it("cleans owner names", () => expect(cleanAlias("📄 Fazal")).toBe("Fazal"));
@@ -97,6 +97,50 @@ describe("rows that only hold empty checkboxes", () => {
     const t = [["id", "full_name", "sales qualified", "onboarded"], ["", "", "FALSE", "FALSE"], ["A1", "Ana", "FALSE", "FALSE"], ["", "No Id Person", "FALSE", ""]];
     const r = parseWorksheet(t, { ...DEFAULT_COLUMN_MAP, contact: [] }, TZ, fromZonedTime);
     expect(r.rows.map((x) => x.externalId)).toEqual(["A1"]);
-    expect(r.skipped).toEqual([{ reason: "no lead id", count: 1 }]); // a real row without an id is still reported
+    expect(r.skipped).toEqual([{ reason: "no usable lead id, phone or email", count: 1 }]); // a real row without an id is still reported
+  });
+});
+
+describe("two columns with the same name", () => {
+  const head = ["Channel", "Status", "Status", "id", "created_time", "full_name", "email", "whatsapp_number"];
+  const row = ["Meta", "📄 Fazal", "⭐ Interested", "A1", "11/2/2026", "Test Person", "t@example.com", "+9203001234567"];
+  it("reads the owner from the first and the progress from the second", () => {
+    const [r] = parseWorksheet([head, row], DEFAULT_COLUMN_MAP, TZ, fromZonedTime).rows;
+    expect(r).toMatchObject({ ownerAlias: "Fazal", sheetStatus: "⭐ Interested", phoneNorm: "923001234567" });
+  });
+  it("does not use the owner's name as a status when the status is empty", () => {
+    const [r] = parseWorksheet([head, row.with(2, "")], DEFAULT_COLUMN_MAP, TZ, fromZonedTime).rows;
+    expect(r).toMatchObject({ ownerAlias: "Fazal", sheetStatus: null });
+  });
+  it("points write-back at the second column, never the owner", () => {
+    const m = resolveMap(head, DEFAULT_COLUMN_MAP);
+    expect(indexesOf(head, m.sheetStatus)).toEqual([2]);
+    expect(indexesOf(head, m.owner)).toEqual([1]);
+  });
+  it("changes nothing when the owner has its own column", () => {
+    const h = ["Contacted y", "Status", "id"];
+    expect(resolveMap(h, DEFAULT_COLUMN_MAP)).toEqual(DEFAULT_COLUMN_MAP);
+  });
+});
+
+describe("rows without a usable id", () => {
+  const head = ["id", "full_name", "email", "whatsapp_number", "n"];
+  const parse = (rows: string[][]) => parseWorksheet([head, ...rows], DEFAULT_COLUMN_MAP, TZ, fromZonedTime);
+  it("identifies a shortened id by phone, then email", () => {
+    const r = parse([["1.23E+17", "Ana", "ANA@example.com", "03001234567", "1"], ["1.23E+17", "Bo", "Bo@example.com", "9.23E+11", "1"]]);
+    expect(r.rows.map((x) => [x.externalId, x.weakId])).toEqual([["p:923001234567", true], ["e:bo@example.com", true]]);
+  });
+  it("lists a person it cannot identify, with the sheet row number", () => {
+    const r = parse([["1.23E+17", "Cy", "", "", "1"]]);
+    expect(r.rows).toHaveLength(0);
+    expect(r.skippedRows).toEqual([{ row: 2, reason: "no usable lead id, phone or email" }]);
+  });
+  it("treats a row holding only a formula as blank", () => {
+    expect(parse([["", "", "", "", "1"]])).toMatchObject({ rows: [], skipped: [], skippedRows: [] });
+  });
+  it("does not import the same person twice when another row has the real id", () => {
+    const r = parse([["1.23E+17", "Ana", "ana@example.com", "03001234567", ""], ["777", "Ana", "ana@example.com", "", ""]]);
+    expect(r.rows.map((x) => x.externalId)).toEqual(["777"]);
+    expect(r.skippedRows).toEqual([{ row: 2, reason: "same person as another row" }]);
   });
 });

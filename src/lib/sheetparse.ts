@@ -85,11 +85,29 @@ export function parseCsv(text: string): string[][] {
 
 const norm = (h: string) => h.replace(/\s+/g, " ").trim().toLowerCase();
 
-/** Column indexes for a header name. Duplicate headers (e.g. two "whatsapp_number") all match. */
+/**
+ * Column indexes for a header name. Duplicate headers (e.g. two "whatsapp_number") all match.
+ * "Status#2" means the second column called "Status", for tabs where two columns share a name but hold different things.
+ */
 export function indexesOf(headers: string[], name: string | undefined): number[] {
   if (!name) return [];
-  const n = norm(name);
-  return headers.flatMap((h, i) => (norm(h) === n ? [i] : []));
+  const all = (n: string) => headers.flatMap((h, i) => (norm(h) === n ? [i] : []));
+  const exact = all(norm(name));
+  if (exact.length) return exact;
+  const nth = name.match(/^(.*)#(\d+)$/);
+  if (!nth) return [];
+  const i = all(norm(nth[1]))[Number(nth[2]) - 1];
+  return i === undefined ? [] : [i];
+}
+
+/**
+ * Some tabs have two "Status" columns and no owner column: the first holds the owner's name, the second the real status.
+ * Reading both as one would show the owner as the status, and writing back would overwrite the owner.
+ */
+export function resolveMap(headers: string[], map: ColumnMap): ColumnMap {
+  if (!map.sheetStatus || indexesOf(headers, map.sheetStatus).length < 2) return map;
+  const ownerHasOwnColumn = !!map.owner && norm(map.owner) !== norm(map.sheetStatus) && indexesOf(headers, map.owner).length > 0;
+  return ownerHasOwnColumn ? map : { ...map, owner: `${map.sheetStatus}#1`, sheetStatus: `${map.sheetStatus}#2` };
 }
 
 /** Strips emoji, digits and punctuation: "📄 Fazal" -> "Fazal". */
@@ -118,6 +136,8 @@ export function parseSheetDate(v: string, tz: string, toUtc: (local: string, tz:
 
 export type ParsedRow = {
   externalId: string;
+  /** The sheet had no usable id, so the lead is identified by phone ("p:…") or email ("e:…") until it has one. */
+  weakId: boolean;
   name: string;
   phoneRaw: string | null;
   phoneNorm: string | null;
@@ -133,12 +153,22 @@ export type ParsedRow = {
   progress: { stage: string | null; notes: string | null; card: string | null; salesQualified: string | null; completedMeeting: string | null; onboarded: string | null; referralCode: string | null };
 };
 
-export type ParseResult = { rows: ParsedRow[]; skipped: { reason: string; count: number }[]; missingColumns: string[]; headers: string[] };
+export type ParseResult = {
+  rows: ParsedRow[]; skipped: { reason: string; count: number }[];
+  /** Every skipped row with its row number in the sheet, so someone can find and fix it. */
+  skippedRows: { row: number; reason: string }[];
+  missingColumns: string[]; headers: string[];
+};
+
+/** Ids a row may have been stored under before the sheet had a usable one. */
+export const weakKeys = (r: { phoneNorm: string | null; emailNorm: string | null }): string[] =>
+  [r.phoneNorm && `p:${r.phoneNorm}`, r.emailNorm && `e:${r.emailNorm}`].filter((x): x is string => !!x);
 
 export function parseWorksheet(
-  table: string[][], map: ColumnMap, tz: string, toUtc: (local: string, tz: string) => Date, headerRow = 0,
+  table: string[][], rawMap: ColumnMap, tz: string, toUtc: (local: string, tz: string) => Date, headerRow = 0,
 ): ParseResult {
   const headers = (table[headerRow] ?? []).map((h) => h ?? "");
+  const map = resolveMap(headers, rawMap);
   const missing: string[] = [];
   const need = (label: string, name: string | undefined, required: boolean) => {
     const ix = indexesOf(headers, name);
@@ -158,38 +188,42 @@ export function parseWorksheet(
     onboarded: indexesOf(headers, map.onboarded), referralCode: indexesOf(headers, map.referralCode),
   };
   const contactIx = map.contact.flatMap((c) => indexesOf(headers, c));
-  if (missing.length) return { rows: [], skipped: [], missingColumns: missing, headers };
+  if (missing.length) return { rows: [], skipped: [], skippedRows: [], missingColumns: missing, headers };
 
-  const skipped = new Map<string, number>();
-  const bump = (r: string) => skipped.set(r, (skipped.get(r) ?? 0) + 1);
+  const skippedRows: { row: number; reason: string }[] = [];
   const out: ParsedRow[] = [];
+  const rowOf = new Map<ParsedRow, number>();
   const seenIds = new Set<string>();
   const first = (r: string[], ix: number[]) => { for (const i of ix) { const v = (r[i] ?? "").trim(); if (v) return v; } return ""; };
 
   for (let n = headerRow + 1; n < table.length; n++) {
+    const bump = (reason: string) => skippedRows.push({ row: n + 1, reason });
     const r = table[n];
     if (!r || r.every((c) => !c.trim() || /^false$/i.test(c.trim()))) continue; // blank filler rows, including rows that only hold empty checkboxes
     // A header row pasted again further down (every filled cell repeats its column's header) is not a lead.
     const filled = r.map((c, i) => [c.trim(), i] as const).filter(([c]) => c && !/^false$/i.test(c));
     if (filled.length && filled.every(([c, i]) => norm(c) === norm(headers[i] ?? ""))) { bump("repeated header row"); continue; }
-    const externalId = first(r, idIx);
+    const sheetId = first(r, idIx);
     const name = first(r, nameIx);
-    if (!externalId) { bump("no lead id"); continue; }
-    // A big numeric id formatted as 1.23E+17 has lost digits; different leads would collide. Refuse instead of guessing.
-    if (/^\d+(\.\d+)?e\+?\d+$/i.test(externalId)) { bump("id in scientific notation (format the id column as plain text)"); continue; }
-    if (!name) { bump("no name"); continue; }
-    if (seenIds.has(externalId)) { bump("repeated lead id"); continue; }
-    seenIds.add(externalId);
-
     const cells = contactIx.map((i) => (r[i] ?? "").trim()).filter(Boolean);
+    if (!sheetId && !name && !cells.length) continue; // a filler row that only holds a formula or a tick box
     const email = cells.find((c) => /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(c)) ?? null;
     const phoneRaw = cells.find((c) => !c.includes("@") && normalizePhone(c)) ?? null;
+    const who = { phoneNorm: normalizePhone(phoneRaw), emailNorm: email ? email.toLowerCase() : null };
+    if (!name) { bump("no name"); continue; }
+    // A big numeric id shown as 1.23E+17 has lost digits; different leads would collide. Use the phone or email instead.
+    const weakId = !sheetId || /^\d+(\.\d+)?e\+?\d+$/i.test(sheetId);
+    const externalId = weakId ? weakKeys(who)[0] : sheetId;
+    if (!externalId) { bump("no usable lead id, phone or email"); continue; }
+    if (seenIds.has(externalId)) { bump(weakId ? "same person as another row" : "repeated lead id"); continue; }
+    seenIds.add(externalId);
+
     const raw: Record<string, string> = {};
     headers.forEach((h, i) => { const v = (r[i] ?? "").trim(); if (h.trim() && v) raw[raw[h.trim()] === undefined ? h.trim() : `${h.trim()}#${i}`] = v.slice(0, 500); });
 
     const ownerText = first(r, ownIx);
-    out.push({
-      externalId, name: name.slice(0, 200), phoneRaw, phoneNorm: normalizePhone(phoneRaw), email, emailNorm: email ? email.toLowerCase() : null,
+    const parsed: ParsedRow = {
+      externalId, weakId, name: name.slice(0, 200), phoneRaw, email, ...who,
       campaign: first(r, campIx) || null, source: first(r, srcIx) || null,
       ownerAlias: ownerText ? cleanAlias(ownerText) || null : null,
       sheetStatus: first(r, stIx) || null,
@@ -199,7 +233,18 @@ export function parseWorksheet(
         salesQualified: first(r, prog.salesQualified) || null, completedMeeting: first(r, prog.completedMeeting) || null,
         onboarded: first(r, prog.onboarded) || null, referralCode: first(r, prog.referralCode) || null,
       },
-    });
+    };
+    out.push(parsed); rowOf.set(parsed, n + 1);
   }
-  return { rows: out, skipped: [...skipped].map(([reason, count]) => ({ reason, count })), missingColumns: [], headers };
+  // The same person can appear once with a real id and once without: the row with the real id is the lead.
+  const known = new Set(out.filter((r) => !r.weakId).flatMap(weakKeys));
+  const rows = out.filter((r) => {
+    if (!r.weakId || !weakKeys(r).some((k) => known.has(k))) return true;
+    skippedRows.push({ row: rowOf.get(r)!, reason: "same person as another row" });
+    return false;
+  });
+  skippedRows.sort((a, b) => a.row - b.row);
+  const counts = new Map<string, number>();
+  for (const x of skippedRows) counts.set(x.reason, (counts.get(x.reason) ?? 0) + 1);
+  return { rows, skipped: [...counts].map(([reason, count]) => ({ reason, count })), skippedRows, missingColumns: [], headers };
 }

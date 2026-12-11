@@ -6,7 +6,7 @@
 export type LeadStatus = "new" | "contacted" | "interested" | "proposal_sent" | "converted" | "not_interested" | "no_response" | "cold";
 export type Step = "contact_started" | "h24" | "h48" | "final" | "completed";
 export type Milestone = "appDownloadedAt" | "referralSharedAt" | "cardPurchasedAt" | "spendingStartedAt";
-export type CloseAs = "converted" | "not_interested" | "no_response";
+export type CloseAs = "converted" | "not_interested" | "no_response" | "invalid";
 
 export const MILESTONES: Milestone[] = ["appDownloadedAt", "referralSharedAt", "cardPurchasedAt", "spendingStartedAt"];
 
@@ -21,6 +21,18 @@ const STATUS: Record<string, { status?: LeadStatus; close?: CloseAs }> = {
   "not interested": { close: "not_interested" },
   "no answer": { status: "no_response" },
   "onboarded": { close: "converted" },
+};
+
+/** Card teams (Settings > Activation milestones): the card being active is not the finish line, and silence is not an ending. */
+const CARD_STATUS: typeof STATUS = {
+  ...STATUS,
+  "contacted": { status: "contacted" },
+  "in discussion": { status: "contacted" },
+  "follow-up": { status: "contacted" },
+  "missing inbox": { status: "new" },
+  "no response": { status: "no_response" },
+  "low quality": { close: "invalid" },
+  "onboarded": { status: "interested" },
 };
 
 const STAGE: Record<string, { step?: Step; close?: CloseAs }> = {
@@ -56,9 +68,10 @@ export type Progress = {
 };
 
 /** Which final outcome wins when columns disagree: onboarded, then not interested, then no response. */
-const RANK: CloseAs[] = ["converted", "not_interested", "no_response"];
+const RANK: CloseAs[] = ["converted", "not_interested", "no_response", "invalid"];
 
-export function planProgress(i: { status?: string | null; stage?: string | null; card?: string | null; salesQualified?: string | null; completedMeeting?: string | null; onboarded?: string | null }): Progress {
+export function planProgress(i: { status?: string | null; stage?: string | null; card?: string | null; salesQualified?: string | null; completedMeeting?: string | null; onboarded?: string | null }, opts: { cardFlow?: boolean } = {}): Progress {
+  if (opts.cardFlow) return planCard(i);
   const s = STATUS[clean(i.status)] ?? {};
   const g = STAGE[clean(i.stage)] ?? {};
   const flags = { salesQualified: isTrue(i.salesQualified), completedMeeting: isTrue(i.completedMeeting), onboarded: isTrue(i.onboarded) };
@@ -66,11 +79,24 @@ export function planProgress(i: { status?: string | null; stage?: string | null;
   const closeAs = RANK.find((c) => closes.includes(c)) ?? null;
   return {
     closeAs,
-    status: closeAs ?? s.status ?? null,
+    status: closeAs === "invalid" ? "cold" : closeAs ?? s.status ?? null,
     step: closeAs ? "completed" : g.step ?? null,
     milestones: cardMilestones(i.card),
     flags,
   };
+}
+
+function planCard(i: Parameters<typeof planProgress>[0]): Progress {
+  const s = CARD_STATUS[clean(i.status)] ?? {};
+  const g = STAGE[clean(i.stage)] ?? {};
+  const flags = { salesQualified: isTrue(i.salesQualified), completedMeeting: isTrue(i.completedMeeting), onboarded: isTrue(i.onboarded) };
+  const closeAs = s.close ?? (g.close === "not_interested" ? "not_interested" : null);
+  const active = flags.onboarded || clean(i.status) === "onboarded";
+  const fromCard = cardMilestones(i.card);
+  const milestones = active && fromCard.length < 3 ? MILESTONES.slice(0, 3) : fromCard;
+  const paid = milestones.includes("spendingStartedAt");
+  const status = closeAs === "invalid" ? "cold" : closeAs ?? (paid ? "converted" : active ? "interested" : s.status ?? (g.close === "no_response" ? "no_response" : null));
+  return { closeAs, status, step: closeAs ? "completed" : g.step ?? null, milestones, flags };
 }
 
 export type LeadState = { status: string; followUpStep: string; closedAt: Date | null; followUpAttempts: number; firstContactedAt: Date | null };

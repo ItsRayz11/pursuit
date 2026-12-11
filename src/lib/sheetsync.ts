@@ -1,16 +1,18 @@
 import "server-only";
 import { isPlaceholderTitle } from "@/lib/tabs";
 import { createHash, randomUUID } from "node:crypto";
-import { and, eq, inArray, isNull, sql } from "drizzle-orm";
+import { and, eq, inArray, isNull, or, sql } from "drizzle-orm";
 import { fromZonedTime } from "date-fns-tz";
 import { db, schema } from "@/db";
 import { dbTx, type Tx } from "@/db/tx";
 import { notify } from "@/lib/notify";
 import { dueFor, readSettings } from "@/lib/schedule";
 import { clean, mayApplyProgress, planProgress, stateOf, type ProgressBase } from "@/lib/sheetprogress";
+import { cardFlowOf, isCardFlow, recordJourney } from "@/lib/journey-db";
+import { journeyFromSheet, isStop, rank, type Stage } from "@/lib/journey";
 import { sheetText, type Seen } from "@/lib/sheetlabels";
 import { SheetsAccessError, SheetsTransientError, listTabsApi, readTableApi, serviceAccountConfigured } from "@/lib/sheetsapi";
-import { DEFAULT_COLUMN_MAP, parseCsv, parseTabList, parseWorksheet, type ColumnMap, type ParsedRow } from "@/lib/sheetparse";
+import { DEFAULT_COLUMN_MAP, parseCsv, parseTabList, parseWorksheet, weakKeys, type ColumnMap, type ParsedRow } from "@/lib/sheetparse";
 
 const L = schema.lead;
 const CHUNK = 200;
@@ -22,7 +24,7 @@ export type SourceField = (typeof SOURCE_FIELDS)[number];
 export type Base = Record<SourceField, string | null>;
 
 /** Bump when the importer learns to read something new: every row is then read once more, and nothing else changes. */
-const HASH_VERSION = 3;
+const HASH_VERSION = 4;
 const hashRow = (r: ParsedRow) =>
   createHash("sha256").update(JSON.stringify([HASH_VERSION, r.name, r.phoneRaw, r.email, r.campaign, r.source, r.sheetStatus, r.ownerAlias, r.progress])).digest("hex").slice(0, 32);
 const baseOf = (r: ParsedRow): Base => ({ name: r.name, phoneRaw: r.phoneRaw, email: r.email, campaign: r.campaign, source: r.source });
@@ -221,12 +223,13 @@ const STEP_LABEL: Record<string, string> = { contact_started: "Contact started",
  * card milestones and notes. Rules: a CRM edit always wins (see mayApplyProgress); milestones only ever get added; notes are added
  * to the timeline, never overwritten; no notification is sent, so a backfill cannot flood anyone.
  */
-export async function applyProgress(tx: Tx, conn: typeof schema.spreadsheetConnection.$inferSelect, leadId: string, r: ParsedRow, resolve: Resolver, now: Date, out: { assigned: number; progressed: number; conflicts?: number }, opts: { forced?: boolean } = {}) {
+export async function applyProgress(tx: Tx, conn: typeof schema.spreadsheetConnection.$inferSelect, leadId: string, r: ParsedRow, resolve: Resolver, now: Date, out: { assigned: number; progressed: number; conflicts?: number }, opts: { forced?: boolean; cardFlow?: boolean } = {}) {
   const [lead] = await tx.select().from(L).where(eq(L.id, leadId)).for("update");
   if (!lead) return;
   const set: Partial<typeof L.$inferInsert> = {};
   const said: string[] = [];
-  const cust = (lead.custom ?? {}) as Record<string, unknown> & { progressBase?: ProgressBase; sheetProgress?: Seen };
+  const cust = (lead.custom ?? {}) as Record<string, unknown> & { progressBase?: ProgressBase; sheetProgress?: Seen; journeySheet?: Record<string, string> };
+  const cardFlow = opts.cardFlow ?? await cardFlowOf(tx, conn.workspaceId);
 
   let ownerId = lead.ownerId;
   if (!ownerId) {
@@ -240,7 +243,13 @@ export async function applyProgress(tx: Tx, conn: typeof schema.spreadsheetConne
     }
   }
 
-  const plan = planProgress({ status: r.sheetStatus, stage: r.progress.stage, card: r.progress.card, salesQualified: r.progress.salesQualified, completedMeeting: r.progress.completedMeeting, onboarded: r.progress.onboarded });
+  const plan = planProgress({ status: r.sheetStatus, stage: r.progress.stage, card: r.progress.card, salesQualified: r.progress.salesQualified, completedMeeting: r.progress.completedMeeting, onboarded: r.progress.onboarded }, { cardFlow });
+  // What the sheet says about Stage and Now. On first sight nobody knows when it happened; after that, a change is dated when it is noticed.
+  const said2 = { status: r.sheetStatus, stage: r.progress.stage, card: r.progress.card, onboarded: r.progress.onboarded };
+  const journey = journeyFromSheet(said2);
+  const journeySeen = Object.fromEntries(Object.entries(said2).map(([k, v]) => [k, clean(v)]));
+  const firstLook = cardFlow && !cust.journeySheet;
+  const journeyMoved = cardFlow && !!cust.journeySheet && JSON.stringify(cust.journeySheet) !== JSON.stringify(journeySeen);
   // "forced" is a person choosing the sheet's value for a difference: treat the lead as still matching, so the sheet's state is applied.
   const base = opts.forced ? stateOf(lead) : cust.progressBase;
   const sheetHasState = !!(plan.status || plan.step || plan.closeAs);
@@ -249,12 +258,12 @@ export async function applyProgress(tx: Tx, conn: typeof schema.spreadsheetConne
   const seen: Seen = { status: r.sheetStatus ?? "", stage: r.progress.stage ?? "" };
   const t0 = cust.sheetProgress;
   const sheetMoved = !!t0 && (clean(seen.status) !== clean(t0.status) || clean(seen.stage) !== clean(t0.stage));
-  const canApply = sheetHasState && mayApplyProgress(lead, base) && (!t0 || sheetMoved || !!opts.forced);
+  const canApply = sheetHasState && mayApplyProgress(lead, base) && (!t0 || sheetMoved || firstLook || !!opts.forced);
   let stepSet: string | null = null;
   if (canApply) {
     if (plan.closeAs) {
       if (!lead.closedAt || lead.outcome !== plan.closeAs) {
-        Object.assign(set, { outcome: plan.closeAs, status: plan.closeAs, closedAt: lead.closedAt ?? now, closureReason: "Marked in the sheet", followUpStep: "completed" as const, nextFollowUpAt: null, convertedAt: plan.closeAs === "converted" ? now : null });
+        Object.assign(set, { outcome: plan.closeAs, status: plan.closeAs === "invalid" ? "cold" as const : plan.closeAs, closedAt: lead.closedAt ?? now, closureReason: "Marked in the sheet", followUpStep: "completed" as const, nextFollowUpAt: null, convertedAt: plan.closeAs === "converted" ? now : cardFlow ? lead.convertedAt : null });
         await tx.update(schema.followUpTask).set({ status: "cancelled", updatedAt: now, notes: `Closed from the sheet: ${plan.closeAs}` })
           .where(and(eq(schema.followUpTask.leadId, lead.id), eq(schema.followUpTask.status, "pending")));
         said.push(`closed as ${plan.closeAs.replace("_", " ")}`);
@@ -271,6 +280,24 @@ export async function applyProgress(tx: Tx, conn: typeof schema.spreadsheetConne
     }
   }
   for (const m of plan.milestones) if (!lead[m]) { set[m] = now; said.push(m.replace(/At$/, "").replace(/([A-Z])/g, " $1").toLowerCase()); }
+
+  if (cardFlow) {
+    const closedHere = set.closedAt !== undefined ? set.closedAt !== null : !!lead.closedAt;
+    // Paid according to the card column, even when the CRM status was changed by hand: a payment is a fact, not an opinion.
+    if (plan.milestones.includes("spendingStartedAt") && !closedHere) {
+      if ((set.status ?? lead.status) !== "converted") { set.status = "converted"; said.push("first payment"); }
+      if (!lead.convertedAt && !firstLook) set.convertedAt = now;
+    }
+    if (firstLook || journeyMoved || opts.forced) {
+      const rose = !!journey.stage && rank(journey.stage) > rank(lead.stage);
+      const woke = !firstLook && rose && rank(journey.stage!) >= rank("app_installed") && !isStop(journey.now) && !closedHere;
+      const nowState = woke ? "your_turn" as const : canApply ? journey.now : null;
+      Object.assign(set, await recordJourney(tx, lead, { stage: journey.stage as Stage | null, now: nowState, at: firstLook ? null : now, source: "sheet", actorId: null }));
+      if (journey.review !== null || journeyMoved) set.reviewNote = journey.review;
+      // Filled the form but never wrote: someone has to phone them.
+      if (nowState === "call_first" && !closedHere && lead.followUpStep === "contact_started") stepSet = "contact_started";
+    }
+  }
 
   // A follow-up stage with an owner needs an open task, or it never shows in the follow-up lists. Due later today, not overdue.
   const finalStep = (set.followUpStep as string | undefined) ?? lead.followUpStep;
@@ -305,7 +332,7 @@ export async function applyProgress(tx: Tx, conn: typeof schema.spreadsheetConne
     }
   }
   // The baseline records what the sheet last gave the CRM. It moves only when the CRM still matched it, so a CRM edit is never overwritten.
-  const newCustom = { ...cust, ...(opts.forced ? {} : { sheetFlags: flags }), sheetProgress: nextT0, ...(canApply ? { progressBase: sourceState } : {}) };
+  const newCustom = { ...cust, ...(opts.forced ? {} : { sheetFlags: flags }), sheetProgress: nextT0, ...(cardFlow ? { journeySheet: journeySeen } : {}), ...(canApply ? { progressBase: sourceState } : {}) };
   const changed = Object.keys(set).length > 0;
   if (changed || JSON.stringify(newCustom) !== JSON.stringify(cust)) {
     await tx.update(L).set({ ...set, custom: newCustom, updatedAt: changed ? now : lead.updatedAt, updatedBy: changed ? "sheet-sync" : lead.updatedBy, version: changed ? lead.version + 1 : lead.version }).where(eq(L.id, lead.id));
@@ -332,6 +359,7 @@ async function ingest(
   settings: ReturnType<typeof readSettings>, gid: string, rows: ParsedRow[], resolve: Resolver, out: SyncSummary, deadline?: number,
 ) {
   const now = new Date();
+  const cardFlow = isCardFlow(ws.settings);
 
   for (let i = 0; i < rows.length; i += CHUNK) {
     if (deadline && Date.now() > deadline) throw new BudgetError("Out of time for this run; the rest is imported on the next run.");
@@ -340,6 +368,27 @@ async function ingest(
     const existing = await db.select({ id: L.id, externalId: L.externalId, hash: L.sourceRowHash, name: L.name, phoneRaw: L.phoneRaw, email: L.email, campaign: L.campaign, source: L.source, custom: L.custom })
       .from(L).where(and(eq(L.connectionId, conn.id), eq(L.sheetGid, gid), inArray(L.externalId, ids)));
     const have = new Map(existing.map((e) => [e.externalId!, e]));
+
+    // A lead first imported without a usable id may have one now, or the other way round. Find it by phone or email within this tab,
+    // so fixing the id column never creates the same person twice.
+    const unmatched = chunk.filter((r) => !have.has(r.externalId));
+    if (unmatched.length) {
+      const phones = unmatched.map((r) => r.phoneNorm).filter((x): x is string => !!x), emails = unmatched.map((r) => r.emailNorm).filter((x): x is string => !!x);
+      const pool = phones.length || emails.length
+        ? await db.select({ id: L.id, externalId: L.externalId, hash: L.sourceRowHash, name: L.name, phoneRaw: L.phoneRaw, email: L.email, campaign: L.campaign, source: L.source, custom: L.custom, phoneNorm: L.phoneNorm, emailNorm: L.emailNorm })
+            .from(L).where(and(eq(L.connectionId, conn.id), eq(L.sheetGid, gid), isNull(L.mergedIntoId),
+              or(phones.length ? inArray(L.phoneNorm, phones) : undefined, emails.length ? inArray(L.emailNorm, emails) : undefined)))
+        : [];
+      const taken = new Set(existing.map((e) => e.id));
+      for (const r of unmatched) {
+        const keys = weakKeys(r);
+        const hit = pool.find((e) => !taken.has(e.id) && (r.weakId ? weakKeys(e).some((k) => keys.includes(k)) : /^[pe]:/.test(e.externalId ?? "") && weakKeys(e).some((k) => keys.includes(k))));
+        if (!hit) continue;
+        taken.add(hit.id);
+        have.set(r.externalId, hit);
+        if (!r.weakId) await db.update(L).set({ externalId: r.externalId }).where(eq(L.id, hit.id));
+      }
+    }
 
     const fresh = chunk.filter((r) => !have.has(r.externalId));
     const changed = chunk.filter((r) => { const e = have.get(r.externalId); return e && e.hash !== hashRow(r); });
@@ -418,7 +467,7 @@ async function ingest(
               eq(schema.syncConflict.sheetValue, p.r.ownerAlias), isNull(schema.syncConflict.resolvedAt))).limit(1);
             if (!open) await tx.insert(schema.syncConflict).values({ connectionId: conn.id, leadId: p.id, field: "unmapped_owner", sheetValue: p.r.ownerAlias, crmValue: null });
           }
-          await applyProgress(tx, conn, p.id, p.r, resolve, now, chunkOut);
+          await applyProgress(tx, conn, p.id, p.r, resolve, now, chunkOut, { cardFlow });
         }
       }
 
@@ -467,7 +516,7 @@ async function ingest(
           }).onConflictDoNothing();
           chunkOut.updated++;
         }
-        await applyProgress(tx, conn, e.id, r, resolve, now, chunkOut);
+        await applyProgress(tx, conn, e.id, r, resolve, now, chunkOut, { cardFlow });
       }
       // Counted only after the chunk commits (the callback returning without throwing).
       out.created += chunkOut.created; out.updated += chunkOut.updated; out.assigned += chunkOut.assigned;

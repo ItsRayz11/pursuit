@@ -1,6 +1,6 @@
 import { sql } from "drizzle-orm";
 import {
-  bigint, boolean, index, integer, jsonb, pgEnum, pgTable, text, timestamp, uniqueIndex, uuid,
+  bigint, bigserial, boolean, index, integer, jsonb, pgEnum, pgTable, text, timestamp, uniqueIndex, uuid,
 } from "drizzle-orm/pg-core";
 
 const ts = (name: string) => timestamp(name, { withTimezone: true, mode: "date" });
@@ -206,6 +206,10 @@ export const lead = pgTable("lead", {
   campaign: text("campaign"),
   status: leadStatusEnum("status").notNull().default("new"),
   followUpStep: followUpStepEnum("follow_up_step").notNull().default("contact_started"),
+  // Card journey (lib/journey.ts): the furthest point ever reached, and what is happening today. History is in lead_journey.
+  stage: text("stage").notNull().default("new"),
+  nowState: text("now_state").notNull().default("your_turn"),
+  reviewNote: text("review_note"), // why a person should look at this lead, e.g. the sheet contradicts itself
   outcome: outcomeEnum("outcome"), // set only when closed
   closureReason: text("closure_reason"),
   closedAt: ts("closed_at"),
@@ -245,6 +249,7 @@ export const lead = pgTable("lead", {
   uniqueIndex("lead_source_uq").on(t.connectionId, t.sheetGid, t.externalId).where(sql`${t.externalId} is not null`),
   index("lead_ws_status_idx").on(t.workspaceId, t.status),
   index("lead_ws_kind_idx").on(t.workspaceId, t.kind),
+  index("lead_ws_journey_idx").on(t.workspaceId, t.stage, t.nowState),
   index("lead_domain_idx").on(t.workspaceId, t.companyDomain),
   index("lead_owner_next_idx").on(t.ownerId, t.nextFollowUpAt),
   index("lead_acquired_idx").on(t.workspaceId, t.acquiredAt),
@@ -268,6 +273,24 @@ export const leadActivity = pgTable("lead_activity", {
   uniqueIndex("activity_idem_uq").on(t.leadId, t.idempotencyKey).where(sql`${t.idempotencyKey} is not null`),
   index("activity_lead_idx").on(t.leadId, t.occurredAt),
   index("activity_ws_time_idx").on(t.workspaceId, t.occurredAt),
+]);
+
+/** Append-only history of a lead's Stage and Now. Rows are never changed, so "was interested, went quiet, then paid" stays readable. */
+export const leadJourney = pgTable("lead_journey", {
+  seq: bigserial("seq", { mode: "number" }).primaryKey(),
+  leadId: uuid("lead_id").notNull().references(() => lead.id, { onDelete: "cascade" }),
+  workspaceId: uuid("workspace_id").notNull(),
+  field: text("field").notNull(), // stage | now
+  from: text("from_value"),
+  to: text("to_value").notNull(),
+  at: ts("at"), // when it happened; null = nobody recorded the date
+  source: text("source").notNull(), // crm | sheet | backfill
+  actorId: text("actor_id"),
+  reason: text("reason"),
+  recordedAt: ts("recorded_at").notNull().defaultNow(),
+}, (t) => [
+  index("journey_lead_idx").on(t.leadId, t.seq),
+  index("journey_ws_idx").on(t.workspaceId, t.field, t.to),
 ]);
 
 /* ---------- Follow-up engine ---------- */

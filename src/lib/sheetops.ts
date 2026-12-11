@@ -180,5 +180,5 @@ export async function previewWorksheet(spreadsheetId: string, gid: string, map: 
   const table = await fetchWorksheetCsv(spreadsheetId, gid);
   const headers = (table[Math.max(0, headerRow - 1)] ?? []).map((h) => h.trim()).filter(Boolean);
   const parsed = parseWorksheet(table, map, tz, fromZonedTime, Math.max(0, headerRow - 1));
-  return { headers: [...new Set(headers)], valid: parsed.rows.length, skipped: parsed.skipped, missing: parsed.missingColumns, sample: parsed.rows.slice(0, 3) };
+  return { headers: [...new Set(headers)], valid: parsed.rows.length, skipped: parsed.skipped, skippedRows: parsed.skippedRows, rows: parsed.rows, missing: parsed.missingColumns, sample: parsed.rows.slice(0, 3) };
 }

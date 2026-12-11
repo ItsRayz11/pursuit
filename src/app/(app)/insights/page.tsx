@@ -4,8 +4,11 @@ import { db, schema } from "@/db";
 import { canManage, requireCtx } from "@/lib/session";
 import { Pipeline } from "@/components/Pipeline";
 import {
-  PERIODS, bySource, byOwner, daily, milestones, parseFilters, pipeline, snapshot, sourceOptions, summary, type Filters,
+  PERIODS, bySource, byOwner, daily, journeyTimes, milestones, parseFilters, pipeline, snapshot, sourceOptions, summary, type Filters,
 } from "@/lib/insights";
+
+import { workspaceSettings } from "@/lib/workspace-settings";
+import { isCardFlow } from "@/lib/journey-db";
 
 export const dynamic = "force-dynamic";
 type SP = Record<string, string | string[] | undefined>;
@@ -42,6 +45,8 @@ export default async function Insights({ searchParams }: { searchParams: Promise
   const f = parseFilters(c, { period: one(sp.period), owner: one(sp.owner), source: one(sp.source) });
   const mgr = canManage(c);
 
+  const card = !app && isCardFlow(await workspaceSettings(c.workspaceId));
+  const times = card ? await journeyTimes(c, f) : [];
   const [cur, prev, snap, days, owners, sources, ms, srcOpts, pipe, members] = await Promise.all([
     summary(c, f, 0), summary(c, f, 1), snapshot(c, f), daily(c, f), byOwner(c, f), bySource(c, f), milestones(c, f), sourceOptions(c), pipeline(c, f),
     mgr ? db.select({ id: schema.workspaceMember.id, name: schema.workspaceMember.displayName }).from(schema.workspaceMember)
@@ -141,6 +146,17 @@ export default async function Insights({ searchParams }: { searchParams: Promise
               </tbody>
             </table>
           </div>
+        </section>
+      )}
+
+      {card && (
+        <section className="panel glass">
+          <h2>How long it takes</h2>
+          <p className="sub">Typical (median) time from filling the form. Only steps with a recorded date are counted.</p>
+          <div className="stat3">{times.map((t) => (
+            <div key={t.label} className="stat"><span className="d">{t.label}</span><span className="v num">{t.medianDays === null ? "–" : hrs(t.medianDays * 24)}</span>
+              <span className="sub">{t.leads === 0 ? "No dated leads yet" : `${t.leads} ${t.leads === 1 ? "lead" : "leads"}${t.leads < 30 ? ", too few to judge" : ""}`}</span></div>
+          ))}</div>
         </section>
       )}
 

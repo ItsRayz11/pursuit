@@ -1,0 +1,164 @@
+/**
+ * Stage, Now and their history against the local test database.
+ * Run with: INTEGRATION=1 npx vitest run src/lib/journey.int.test.ts
+ */
+import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
+import { testCtx } from "@/test/ctx";
+
+const d = process.env.INTEGRATION === "1" ? describe : describe.skip;
+
+d("the journey of a card lead (database)", () => {
+  let db: typeof import("@/db").db;
+  let schema: typeof import("@/db").schema;
+  let orm: typeof import("drizzle-orm");
+  let eng: typeof import("@/lib/engine");
+  let ctx: import("@/lib/session").Ctx;
+  const uid = `jr-${Date.now()}`;
+  const rid = () => crypto.randomUUID();
+
+  beforeAll(async () => {
+    ({ db, schema } = await import("@/db"));
+    orm = await import("drizzle-orm");
+    eng = await import("@/lib/engine");
+    await db.insert(schema.user).values({ id: uid, name: "JR", email: `${uid}@test.local` });
+    const [w] = await db.insert(schema.workspace).values({ name: "JR", ownerUserId: uid, timezone: "Asia/Karachi", settings: { milestones: true } }).returning();
+    const [m] = await db.insert(schema.workspaceMember).values({ workspaceId: w.id, userId: uid, role: "admin", displayName: "JR" }).returning();
+    ctx = testCtx({ userId: uid, memberId: m.id, name: "JR", role: "admin", workspaceId: w.id, tz: "Asia/Karachi" });
+  });
+  afterAll(async () => {
+    if (process.env.INTEGRATION !== "1") return;
+    await db.delete(schema.workspace).where(orm.eq(schema.workspace.id, ctx.workspaceId));
+    await db.delete(schema.user).where(orm.eq(schema.user.id, uid));
+  });
+
+  const mk = async () => {
+    const [l] = await db.insert(schema.lead).values({ workspaceId: ctx.workspaceId, name: "Test Person", ownerId: ctx.memberId, acquiredAt: new Date() }).returning();
+    await db.insert(schema.followUpTask).values({ workspaceId: ctx.workspaceId, leadId: l.id, step: "contact_started", ownerId: ctx.memberId, dueAt: new Date(), dedupeKey: `${l.id}:contact_started:0` });
+    return l.id;
+  };
+  const get = async (id: string) => (await db.select().from(schema.lead).where(orm.eq(schema.lead.id, id)))[0];
+  const story = async (id: string) => (await db.select().from(schema.leadJourney).where(orm.eq(schema.leadJourney.leadId, id)).orderBy(schema.leadJourney.seq)).map((e) => e.to);
+  const open = async (id: string) => (await db.select().from(schema.followUpTask).where(orm.and(orm.eq(schema.followUpTask.leadId, id), orm.eq(schema.followUpTask.status, "pending")))).length;
+  const log = (leadId: string, outcome: import("@/lib/engine").Outcome) => eng.recordOutcome(ctx, { leadId, requestId: rid(), outcome, channel: "whatsapp" });
+
+  it("keeps interested, quiet and paid in one story", async () => {
+    const id = await mk();
+    await log(id, "interested"); await log(id, "no_answer"); await log(id, "no_answer");
+    expect(await get(id)).toMatchObject({ stage: "interested", nowState: "gone_quiet" });
+    await eng.setMilestone(ctx, { leadId: id, requestId: rid(), milestone: "spendingStartedAt", on: true });
+    expect(await get(id)).toMatchObject({ stage: "first_payment", nowState: "your_turn", status: "converted", closedAt: null });
+    expect((await get(id)).convertedAt).not.toBeNull();
+    expect(await story(id)).toEqual(["interested", "waiting", "gone_quiet", "first_payment", "your_turn"]);
+  });
+
+  it("stops everything on a clear no, and a later payment opens the lead again", async () => {
+    const id = await mk();
+    await log(id, "interested");
+    await eng.setJourney(ctx, { leadId: id, requestId: rid(), now: "said_no", reason: "Uses another card" });
+    expect(await get(id)).toMatchObject({ stage: "interested", nowState: "said_no", outcome: "not_interested", nextFollowUpAt: null });
+    expect(await open(id)).toBe(0);
+    await eng.setMilestone(ctx, { leadId: id, requestId: rid(), milestone: "spendingStartedAt", on: true });
+    expect(await get(id)).toMatchObject({ stage: "first_payment", nowState: "your_turn", closedAt: null, outcome: null, status: "converted" });
+    expect(await open(id)).toBe(1);
+    expect(await story(id)).toContain("said_no");
+  });
+
+  it("never lowers the stage by itself, but a person can correct it", async () => {
+    const id = await mk();
+    await log(id, "interested"); await log(id, "reached");
+    expect((await get(id)).stage).toBe("interested");
+    await eng.setJourney(ctx, { leadId: id, requestId: rid(), stage: "card_active" });
+    expect((await get(id)).cardPurchasedAt).not.toBeNull();
+    await eng.setJourney(ctx, { leadId: id, requestId: rid(), stage: "talking", reason: "Wrong lead" });
+    const l = await get(id);
+    expect(l).toMatchObject({ stage: "talking", status: "contacted", cardPurchasedAt: null });
+    expect(await story(id)).toEqual(["interested", "waiting", "card_active", "talking"]);
+  });
+
+  it("does not demote a lead who has paid", async () => {
+    const id = await mk();
+    await eng.setMilestone(ctx, { leadId: id, requestId: rid(), milestone: "spendingStartedAt", on: true });
+    const paidAt = (await get(id)).convertedAt;
+    await log(id, "interested");
+    expect(await get(id)).toMatchObject({ stage: "first_payment", status: "converted" });
+    await eng.setJourney(ctx, { leadId: id, requestId: rid(), now: "said_no" });
+    expect((await get(id)).convertedAt).toEqual(paidAt);
+  });
+
+  it("clearing a milestone goes back to the furthest one left", async () => {
+    const id = await mk();
+    await eng.setMilestone(ctx, { leadId: id, requestId: rid(), milestone: "appDownloadedAt", on: true });
+    await eng.setMilestone(ctx, { leadId: id, requestId: rid(), milestone: "spendingStartedAt", on: true });
+    await eng.setMilestone(ctx, { leadId: id, requestId: rid(), milestone: "spendingStartedAt", on: false });
+    expect(await get(id)).toMatchObject({ stage: "app_installed", status: "interested", convertedAt: null });
+  });
+
+  it("applies a double submit once", async () => {
+    const id = await mk(); const requestId = rid();
+    await Promise.all([1, 2, 3].map(() => eng.setJourney(ctx, { leadId: id, requestId, now: "call_first" })));
+    expect(await story(id)).toEqual(["call_first"]);
+  });
+});
+
+d("the journey read from the sheet (database, Google stubbed)", () => {
+  let db: typeof import("@/db").db;
+  let schema: typeof import("@/db").schema;
+  let orm: typeof import("drizzle-orm");
+  let sync: typeof import("@/lib/sheetsync");
+  let connId: string, wsId: string;
+  const uid = `js-${Date.now()}`;
+  const head = "Channel,Status,Status,Card Status,onboarded,id,created_time,full_name,email,whatsapp_number";
+  let body: string[] = [];
+  const row = (n: number, status: string, card = "", onboarded = "FALSE") => `Meta,📄 Jay,${status},${card},${onboarded},S${n},11/2/2026,Person ${n},p${n}@example.com,+92030012345${10 + n}`;
+  const run = (...rows: string[]) => { body = rows; return sync.syncConnection(connId, "manual"); };
+  const lead = async (n: number) => (await db.select().from(schema.lead).where(orm.and(orm.eq(schema.lead.connectionId, connId), orm.eq(schema.lead.externalId, `S${n}`))))[0];
+  const story = async (n: number) => (await db.select().from(schema.leadJourney).where(orm.eq(schema.leadJourney.leadId, (await lead(n)).id)).orderBy(schema.leadJourney.seq)).map((e) => [e.to, e.at !== null]);
+
+  beforeAll(async () => {
+    ({ db, schema } = await import("@/db"));
+    orm = await import("drizzle-orm");
+    sync = await import("@/lib/sheetsync");
+    await db.insert(schema.user).values({ id: uid, name: "Jay", email: `${uid}@test.local` });
+    const [w] = await db.insert(schema.workspace).values({ name: "JS", ownerUserId: uid, timezone: "Asia/Karachi", settings: { milestones: true } }).returning();
+    wsId = w.id;
+    await db.insert(schema.workspaceMember).values({ workspaceId: w.id, userId: uid, role: "admin", displayName: "Jay" });
+    const [c] = await db.insert(schema.spreadsheetConnection).values({ workspaceId: w.id, spreadsheetId: `JSHEET${Date.now()}`.padEnd(24, "x"), title: "T" }).returning();
+    connId = c.id;
+    await db.insert(schema.worksheetMapping).values({ connectionId: connId, sheetGid: "1", sheetTitle: "t", enabled: true, confirmedAt: new Date(), columnMap: (await import("@/lib/sheetparse")).DEFAULT_COLUMN_MAP });
+    vi.stubGlobal("fetch", async () => new Response([head, ...body].join("\n"), { status: 200, headers: { "content-type": "text/csv" } }));
+  });
+  afterAll(async () => {
+    if (process.env.INTEGRATION !== "1") return;
+    vi.unstubAllGlobals();
+    await db.delete(schema.workspace).where(orm.eq(schema.workspace.id, wsId));
+    await db.delete(schema.user).where(orm.eq(schema.user.id, uid));
+  });
+
+  it("imports each row with its owner, stage and now, and leaves old dates unknown", async () => {
+    await run(row(1, "⭐ Interested"), row(2, "✅ Onboarded", "", "TRUE"), row(3, "📩 Missing Inbox"), row(4, "👎 Low Quality"), row(5, "❌ Not Interested", "3.💳 Card Bought"), row(6, "⭐ Interested", "4.💸 Spending"));
+    expect(await lead(1)).toMatchObject({ stage: "interested", nowState: "waiting", phoneNorm: "923001234511" });
+    expect((await lead(1)).ownerId).not.toBeNull();
+    expect(await story(1)).toEqual([["interested", false], ["waiting", false]]);
+    expect(await lead(2)).toMatchObject({ stage: "card_active", nowState: "your_turn", closedAt: null, status: "interested" });
+    expect(await lead(3)).toMatchObject({ stage: "new", nowState: "call_first" });
+    expect((await lead(3)).nextFollowUpAt).not.toBeNull();
+    expect(await lead(4)).toMatchObject({ nowState: "not_a_fit", outcome: "invalid" });
+    expect(await lead(5)).toMatchObject({ stage: "card_active", nowState: "said_no", reviewNote: expect.stringContaining("Said no") });
+    expect(await lead(6)).toMatchObject({ stage: "first_payment", status: "converted", convertedAt: null, closedAt: null });
+  });
+
+  it("remembers the interest when the sheet changes to No Response, then a payment", async () => {
+    await run(row(1, "📵 No Response"));
+    expect(await lead(1)).toMatchObject({ stage: "interested", nowState: "gone_quiet", closedAt: null });
+    await run(row(1, "📵 No Response", "4.💸 Spending"));
+    expect(await lead(1)).toMatchObject({ stage: "first_payment", nowState: "your_turn", status: "converted" });
+    expect((await lead(1)).convertedAt).not.toBeNull();
+    expect(await story(1)).toEqual([["interested", false], ["waiting", false], ["gone_quiet", true], ["first_payment", true], ["your_turn", true]]);
+  });
+
+  it("adds nothing when the sheet has not changed", async () => {
+    const before = await story(1);
+    await run(row(1, "📵 No Response", "4.💸 Spending"));
+    expect(await story(1)).toEqual(before);
+  });
+});

@@ -77,8 +77,11 @@ export function planProgressWrite(i: { crm: CrmProgress; base: ProgressBase; t0:
   const { crm, base, t0, cells, labels } = i;
   if (crm.status === base.status && crm.step === base.step && crm.closed === base.closed) return { kind: "none" };
   const want = desiredCells(crm, labels);
-  const wantStatus = i.hasStatusCol ? want.status : null;
-  const wantStage = i.hasStageCol ? want.stage : null;
+  // Only the half that changed in the CRM is written. Otherwise moving a follow-up step would replace the team's own, finer wording
+  // ("Onboarded", "In Discussion") with the plainer word the CRM has for it.
+  const closedMoved = crm.closed !== base.closed;
+  const wantStatus = i.hasStatusCol && (closedMoved || crm.status !== base.status) ? want.status : null;
+  const wantStage = i.hasStageCol && (closedMoved || crm.step !== base.step) ? want.stage : null;
   const differs = (w: string | null, cell: string) => w !== null && clean(w) !== clean(cell);
   const sheetChanged = (i.hasStatusCol && clean(cells.status) !== clean(t0.status)) || (i.hasStageCol && clean(cells.stage) !== clean(t0.stage));
   const needStatus = differs(wantStatus, cells.status), needStage = differs(wantStage, cells.stage);

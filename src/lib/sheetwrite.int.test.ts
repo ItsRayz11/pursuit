@@ -176,6 +176,29 @@ d("write-back (database, fake Google)", () => {
     expect(cell(id2, "Status")).toBe("❌ Not Interested"); // and the sheet is left as it was
   });
 
+  it("never writes a status over the owner when the tab has two Status columns", async () => {
+    const id = `WB${tag}two`;
+    grid = [["Channel", "Status", "Status", "id", "full_name"], ["Meta", "📄 Owner Name", "💬 WhatsApp", id, "Two"]];
+    const l = await mkLead(id, { name: "Two", status: "interested" }, {
+      sheetBase: { name: "Two", phoneRaw: null, email: null, campaign: null, source: null },
+      progressBase: { status: "contacted", step: "contact_started", closed: false }, sheetProgress: { status: "💬 WhatsApp", stage: "" },
+    });
+    await write.pushConnection(connId, { leadId: l.id });
+    expect(grid[1]).toEqual(["Meta", "📄 Owner Name", "⭐ Interested", id, "Two"]);
+  });
+
+  it("keeps the team's own wording when only the follow-up step moved", async () => {
+    const id = `WB${tag}step`;
+    grid = [HEADER, row({ id, full_name: "Step", Status: "✅ Onboarded", "Lead Follow Up": "💬 Contact Started" })];
+    const l = await mkLead(id, { name: "Step", status: "interested", followUpStep: "h24" }, {
+      sheetBase: { name: "Step", phoneRaw: null, email: null, campaign: null, source: null },
+      progressBase: { status: "interested", step: "contact_started", closed: false }, sheetProgress: { status: "✅ Onboarded", stage: "💬 Contact Started" },
+    });
+    await write.pushConnection(connId, { leadId: l.id });
+    expect(cell(id, "Status")).toBe("✅ Onboarded");
+    expect(cell(id, "Lead Follow Up")).toContain("24H");
+  });
+
   it("adds a CRM-created lead as a row once, and links it", async () => {
     grid = [HEADER];
     const [l] = await db.insert(schema.lead).values({

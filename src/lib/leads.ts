@@ -55,20 +55,27 @@ export async function overviewMetrics(c: Ctx) {
  */
 export const everInterested = sql`(${L.status} in ('interested', 'proposal_sent', 'converted') or exists (
   select 1 from lead_activity a where a.lead_id = ${L.id}
-    and (a.outcome = 'interested' or a.data->>'status' = 'interested' or a.data->'changes'->'status'->>'to' = 'interested')))`;
+    and (a.outcome = 'interested' or a.data->>'status' = 'interested' or a.data->'changes'->'status'->>'to' = 'interested'))
+  or ${L.stage} not in ('new', 'talking'))`;
 /** Closed without converting. */
 export const lost = sql`(${L.closedAt} is not null and coalesce(${L.outcome}::text, '') <> 'converted')`;
 
 export type Seg = "all" | "new_today" | "unassigned" | "active" | "closed" | "overdue" | "interested" | "converted" | "lost" | "lost_interested" | "applied"
+  | "call_first" | "quiet_interested" | "needs_review"
   | "contacted_today" | "converted_today" | "closed_today";
 export const SEGS: [Seg, string][] = [
   ["all", "All"], ["new_today", "New today"], ["unassigned", "Unassigned"],
   ["overdue", "Overdue"], ["active", "Active"], ["applied", "Applied, waiting"], ["interested", "Interested"], ["converted", "Converted"],
   ["lost_interested", "Dropped after interest"], ["lost", "Lost"], ["closed", "Closed"],
 ];
+/** Shown only to card teams (lib/journey.ts). */
+export const JOURNEY_SEGS: [Seg, string][] = [["call_first", "Call first"], ["quiet_interested", "Interested, gone quiet"], ["needs_review", "Needs a check"]];
+const callFirst = sql`(${L.closedAt} is null and ${L.nowState} = 'call_first')`;
+const quietInterested = sql`(${L.closedAt} is null and ${L.nowState} = 'gone_quiet' and ${L.stage} in ('interested', 'app_installed', 'card_active'))`;
+const needsReview = sql`(${L.reviewNote} is not null)`;
 /** Opened from the Today tiles. Not in the filter row; shown there only while one is selected. */
 export const TODAY_SEGS: [Seg, string][] = [["contacted_today", "Contacted today"], ["converted_today", "Converted today"], ["closed_today", "Closed today"]];
-export const parseSeg = (v: string): Seg => ([...SEGS, ...TODAY_SEGS].some(([k]) => k === v) ? v : "all") as Seg;
+export const parseSeg = (v: string): Seg => ([...SEGS, ...JOURNEY_SEGS, ...TODAY_SEGS].some(([k]) => k === v) ? v : "all") as Seg;
 
 export function segFilter(seg: Seg, tz: string): SQL | undefined {
   switch (seg) {
@@ -82,6 +89,9 @@ export function segFilter(seg: Seg, tz: string): SQL | undefined {
     case "lost": return lost;
     case "lost_interested": return sql`${lost} and ${everInterested}`;
     case "applied": return sql`${L.closedAt} is null and ${L.status} = 'contacted'`;
+    case "call_first": return callFirst;
+    case "quiet_interested": return quietInterested;
+    case "needs_review": return needsReview;
     case "contacted_today": return contactedToday(tz);
     case "converted_today": return convertedToday(tz);
     case "closed_today": return closedToday(tz);
@@ -136,7 +146,7 @@ export async function listLeads(c: Ctx, seg: Seg, q: string, tab: string | strin
   );
   return db
     .select({
-      id: L.id, name: L.name, phone: L.phoneRaw, email: L.email, source: L.source, status: L.status, outcome: L.outcome,
+      id: L.id, name: L.name, phone: L.phoneRaw, email: L.email, source: L.source, status: L.status, stage: L.stage, nowState: L.nowState, reviewNote: L.reviewNote, outcome: L.outcome,
       company: L.company, title: L.title, location: L.location, score: L.score, tier: L.tier, kind: L.kind,
       nextFollowUpAt: L.nextFollowUpAt, acquiredAt: L.acquiredAt, closedAt: L.closedAt,
       owner: schema.workspaceMember.displayName, tabTitle: schema.worksheetMapping.sheetTitle,
@@ -164,6 +174,9 @@ export async function segCounts(c: Ctx, tab: string | string[] = "") {
       lost: sql<number>`count(*) filter (where ${lost})::int`,
       lost_interested: sql<number>`count(*) filter (where ${lost} and ${everInterested})::int`,
       applied: sql<number>`count(*) filter (where ${L.closedAt} is null and ${L.status} = 'contacted')::int`,
+      call_first: sql<number>`count(*) filter (where ${callFirst})::int`,
+      quiet_interested: sql<number>`count(*) filter (where ${quietInterested})::int`,
+      needs_review: sql<number>`count(*) filter (where ${needsReview})::int`,
       contacted_today: sql<number>`count(*) filter (where ${contactedToday(c.tz)})::int`,
       converted_today: sql<number>`count(*) filter (where ${convertedToday(c.tz)})::int`,
       closed_today: sql<number>`count(*) filter (where ${closedToday(c.tz)})::int`,

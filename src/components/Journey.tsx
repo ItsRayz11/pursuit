@@ -1,0 +1,46 @@
+import { ActionForm, Submit } from "@/components/ActionForm";
+import { journeyAction } from "@/app/(app)/actions";
+import { NOWS, NOW_LABEL, STAGES, STAGE_LABEL, isStop, moments, rank, type JourneyEvent, type Now, type Stage } from "@/lib/journey";
+
+/** "Interested · Gone quiet": how far they got, and what is happening now. */
+export function JourneyPills({ stage, now }: { stage: string; now: string }) {
+  const tone = isStop(now) ? "mute" : now === "gone_quiet" || now === "busy" ? "warn" : now === "waiting" ? "" : "acc";
+  return (
+    <span className="jpills">
+      <span className={`pill ${rank(stage) >= rank("first_payment") ? "ok" : "acc"}`}>{STAGE_LABEL[stage as Stage] ?? stage}</span>
+      <span className={`pill ${tone || "mute"}`}>{NOW_LABEL[now as Now] ?? now}</span>
+    </span>
+  );
+}
+
+const days = (n: number) => (n === 0 ? "same day" : n === 1 ? "1 day after the form" : `${n} days after the form`);
+
+/** The dated story of a lead, plus a form to correct either label. Corrections are added to the story, never written over it. */
+export function JourneyPanel({ leadId, stage, now, reviewNote, history, acquiredAt, tz, write }: {
+  leadId: string; stage: string; now: string; reviewNote: string | null; history: JourneyEvent[]; acquiredAt: Date | null; tz: string; write: boolean;
+}) {
+  const story = moments(history, acquiredAt);
+  const fmt = (d: Date) => d.toLocaleDateString("en-GB", { timeZone: tz, day: "numeric", month: "short", year: "numeric" });
+  return (
+    <section className="panel glass">
+      <h2>Journey</h2>
+      {reviewNote && <p className="jreview" role="note"><b>Please check:</b> {reviewNote}{write ? " Set the right stage or status below to clear this." : ""}</p>}
+      <ol className="tl">{story.map((m, i) => (
+        <li key={i}><div>{m.label}{m.manual && <span className="sub"> (corrected)</span>}
+          <div className="t">{m.at ? fmt(m.at) : "Date unknown"}{m.day !== null && i > 0 ? ` · ${days(m.day)}` : ""}{m.reason ? ` · ${m.reason}` : ""}</div></div></li>
+      ))}</ol>
+      {write && (
+        <ActionForm action={journeyAction} className="panel" key={`${stage}:${now}:${reviewNote ? 1 : 0}`}>
+          <input type="hidden" name="leadId" value={leadId} />
+          <div className="jform">
+            <label className="field"><span>Stage: how far they got</span><select name="stage" defaultValue={stage}>{STAGES.map((s) => <option key={s} value={s}>{STAGE_LABEL[s]}</option>)}</select></label>
+            <label className="field"><span>Now: what is happening</span><select name="now" defaultValue={now}>{NOWS.map((n) => <option key={n} value={n}>{NOW_LABEL[n]}</option>)}</select></label>
+          </div>
+          <label className="field"><span>Reason (optional)</span><input type="text" name="reason" maxLength={300} /></label>
+          <p className="sub">“Said no” and “Not a fit” stop all follow-ups. You can change it back at any time.</p>
+          <div><Submit className="chip primary">Update journey</Submit></div>
+        </ActionForm>
+      )}
+    </section>
+  );
+}

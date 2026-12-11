@@ -4,6 +4,7 @@ import { notFound } from "next/navigation";
 import { db, schema } from "@/db";
 import { canManage, requireCtx } from "@/lib/session";
 import { workspaceSettings } from "@/lib/workspace-settings";
+import { isCardFlow } from "@/lib/journey-db";
 import { ActionForm, Submit } from "@/components/ActionForm";
 import { serviceAccountConfigured, serviceAccountEmail } from "@/lib/sheetsapi";
 import { parseSheetUrl } from "@/lib/sheetparse";
@@ -21,7 +22,8 @@ const fmt = (d: Date | null, tz: string) => (d ? d.toLocaleString([], { timeZone
 
 export default async function IntegrationsPage({ searchParams }: { searchParams: Promise<Record<string, string | string[] | undefined>> }) {
   const c = await requireCtx();
-  const sheetsAllowed = Boolean((await workspaceSettings(c.workspaceId)).sheetsServiceAccount);
+  const wsSettings = await workspaceSettings(c.workspaceId);
+  const sheetsAllowed = Boolean(wsSettings.sheetsServiceAccount);
   const sp = await searchParams;
   const previewId = sp.preview;
   const sheetParam = typeof sp.sheet === "string" ? sp.sheet.trim() : "";
@@ -112,7 +114,7 @@ export default async function IntegrationsPage({ searchParams }: { searchParams:
             </li>
           ))}
         </ol>
-        <p className="sub">Optional: for instant updates when someone edits the sheet, paste the script from <code>docs/apps-script/lead-flow-sync.gs</code> into the sheet. The app also syncs every 10 minutes while it is open.</p>
+        <p className="sub">Optional: for instant updates when someone edits the sheet, paste the script from <code>docs/apps-script/lead-flow-sync.gs</code> into the sheet. The app also syncs every 2 minutes while it is open.</p>
       </section>
 
       {tabLists.map(({ cn, maps, all, tabs, err }) => {
@@ -154,7 +156,7 @@ export default async function IntegrationsPage({ searchParams }: { searchParams:
           )}
           {maps.map((m) => (
             <div key={m.id}>
-              <MappingPanel spreadsheetId={cn.spreadsheetId} m={m} tz={c.tz} show={!m.confirmedAt || previewId === m.id} />
+              <MappingPanel spreadsheetId={cn.spreadsheetId} m={m} tz={c.tz} show={!m.confirmedAt || previewId === m.id} card={isCardFlow(wsSettings)} />
               <ActionForm action={stopTabAction}><input type="hidden" name="mappingId" value={m.id} /><Submit className="btn ghost">Stop tracking this tab</Submit></ActionForm>
             </div>
           ))}
