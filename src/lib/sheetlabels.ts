@@ -9,6 +9,8 @@ import { clean, type ProgressBase } from "@/lib/sheetprogress";
 const DEFAULT_STATUS: Record<string, string> = {
   whatsapp: "💬 WhatsApp", interested: "⭐ Interested", "not interested": "❌ Not Interested", "no answer": "📵 No Answer", onboarded: "✅ Onboarded",
 };
+/** Other words teams use. They are written only when this sheet already uses them. */
+const OWN_WORDS = ["no response", "contacted", "low quality"];
 const DEFAULT_STAGE: Record<string, string> = {
   "contact started": "💬 Contact Started", "24h follow-up": "🕒 24H Follow-up", "48h follow-up": "🔄 48H Follow-up", "final follow-up": "⏳ Final Follow-up",
   "not interested": "🔴 Not Interested", "no response": "⚪ No Response",
@@ -19,22 +21,26 @@ export type Labels = { status: Record<string, string>; stage: Record<string, str
 /** The most common spelling already used in the sheet for each value, keyed by its plain wording. */
 export function learnLabels(table: string[][], headerRow: number, statusHeader: string | undefined, stageHeader: string | undefined): Labels {
   const headers = (table[headerRow] ?? []).map((h) => h ?? "");
-  const pick = (header: string | undefined, defaults: Record<string, string>) => {
+  const pick = (header: string | undefined, defaults: Record<string, string>, own: string[] = []) => {
     const counts = new Map<string, Map<string, number>>();
     for (const i of indexesOf(headers, header)) {
       for (let n = headerRow + 1; n < table.length; n++) {
         const raw = (table[n]?.[i] ?? "").trim();
         const key = raw && clean(raw);
-        if (!raw || !defaults[key]) continue; // only values we understand
+        if (!raw || !(defaults[key] || own.includes(key))) continue; // only values we understand
         const m = counts.get(key) ?? new Map<string, number>();
         m.set(raw, (m.get(raw) ?? 0) + 1); counts.set(key, m);
       }
     }
     const out = { ...defaults };
+    const uses = (k: string) => [...(counts.get(k)?.values() ?? [])].reduce((a, b) => a + b, 0);
     for (const [k, m] of counts) out[k] = [...m].sort((a, b) => b[1] - a[1])[0][0];
+    // Same meaning, two words: the one this sheet uses more is the one to write.
+    if (uses("no response") > uses("no answer") && own.length) out["no answer"] = out["no response"];
+    if (uses("contacted") > uses("whatsapp")) out.whatsapp = out.contacted;
     return out;
   };
-  return { status: pick(statusHeader, DEFAULT_STATUS), stage: pick(stageHeader, DEFAULT_STAGE) };
+  return { status: pick(statusHeader, DEFAULT_STATUS, OWN_WORDS), stage: pick(stageHeader, DEFAULT_STAGE) };
 }
 
 export type CrmProgress = { status: string; step: string; closed: boolean; outcome: string | null };
@@ -50,6 +56,7 @@ export function desiredCells(c: CrmProgress, labels: Labels): { status: string |
     if (c.outcome === "converted") return { status: s("onboarded"), stage: null };
     if (c.outcome === "not_interested") return { status: s("not interested"), stage: g("not interested") };
     if (c.outcome === "no_response") return { status: null, stage: g("no response") };
+    if (c.outcome === "invalid" || c.outcome === "dropped") return { status: s("low quality"), stage: null };
     return { status: null, stage: null };
   }
   return { status: s(STATUS_KEY[c.status]), stage: g(STAGE_KEY[c.step]) };

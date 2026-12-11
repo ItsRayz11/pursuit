@@ -2,6 +2,7 @@ import "server-only";
 import { and, asc, desc, eq, ilike, isNull, or, sql, type SQL } from "drizzle-orm";
 import { db, schema } from "@/db";
 import { scope } from "@/lib/leads";
+import { phoneSearch } from "@/lib/phone";
 import type { Ctx } from "@/lib/session";
 
 const L = schema.lead;
@@ -54,11 +55,10 @@ export type Row = Awaited<ReturnType<typeof listFollowUps>>[number];
 
 export async function listFollowUps(c: Ctx, o: { view: View; q?: string; sort?: string; ownerId?: string }) {
   const q = (o.q ?? "").trim();
-  const digits = q.replace(/\D/g, "");
   const where = and(
     scope(c), isNull(L.closedAt), viewFilter(o.view, c),
     o.ownerId ? eq(L.ownerId, o.ownerId) : undefined,
-    q ? or(ilike(L.name, `%${q}%`), digits.length >= 3 ? ilike(L.phoneNorm, `%${digits}%`) : undefined) : undefined,
+    q ? or(ilike(L.name, `%${q}%`), ...phoneSearch(q).map((p) => ilike(L.phoneNorm, `%${p}%`))) : undefined,
   );
   const order = o.sort === "-due" ? [sql`${T.dueAt} desc nulls last`] : o.sort === "name" ? [asc(L.name)] : o.sort === "owner" ? [asc(M.displayName), sql`${T.dueAt} asc nulls last`] : [sql`${T.dueAt} asc nulls last`, desc(L.acquiredAt)];
   return openBase().where(where).orderBy(...order).limit(300);

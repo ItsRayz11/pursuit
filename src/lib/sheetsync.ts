@@ -9,7 +9,7 @@ import { notify } from "@/lib/notify";
 import { dueFor, readSettings } from "@/lib/schedule";
 import { clean, mayApplyProgress, planProgress, stateOf, type ProgressBase } from "@/lib/sheetprogress";
 import { cardFlowOf, isCardFlow, recordJourney } from "@/lib/journey-db";
-import { journeyFromSheet, isStop, rank, type Stage } from "@/lib/journey";
+import { STAGE_LABEL, journeyFromSheet, isStop, rank } from "@/lib/journey";
 import { sheetText, type Seen } from "@/lib/sheetlabels";
 import { SheetsAccessError, SheetsTransientError, listTabsApi, readTableApi, serviceAccountConfigured } from "@/lib/sheetsapi";
 import { DEFAULT_COLUMN_MAP, parseCsv, parseTabList, parseWorksheet, weakKeys, type ColumnMap, type ParsedRow } from "@/lib/sheetparse";
@@ -25,8 +25,9 @@ export type Base = Record<SourceField, string | null>;
 
 /** Bump when the importer learns to read something new: every row is then read once more, and nothing else changes. */
 const HASH_VERSION = 4;
-const hashRow = (r: ParsedRow) =>
-  createHash("sha256").update(JSON.stringify([HASH_VERSION, r.name, r.phoneRaw, r.email, r.campaign, r.source, r.sheetStatus, r.ownerAlias, r.progress])).digest("hex").slice(0, 32);
+/** The card flow reads the same row differently, so switching it on reads every row once more. */
+const hashRow = (r: ParsedRow, cardFlow = false) =>
+  createHash("sha256").update(JSON.stringify([HASH_VERSION, r.name, r.phoneRaw, r.email, r.campaign, r.source, r.sheetStatus, r.ownerAlias, r.progress, ...(cardFlow ? ["card"] : [])])).digest("hex").slice(0, 32);
 const baseOf = (r: ParsedRow): Base => ({ name: r.name, phoneRaw: r.phoneRaw, email: r.email, campaign: r.campaign, source: r.source });
 
 export class PermanentSyncError extends Error {}
@@ -163,6 +164,8 @@ export async function syncConnection(
     const [live] = await tx.select({ id: schema.syncJob.id }).from(schema.syncJob)
       .where(and(eq(schema.syncJob.connectionId, conn.id), eq(schema.syncJob.status, "running"))).limit(1);
     if (live) return null;
+    // A run every two minutes adds up. Two weeks of them is plenty to see what happened.
+    await tx.delete(schema.syncJob).where(and(eq(schema.syncJob.connectionId, conn.id), sql`${schema.syncJob.startedAt} < now() - interval '14 days'`));
     const [j] = await tx.insert(schema.syncJob).values({ connectionId: conn.id, trigger, status: "running" }).returning();
     return j;
   });
@@ -216,6 +219,7 @@ export async function syncConnection(
 }
 
 const OPEN_STEPS = new Set(["contact_started", "h24", "h48", "final"]);
+const finalOf = (set: { followUpStep?: string }, lead: { followUpStep: string }) => set.followUpStep ?? lead.followUpStep;
 const STEP_LABEL: Record<string, string> = { contact_started: "Contact started", h24: "24H follow-up", h48: "48H follow-up", final: "Final follow-up", completed: "Completed" };
 
 /**
@@ -248,6 +252,10 @@ export async function applyProgress(tx: Tx, conn: typeof schema.spreadsheetConne
   const said2 = { status: r.sheetStatus, stage: r.progress.stage, card: r.progress.card, onboarded: r.progress.onboarded };
   const journey = journeyFromSheet(said2);
   const journeySeen = Object.fromEntries(Object.entries(said2).map(([k, v]) => [k, clean(v)]));
+  // Only what is new in the row counts. Otherwise a step a person cleared here would come back with the next unrelated edit of that row.
+  const was = cust.journeySheet;
+  const wasStage = was ? journeyFromSheet(was).stage : null;
+  const wasSteps = was ? planProgress(was, { cardFlow }).milestones : [];
   const firstLook = cardFlow && !cust.journeySheet;
   const journeyMoved = cardFlow && !!cust.journeySheet && JSON.stringify(cust.journeySheet) !== JSON.stringify(journeySeen);
   // "forced" is a person choosing the sheet's value for a difference: treat the lead as still matching, so the sheet's state is applied.
@@ -272,35 +280,41 @@ export async function applyProgress(tx: Tx, conn: typeof schema.spreadsheetConne
       if (lead.closedAt) {
         Object.assign(set, { closedAt: null, outcome: null, closureReason: null, convertedAt: null }); said.push("reopened");
         // A reopened lead must not stay at "completed": the sheet's stage wins, otherwise it starts again at the first step.
-        if (!plan.step && lead.followUpStep === "completed") { set.followUpStep = "contact_started"; stepSet = "contact_started"; }
+        // On the first look at a card sheet every old customer reopens at once, so they get no task: hundreds would fall due together.
+        if (!plan.step && lead.followUpStep === "completed") { set.followUpStep = "contact_started"; if (!firstLook) stepSet = "contact_started"; }
       }
       if (plan.status && plan.status !== lead.status) { set.status = plan.status; said.push(`status ${plan.status.replace("_", " ")}`); }
       if (plan.step && plan.step !== lead.followUpStep) { set.followUpStep = plan.step; said.push(STEP_LABEL[plan.step]); }
       if (plan.step && OPEN_STEPS.has(plan.step)) stepSet = plan.step; // also when it equals the default stage: the lead still needs its task
     }
   }
-  for (const m of plan.milestones) if (!lead[m]) { set[m] = now; said.push(m.replace(/At$/, "").replace(/([A-Z])/g, " $1").toLowerCase()); }
+  const newSteps = cardFlow && was && !opts.forced ? plan.milestones.filter((m) => !wasSteps.includes(m)) : plan.milestones;
+  for (const m of newSteps) if (!lead[m]) { set[m] = now; said.push(m.replace(/At$/, "").replace(/([A-Z])/g, " $1").toLowerCase()); }
 
   if (cardFlow) {
     const closedHere = set.closedAt !== undefined ? set.closedAt !== null : !!lead.closedAt;
     // Paid according to the card column, even when the CRM status was changed by hand: a payment is a fact, not an opinion.
-    if (plan.milestones.includes("spendingStartedAt") && !closedHere) {
+    if (newSteps.includes("spendingStartedAt") && !closedHere) {
       if ((set.status ?? lead.status) !== "converted") { set.status = "converted"; said.push("first payment"); }
       if (!lead.convertedAt && !firstLook) set.convertedAt = now;
     }
     if (firstLook || journeyMoved || opts.forced) {
-      const rose = !!journey.stage && rank(journey.stage) > rank(lead.stage);
-      const woke = !firstLook && rose && rank(journey.stage!) >= rank("app_installed") && !isStop(journey.now) && !closedHere;
+      const news = !was || opts.forced || (!!journey.stage && rank(journey.stage) > rank(wasStage ?? "new"));
+      const stage = news ? journey.stage : null;
+      const rose = !!stage && rank(stage) > rank(lead.stage);
+      const woke = !firstLook && rose && rank(stage!) >= rank("app_installed") && !isStop(journey.now) && !closedHere;
       const nowState = woke ? "your_turn" as const : canApply ? journey.now : null;
-      Object.assign(set, await recordJourney(tx, lead, { stage: journey.stage as Stage | null, now: nowState, at: firstLook ? null : now, source: "sheet", actorId: null }));
-      if (journey.review !== null || journeyMoved) set.reviewNote = journey.review;
+      Object.assign(set, await recordJourney(tx, lead, { stage, now: nowState, at: firstLook ? null : now, source: "sheet", actorId: null }));
+      const late = closedHere && !firstLook && rose && rank(stage!) >= rank("card_active") ? `The sheet says they reached “${STAGE_LABEL[stage!]}”, but this lead is closed.` : null;
+      const review = journey.review ?? late;
+      if (review !== null || journeyMoved) set.reviewNote = review;
       // Filled the form but never wrote: someone has to phone them.
-      if (nowState === "call_first" && !closedHere && lead.followUpStep === "contact_started") stepSet = "contact_started";
+      if (nowState === "call_first" && !closedHere && finalOf(set, lead) === "contact_started") stepSet = "contact_started";
     }
   }
 
   // A follow-up stage with an owner needs an open task, or it never shows in the follow-up lists. Due later today, not overdue.
-  const finalStep = (set.followUpStep as string | undefined) ?? lead.followUpStep;
+  const finalStep = finalOf(set, lead);
   const closedNow = set.closedAt !== undefined ? set.closedAt !== null : !!lead.closedAt;
   if (stepSet && ownerId && !closedNow && OPEN_STEPS.has(finalStep)) {
     const [open] = await tx.select({ id: schema.followUpTask.id }).from(schema.followUpTask)
@@ -342,7 +356,7 @@ export async function applyProgress(tx: Tx, conn: typeof schema.spreadsheetConne
     await tx.insert(schema.leadActivity).values({
       leadId: lead.id, workspaceId: conn.workspaceId, type: "synced", actorId: null, summary: `Progress from the sheet: ${said.join(", ")}`,
       data: { status: sourceState.status, step: sourceState.step, closed: sourceState.closed },
-      idempotencyKey: `progress:${lead.id}:${hashRow(r)}`,
+      idempotencyKey: `progress:${lead.id}:${lead.version}:${hashRow(r)}`,
     }).onConflictDoNothing();
   }
   const note = opts.forced ? null : r.progress.notes?.trim();
@@ -391,7 +405,7 @@ async function ingest(
     }
 
     const fresh = chunk.filter((r) => !have.has(r.externalId));
-    const changed = chunk.filter((r) => { const e = have.get(r.externalId); return e && e.hash !== hashRow(r); });
+    const changed = chunk.filter((r) => { const e = have.get(r.externalId); return e && e.hash !== hashRow(r, cardFlow); });
 
     // Possible duplicates: same phone or email already known in this workspace, or earlier in this same batch.
     const phones = [...new Set(fresh.map((r) => r.phoneNorm).filter((x): x is string => !!x))];
@@ -425,7 +439,7 @@ async function ingest(
           email: p.r.email, emailNorm: p.r.emailNorm, source: p.r.source, campaign: p.r.campaign,
           ownerId: p.memberId, followUpStep: "contact_started" as const, nextFollowUpAt: p.due,
           acquiredAt: p.r.acquiredAt ?? now, importedAt: now, connectionId: conn.id, sheetGid: gid, externalId: p.r.externalId,
-          sourceRowHash: hashRow(p.r), sourceRaw: p.r.raw, sourceUrl: `https://docs.google.com/spreadsheets/d/${conn.spreadsheetId}/edit?gid=${gid}`,
+          sourceRowHash: hashRow(p.r, cardFlow), sourceRaw: p.r.raw, sourceUrl: `https://docs.google.com/spreadsheets/d/${conn.spreadsheetId}/edit?gid=${gid}`,
           custom: {
             sheetStatus: p.r.sheetStatus, ownerNameInSheet: p.r.ownerAlias, sheetBase: baseOf(p.r),
             ...(p.r.acquiredAt ? {} : { acquiredDateMissing: true }), ...(p.dup ? { possibleDuplicateOf: p.dup } : {}),
@@ -506,13 +520,13 @@ async function ingest(
           }
         }
         await tx.update(L).set({
-          ...set, sourceRowHash: hashRow(r), sourceRaw: r.raw, lastSyncedAt: now, updatedAt: now, updatedBy: "sheet-sync", version: e.version + (applied.length ? 1 : 0),
+          ...set, sourceRowHash: hashRow(r, cardFlow), sourceRaw: r.raw, lastSyncedAt: now, updatedAt: now, updatedBy: "sheet-sync", version: e.version + (applied.length ? 1 : 0),
           custom: { ...cust, sheetStatus: r.sheetStatus, ownerNameInSheet: r.ownerAlias, sheetBase: newBase },
         }).where(eq(L.id, e.id));
         if (applied.length) {
           await tx.insert(schema.leadActivity).values({
             leadId: e.id, workspaceId: conn.workspaceId, type: "synced", actorId: null, summary: `Updated from the sheet: ${applied.join(", ")}`,
-            idempotencyKey: `sync:${e.id}:${hashRow(r)}`,
+            idempotencyKey: `sync:${e.id}:${e.version}:${hashRow(r)}`,
           }).onConflictDoNothing();
           chunkOut.updated++;
         }

@@ -1,6 +1,7 @@
 import "server-only";
 import { and, desc, eq, ilike, isNotNull, isNull, or, sql, type SQL } from "drizzle-orm";
 import { db, schema } from "@/db";
+import { phoneSearch } from "@/lib/phone";
 import type { Ctx } from "@/lib/session";
 import { parseTabKeys, splitTabKey, tabKey, tabState, visibleTabTitle, type TabState } from "@/lib/tabs";
 
@@ -135,13 +136,12 @@ export async function trackedTabs(c: Ctx): Promise<TabOption[]> {
 /** Newest first. The list page shows 200; the CSV export passes a higher limit. */
 export async function listLeads(c: Ctx, seg: Seg, q: string, tab: string | string[] = "", limit = 200) {
   const search = q.trim();
-  const digits = search.replace(/\D/g, "");
   const where = and(
     scope(c),
     tabFilter(tab),
     segFilter(seg, c.tz),
     search
-      ? or(ilike(L.name, `%${search}%`), ilike(L.company, `%${search}%`), ilike(L.title, `%${search}%`), ilike(L.emailNorm, `%${search.toLowerCase()}%`), digits.length >= 3 ? ilike(L.phoneNorm, `%${digits}%`) : undefined)
+      ? or(ilike(L.name, `%${search}%`), ilike(L.company, `%${search}%`), ilike(L.title, `%${search}%`), ilike(L.emailNorm, `%${search.toLowerCase()}%`), ...phoneSearch(search).map((p) => ilike(L.phoneNorm, `%${p}%`)))
       : undefined,
   );
   return db

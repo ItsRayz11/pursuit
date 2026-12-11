@@ -188,7 +188,9 @@ export async function recordOutcome(ctx: Ctx, i: {
       }
       case "reached":
       case "interested": {
-        if (lead.status === "new" || (i.outcome === "interested" && lead.status !== "proposal_sent" && lead.status !== "converted")) upd.status = i.outcome === "interested" ? "interested" : "contacted";
+        // Someone who had gone quiet and answers now is back where they were, not still "no response".
+        if (i.outcome === "reached" && lead.kind === "client" && lead.status === "no_response") upd.status = rank(lead.stage) >= rank("interested") ? "interested" : "contacted";
+        else if (lead.status === "new" || (i.outcome === "interested" && lead.status !== "proposal_sent" && lead.status !== "converted")) upd.status = i.outcome === "interested" ? "interested" : "contacted";
         if (task) {
           await finishTask(task);
           Object.assign(upd, await advance(tx, ctx, lead, task, anchor, now, s));
@@ -199,6 +201,7 @@ export async function recordOutcome(ctx: Ctx, i: {
         const at = i.nextAt ?? new Date(now.getTime() + 24 * 3_600_000);
         if (at.getTime() < now.getTime() - 60_000) throw new EngineError("Pick a callback time in the future.");
         if (lead.status === "new") upd.status = "contacted";
+        else if (lead.kind === "client" && lead.status === "no_response") upd.status = rank(lead.stage) >= rank("interested") ? "interested" : "contacted";
         const step: Step = task ? (task.step as Step) : lead.followUpStep === "completed" ? "final" : lead.followUpStep;
         if (task) await finishTask(task);
         await createTask(tx, ctx, lead, step, at, { anchor, priority: "high" });
@@ -439,15 +442,19 @@ export async function setMilestone(ctx: Ctx, i: { leadId: string; requestId: str
  * Sets Stage or Now by hand. Going back a stage is allowed here and kept in the history as a correction.
  * "Said no" and "Not a fit" close the lead and cancel its follow-up; choosing anything else opens a closed lead again.
  */
-export async function setJourney(ctx: Ctx, i: { leadId: string; requestId: string; stage?: Stage; now?: Now; reason?: string }) {
+export async function setJourney(ctx: Ctx, i: {
+  leadId: string; requestId: string; stage?: Stage; now?: Now; reason?: string;
+  /** What the form showed when it was opened. A field left as it was is not a change, even when the lead has moved on since. */
+  wasStage?: Stage; wasNow?: Now;
+}) {
   return dbTx.transaction(async (tx) => {
     const lead = await loadLead(tx, ctx, i.leadId);
     const key = `journey:${i.requestId}`;
     if (await seen(tx, lead.id, key)) return { duplicate: true as const };
     if (lead.kind !== "client") throw new EngineError("Stages apply to client leads only.");
     const now = new Date();
-    const toStage = i.stage && i.stage !== lead.stage ? i.stage : undefined;
-    const toNow = i.now && i.now !== lead.nowState ? i.now : undefined;
+    const toStage = i.stage && i.stage !== lead.stage && i.stage !== i.wasStage ? i.stage : undefined;
+    const toNow = i.now && i.now !== lead.nowState && i.now !== i.wasNow ? i.now : undefined;
     if (!toStage && !toNow && !lead.reviewNote) return { duplicate: false as const, unchanged: true as const };
     const upd: LeadUpdate = { reviewNote: null };
     const said: string[] = [];
@@ -470,10 +477,12 @@ export async function setJourney(ctx: Ctx, i: { leadId: string; requestId: strin
     if (toNow) said.push(`Now: ${NOW_LABEL[toNow]}`);
     // Keep the plain status in step, so lists, reports and the sheet agree with the stage.
     const closed = upd.closedAt === undefined ? lead.closedAt : upd.closedAt;
+    const stage = toStage ?? (lead.stage as Stage);
+    const won = rank(stage) >= rank("first_payment");
+    // Paid and later said no is still a conversion, and correcting the stage corrects that too.
+    if (closed && toStage) upd.convertedAt = won ? lead.convertedAt ?? now : null;
     if (!closed) {
-      const stage = toStage ?? (lead.stage as Stage);
-      const won = rank(stage) >= rank("first_payment");
-      upd.status = won ? "converted" : toNow === "gone_quiet" ? "no_response" : rank(stage) >= rank("interested") ? "interested" : stage === "talking" ? "contacted" : "new";
+      upd.status = won ? "converted" : (toNow ?? lead.nowState) === "gone_quiet" ? "no_response" : rank(stage) >= rank("interested") ? "interested" : stage === "talking" ? "contacted" : "new";
       upd.convertedAt = won ? lead.convertedAt ?? now : null;
     }
     Object.assign(upd, await recordJourney(tx, lead, { stage: toStage, now: toNow, at: now, source: "crm", actorId: ctx.userId, reason: i.reason, manual: true }));

@@ -5,7 +5,7 @@ import { db, schema } from "@/db";
 import { DEFAULT_COLUMN_MAP, indexesOf, resolveMap, type ColumnMap } from "@/lib/sheetparse";
 import { buildNewRow, indexRows, planLeadWrites, type Values, type WriteField } from "@/lib/sheetplan";
 import { learnLabels, planProgressWrite, sheetText } from "@/lib/sheetlabels";
-import { stateOf } from "@/lib/sheetprogress";
+import { clean, stateOf } from "@/lib/sheetprogress";
 import { SheetsAccessError, SheetsTransientError, appendRowsApi, readTableApi, serviceAccountConfigured, writeCellsApi } from "@/lib/sheetsapi";
 
 /**
@@ -181,6 +181,9 @@ async function pushProgress(conn: Conn, m: Mapping, opts: { leadId?: string; dea
   for (let i = 0; i < cells.length; i += 400) await writeCellsApi(conn.spreadsheetId, m.sheetGid, cells.slice(i, i + 400), opts.deadline);
   for (const a of after) {
     const patch = { progressBase: stateOf({ status: a.lead.status, followUpStep: a.lead.followUpStep, closedAt: a.lead.closedAt, followUpAttempts: 0, firstContactedAt: null }), sheetProgress: a.seen };
+    // The journey remembers the same cells, so this write is not read back as news from the sheet.
+    const js = (a.lead.custom as { journeySheet?: Record<string, string> } | null)?.journeySheet;
+    if (js) Object.assign(patch, { journeySheet: { ...js, status: clean(a.seen.status), stage: clean(a.seen.stage) } });
     await db.update(L).set({ custom: sql`coalesce(${L.custom}, '{}'::jsonb) || ${JSON.stringify(patch)}::jsonb` }).where(eq(L.id, a.lead.id));
     if (a.wrote) {
       out.updated++;

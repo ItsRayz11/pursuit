@@ -2,6 +2,7 @@ import "server-only";
 import { and, eq, isNull, sql } from "drizzle-orm";
 import { db, schema } from "@/db";
 import type { Ctx } from "@/lib/session";
+import type { Now, Stage } from "@/lib/journey";
 import { normalizePhone } from "@/lib/phone";
 import { normalizeDomain } from "@/lib/signals/normalize";
 import { normalizeWebsiteInput } from "@/lib/url";
@@ -22,6 +23,18 @@ export function readStage(v: string | undefined): { status: Status; outcome?: Ou
   if (/interview|interest|meeting|demo|call booked|screen/.test(s)) return { status: "interested" };
   if (/applied|contacted|reached|sent|emailed|messaged|follow/.test(s)) return { status: "contacted" };
   return { status: "new" };
+}
+
+/** Where an imported client stands. The date is unknown, because the file does not say when it happened. */
+export function journeyOfStatus(status: Status): { stage: Stage; nowState: Now } {
+  switch (status) {
+    case "converted": return { stage: "first_payment", nowState: "your_turn" };
+    case "interested": case "proposal_sent": return { stage: "interested", nowState: "waiting" };
+    case "contacted": return { stage: "talking", nowState: "waiting" };
+    case "not_interested": return { stage: "new", nowState: "said_no" };
+    case "no_response": return { stage: "new", nowState: "gone_quiet" };
+    default: return { stage: "new", nowState: "your_turn" };
+  }
 }
 
 export type ImportReport = { created: number; duplicates: number; skipped: number; errors: string[] };
@@ -61,7 +74,7 @@ export async function importRows(c: Ctx, kind: "client" | "application", rows: I
       email: emailNorm ? r.email!.trim() : null, emailNorm, phoneRaw: r.phone?.trim() || null, phoneNorm,
       company: r.company?.trim() || null, title: r.title?.trim() || null, website, companyDomain: normalizeDomain(website),
       location: r.location?.trim() || null, notes: r.notes?.trim() || null, source: (r.source?.trim() || source).slice(0, 100),
-      status: st.status, outcome: st.outcome ?? null, closedAt: closed ? now : null, followUpStep: closed ? "completed" : "contact_started",
+      status: st.status, ...(kind === "client" ? journeyOfStatus(st.status) : {}), outcome: st.outcome ?? null, closedAt: closed ? now : null, followUpStep: closed ? "completed" : "contact_started",
       ownerId: c.memberId, acquiredAt: now, nextFollowUpAt: closed ? null : new Date(now.getTime() + dueH * 3600e3 + i * 1000),
       createdBy: c.userId, updatedBy: c.userId, custom: { importedRow: i + 2 },
     });
@@ -70,8 +83,11 @@ export async function importRows(c: Ctx, kind: "client" | "application", rows: I
   for (let i = 0; i < values.length; i += 200) {
     const chunk = values.slice(i, i + 200);
     try {
-      const created = await db.insert(L).values(chunk).returning({ id: L.id, due: L.nextFollowUpAt });
+      const created = await db.insert(L).values(chunk).returning({ id: L.id, due: L.nextFollowUpAt, kind: L.kind, stage: L.stage, nowState: L.nowState });
       await db.insert(schema.leadActivity).values(created.map((l) => ({ leadId: l.id, workspaceId: c.workspaceId, type: "imported" as const, actorId: c.userId, summary: `Imported from ${source}`, idempotencyKey: "created" })));
+      const story = created.filter((l) => l.kind === "client").flatMap((l) => [["stage", "new", l.stage], ["now", "your_turn", l.nowState]].filter(([, from, to]) => from !== to)
+        .map(([field, from, to]) => ({ leadId: l.id, workspaceId: c.workspaceId, field, from, to, at: null, source: "import", actorId: c.userId })));
+      if (story.length) await db.insert(schema.leadJourney).values(story);
       const tasks = created.filter((l) => l.due).map((l) => ({ workspaceId: c.workspaceId, leadId: l.id, step: "contact_started" as const, ownerId: c.memberId, dueAt: l.due!, dedupeKey: `${l.id}:contact_started:0` }));
       if (tasks.length) await db.insert(schema.followUpTask).values(tasks).onConflictDoNothing();
       report.created += created.length;

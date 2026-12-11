@@ -32,6 +32,7 @@ export function JourneyPanel({ leadId, stage, now, reviewNote, history, acquired
       {write && (
         <ActionForm action={journeyAction} className="panel" key={`${stage}:${now}:${reviewNote ? 1 : 0}`}>
           <input type="hidden" name="leadId" value={leadId} />
+          <input type="hidden" name="wasStage" value={stage} /><input type="hidden" name="wasNow" value={now} />
           <div className="jform">
             <label className="field"><span>Stage: how far they got</span><select name="stage" defaultValue={stage}>{STAGES.map((s) => <option key={s} value={s}>{STAGE_LABEL[s]}</option>)}</select></label>
             <label className="field"><span>Now: what is happening</span><select name="now" defaultValue={now}>{NOWS.map((n) => <option key={n} value={n}>{NOW_LABEL[n]}</option>)}</select></label>

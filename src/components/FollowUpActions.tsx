@@ -3,7 +3,7 @@ import { useEffect, useState } from "react";
 import { MessageCircle, Phone, ClipboardCheck, Clock } from "lucide-react";
 import { ActionForm, Submit } from "@/components/ActionForm";
 import { assignAction, logOutcomeAction, scheduleAction } from "@/app/(app)/actions";
-import { normalizePhone } from "@/lib/phone";
+import { normalizePhone, telHref } from "@/lib/phone";
 import { noun, resultOptions, type Kind } from "@/lib/labels";
 
 const CHANNELS = [["call", "Call"], ["whatsapp", "WhatsApp"], ["email", "Email"], ["sms", "SMS"], ["other", "Other"]] as const;
@@ -35,7 +35,7 @@ export function QuickActions({ leadId, name, phone, disabled, compact, kind = "c
   const [outcome, setOutcome] = useState<string>("");
   const [when, setWhen] = useState("");
   const [cb, setCb] = useState({ min: "", def: "" });
-  const digits = normalizePhone(phone);
+  const digits = normalizePhone(phone), tel = telHref(phone);
   const launch = (c: string) => {
     const now = Date.now();
     setCb({ min: localInput(new Date(now)), def: localInput(new Date(now + 86400000)) });
@@ -45,7 +45,7 @@ export function QuickActions({ leadId, name, phone, disabled, compact, kind = "c
   return (
     <>
       <div className="acts">
-        {phone && !disabled && <a className="chip" href={`tel:${phone.replace(/[^\d+]/g, "")}`} onClick={() => launch("call")} aria-label={`Call ${name}`}><Phone size={16} />{compact ? "" : "Call"}</a>}
+        {tel && !disabled && <a className="chip" href={tel} onClick={() => launch("call")} aria-label={`Call ${name}`}><Phone size={16} />{compact ? "" : "Call"}</a>}
         {digits && !disabled && <a className="chip" href={`https://wa.me/${digits}`} target="_blank" rel="noopener noreferrer" onClick={() => launch("whatsapp")} aria-label={`WhatsApp ${name}`}><MessageCircle size={16} />{compact ? "" : "WhatsApp"}</a>}
         {!disabled && <button type="button" className="chip primary" onClick={() => launch(channel)}><ClipboardCheck size={16} />Log result</button>}
       </div>

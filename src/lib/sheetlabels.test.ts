@@ -33,6 +33,18 @@ describe("sheet wording", () => {
   });
 });
 
+describe("the team's own words", () => {
+  const own = learnLabels([["Status"], ["📵 No Response"], ["🗣 Contacted"], ["👎 Low Quality"]], 0, "Status", undefined);
+  it("uses the word this sheet has for quiet, contacted and not a fit", () => {
+    expect(desiredCells(crm({ status: "no_response" }), own).status).toBe("📵 No Response");
+    expect(desiredCells(crm({ status: "contacted" }), own).status).toBe("🗣 Contacted");
+    expect(desiredCells(crm({ status: "cold", closed: true, outcome: "invalid" }), own).status).toBe("👎 Low Quality");
+  });
+  it("never adds a word the sheet does not have for not a fit", () => {
+    expect(desiredCells(crm({ status: "cold", closed: true, outcome: "invalid" }), labels).status).toBeNull();
+  });
+});
+
 describe("writing status and stage back", () => {
   const plan = (c: CrmProgress, cells = t0, t = t0) => planProgressWrite({ crm: c, base, t0: t, cells, labels, hasStatusCol: true, hasStageCol: true });
 

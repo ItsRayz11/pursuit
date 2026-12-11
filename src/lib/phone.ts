@@ -14,3 +14,20 @@ export function normalizePhone(raw: string | null | undefined): string | null {
   else if (/^3[0-5]\d{8}$/.test(d) && !raw.trim().startsWith("+")) d = "92" + d;
   return d.length >= 7 ? d : null;
 }
+
+/** The address a "Call" button opens. A number whose country is known is dialled in full; a short local one is dialled as typed. */
+export function telHref(raw: string | null | undefined): string | null {
+  const n = normalizePhone(raw);
+  if (!n || !raw) return null;
+  const intl = /^\s*(\+|00)/.test(raw) || /^92\d{9,10}$/.test(n);
+  return `tel:${intl ? `+${n}` : raw.replace(/\D/g, "")}`;
+}
+
+/** The ways a typed (part of a) number can appear in the stored form: 0300… and +92 0300… are both stored as 92300… */
+export function phoneSearch(q: string): string[] {
+  const d = q.replace(/\D/g, "");
+  if (d.length < 3) return [];
+  const bare = d.replace(/^00/, "");
+  const out = [d, bare.startsWith("920") ? `92${bare.slice(3)}` : bare.replace(/^0/, "")];
+  return [...new Set(out)].filter((x) => x.length >= 2);
+}

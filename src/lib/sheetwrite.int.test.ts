@@ -5,7 +5,7 @@
 import { generateKeyPairSync } from "node:crypto";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 
-const RUN = process.env.INTEGRATION === "1" && !!process.env.DATABASE_URL && !process.env.DATABASE_URL.includes("ep-long-fire");
+const RUN = process.env.INTEGRATION === "1" && /localhost|127\.0\.0\.1/.test(process.env.DATABASE_URL ?? "");
 const d = RUN ? describe : describe.skip;
 
 const HEADER = ["Contacted y", "Status", "Lead Follow Up", "id", "created_time", "campaign_name", "platform", "full_name", "whatsapp_number", "email"];
@@ -125,6 +125,7 @@ d("write-back (database, fake Google)", () => {
     const l = await mkLead(id, { name: "Dee", status: "interested", followUpStep: "h48" }, {
       sheetBase: { name: "Dee", phoneRaw: null, email: null, campaign: null, source: null },
       progressBase: { status: "contacted", step: "h24", closed: false }, sheetProgress: { status: "💬 WhatsApp", stage: "🕒 24H Follow-up" },
+      journeySheet: { status: "whatsapp", stage: "24h follow-up", card: "spending", onboarded: "false" },
     });
     writes = [];
     const r = await write.pushConnection(connId, { leadId: l.id });
@@ -135,6 +136,8 @@ d("write-back (database, fake Google)", () => {
     const c = after.custom as { progressBase: { status: string; step: string }; sheetProgress: { status: string; stage: string } };
     expect(c.progressBase).toMatchObject({ status: "interested", step: "h48" });
     expect(c.sheetProgress).toEqual({ status: "⭐ Interested", stage: "🔄 48H Follow-up" });
+    // Our own write must not come back as a change made in the sheet.
+    expect((after.custom as { journeySheet: unknown }).journeySheet).toEqual({ status: "interested", stage: "48h follow-up", card: "spending", onboarded: "false" });
     writes = [];
     await write.pushConnection(connId, { leadId: l.id });
     expect(writes).toHaveLength(0);

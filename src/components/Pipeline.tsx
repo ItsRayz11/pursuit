@@ -14,7 +14,7 @@ const STATUS_ORDER = ["new", "contacted", "interested", "proposal_sent", "conver
 
 const pct = (a: number, b: number) => (b ? `${Math.round((a / b) * 100)}%` : "–");
 
-/** conic-gradient for the donut; slices overlap in real data (interested vs interested-now), so scale to the sum. */
+/** conic-gradient for the donut. */
 function donut(slices: { n: number; color: string }[], total: number) {
   const sum = slices.reduce((s, x) => s + x.n, 0);
   if (!total || !sum) return "var(--edge)";
@@ -41,14 +41,13 @@ export function Pipeline({ p, compact = false, kind = "client" }: { p: P; compac
     { label: L.dropped, n: p.lostAfterInterest, href: `${base}?seg=lost_interested`, tone: "#ef4444", Icon: XCircle },
     { label: L.lost, n: p.lost, href: `${base}?seg=lost`, tone: "#94a3b8", Icon: MinusCircle },
   ];
+  // Each lead is in exactly one slice, so the parts add up to the total.
   const slices = [
-    { label: "Contacted", n: p.contacted, color: "#2dd4bf" },
-    { label: "Interested", n: p.interestedEver, color: "#facc15" },
-    { label: "Interested Now", n: p.interestedNow, color: "#3b82f6" },
-    { label: "Converted", n: p.converted, color: "#16a34a" },
-    { label: "Lost", n: p.lost, color: "#94a3b8" },
+    { label: L.converted, n: p.converted, color: "#16a34a" },
+    { label: L.interested, n: p.interestedNow, color: "#3b82f6" },
+    { label: L.lost, n: p.lost, color: "#94a3b8" },
   ];
-  slices.push({ label: "Other", n: Math.max(0, p.total - slices.reduce((s, x) => s + x.n, 0)), color: "#e2e8f0" });
+  slices.push({ label: "Still open", n: Math.max(0, p.total - slices.reduce((s, x) => s + x.n, 0)), color: "#2dd4bf" });
   const max = Math.max(1, p.total);
   const stageMap = new Map(p.stages.map((x) => [x.key, x.n]));
   const statusMap = new Map(p.statuses.map((x) => [x.key, x.n]));

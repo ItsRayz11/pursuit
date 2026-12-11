@@ -1,8 +1,9 @@
 import "server-only";
-import { and, eq, inArray, isNull, sql } from "drizzle-orm";
+import { and, eq, inArray, isNull, or, sql } from "drizzle-orm";
 import { fromZonedTime } from "date-fns-tz";
 import { db, schema } from "@/db";
 import { dbTx, type Tx } from "@/db/tx";
+import { cardFlowOf } from "@/lib/journey-db";
 import { normalizePhone } from "@/lib/phone";
 import { parseWorksheet, type ColumnMap, type ParsedRow } from "@/lib/sheetparse";
 import { parseSheetText } from "@/lib/sheetlabels";
@@ -39,8 +40,12 @@ export async function linkAlias(workspaceId: string, userId: string, aliasRaw: s
     }))).onConflictDoNothing();
   }
   // Leads that already sit in a follow-up stage need an open task to show in the follow-up lists. Due later today, never overdue.
+  // "Contact started" is also where every untouched old lead sits, so it counts only when the sheet says so or someone has to phone them;
+  // otherwise linking one name would make hundreds of leads due in the same hour.
   const staged = assigned.length
-    ? await db.select({ id: L.id, step: L.followUpStep }).from(L).where(and(inArray(L.id, assigned.map((a) => a.id)), isNull(L.closedAt), inArray(L.followUpStep, ["contact_started", "h24", "h48", "final"])))
+    ? await db.select({ id: L.id, step: L.followUpStep }).from(L).where(and(inArray(L.id, assigned.map((a) => a.id)), isNull(L.closedAt),
+        or(inArray(L.followUpStep, ["h24", "h48", "final"]), and(eq(L.followUpStep, "contact_started"),
+          or(eq(L.nowState, "call_first"), sql`coalesce(${L.custom}->'sheetProgress'->>'stage', '') <> ''`, sql`${L.acquiredAt} > now() - interval '7 days'`)))))
     : [];
   const due = new Date(Date.now() + 2 * 3600e3);
   for (let i = 0; i < staged.length; i += 200) {
@@ -106,7 +111,9 @@ async function settleProgress(tx: Tx, workspaceId: string, userId: string, c: ty
   const seen = parseSheetText(c.sheetValue ?? "");
   if (choice === "sheet") {
     const [conn] = await tx.select().from(schema.spreadsheetConnection).where(eq(schema.spreadsheetConnection.id, c.connectionId));
-    const row = { sheetStatus: seen.status || null, ownerAlias: null, progress: { stage: seen.stage || null, notes: null, card: null, salesQualified: null, completedMeeting: null, onboarded: null, referralCode: null } } as unknown as ParsedRow;
+    // The card column is part of a card lead's state: without it, choosing the sheet would turn a paying customer back into "interested".
+    const flags = await cardFlowOf(tx, workspaceId) ? ((lead.custom as { sheetFlags?: { cardStatus?: string | null; onboarded?: boolean } } | null)?.sheetFlags ?? {}) : {};
+    const row = { sheetStatus: seen.status || null, ownerAlias: null, progress: { stage: seen.stage || null, notes: null, card: flags.cardStatus ?? null, salesQualified: null, completedMeeting: null, onboarded: flags.onboarded ? "TRUE" : "FALSE", referralCode: null } } as unknown as ParsedRow;
     await applyProgress(tx, conn, lead.id, row, () => ({ memberId: null, unmapped: false }), new Date(), { assigned: 0, progressed: 0 }, { forced: true });
     await tx.insert(schema.leadActivity).values({
       leadId: lead.id, workspaceId, type: "edited", actorId: userId, summary: `Took the sheet's status and follow-up stage after a difference: “${c.crmValue ?? ""}” → “${c.sheetValue ?? ""}”`,

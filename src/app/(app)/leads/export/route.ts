@@ -2,6 +2,9 @@ import { NextResponse } from "next/server";
 import { getCtx } from "@/lib/session";
 import { listLeads, parseSeg, withKind } from "@/lib/leads";
 import { outcomeLabel, statusLabel } from "@/lib/labels";
+import { NOW_LABEL, STAGE_LABEL, type Now, type Stage } from "@/lib/journey";
+import { isCardFlow } from "@/lib/journey-db";
+import { workspaceSettings } from "@/lib/workspace-settings";
 
 export const dynamic = "force-dynamic";
 
@@ -21,9 +24,10 @@ export async function GET(req: Request) {
   const segQ = u.searchParams.get("seg") ?? "all";
   const seg = parseSeg(segQ);
   const rows = await listLeads(c, seg, u.searchParams.get("q") ?? "", u.searchParams.get("tab") ?? "", 50_000);
-  const head = ["Name", "Company", "Role", "Email", "Phone", "Location", "Stage", "Outcome", "Next follow-up", "Owner", "Score", "Tier", "Source", "Added"];
+  const card = kind === "client" && isCardFlow(await workspaceSettings(c.workspaceId));
+  const head = ["Name", "Company", "Role", "Email", "Phone", "Location", "Stage", ...(card ? ["Now"] : []), "Outcome", "Next follow-up", "Owner", "Score", "Tier", "Source", "Added"];
   const lines = [head.join(","), ...rows.map((r) => [
-    r.name, r.company, r.title, r.email, r.phone, r.location, statusLabel(kind, r.status), r.outcome ? outcomeLabel(kind, r.outcome) : "",
+    r.name, r.company, r.title, r.email, r.phone, r.location, ...(card ? [STAGE_LABEL[r.stage as Stage] ?? r.stage, NOW_LABEL[r.nowState as Now] ?? r.nowState] : [statusLabel(kind, r.status)]), r.outcome ? outcomeLabel(kind, r.outcome) : "",
     r.nextFollowUpAt, r.owner, r.score, r.tier, r.source, r.acquiredAt,
   ].map(cell).join(","))];
   const name = `pursuit-${kind === "application" ? "applications" : "leads"}-${new Date().toISOString().slice(0, 10)}.csv`;

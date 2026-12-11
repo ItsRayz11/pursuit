@@ -52,9 +52,25 @@ test("a quiet lead who pays keeps the whole story", async ({ page }) => {
 test("said no stops the follow-ups", async ({ page }) => {
   await page.goto(`/leads/${plain}`);
   expect(await page.getByRole("link", { name: /^WhatsApp/ }).getAttribute("href")).toBe("https://wa.me/923001234567");
+  expect(await page.getByRole("link", { name: /^Call/ }).first().getAttribute("href")).toBe("tel:+923001234567");
   await page.getByLabel("Now: what is happening").selectOption("said_no");
   await page.getByRole("button", { name: "Update journey" }).click();
   await expect(page.getByText("Closed: Not interested")).toBeVisible();
+});
+
+test("a page left open does not undo a newer stage", async ({ page }) => {
+  const [{ id }] = await q<{ id: string }>(`insert into lead(workspace_id,owner_id,name,acquired_at) values($1,$2,'Journey Stale',now()) returning id`, [ws, me]);
+  await page.goto(`/leads/${id}`);
+  await q(`update lead set stage = 'card_active', card_purchased_at = now() where id = $1`, [id]); // the sheet moved it meanwhile
+  await page.getByLabel("Now: what is happening").selectOption("busy");
+  await page.getByRole("button", { name: "Update journey" }).click();
+  await expect.poll(async () => (await q(`select stage, now_state from lead where id = $1`, [id]))[0]).toEqual({ stage: "card_active", now_state: "busy" });
+});
+
+test("the export carries stage and now", async ({ page }) => {
+  const csv = await (await page.request.get("/leads/export?q=Journey%20Check")).text();
+  expect(csv.split("\r\n")[0]).toContain("Stage,Now,Outcome");
+  expect(csv).toContain("Card active,Said no");
 });
 
 test("insights show the typical time to each step", async ({ page }) => {
@@ -66,7 +82,7 @@ test("insights show the typical time to each step", async ({ page }) => {
 for (const [name, width] of [["phone", 375], ["tablet", 768], ["desktop", 1440]] as const)
   test(`fits on a ${name}`, async ({ page }) => {
     await page.setViewportSize({ width, height: 900 });
-    for (const [k, url] of [["lead", `/leads/${quiet}`], ["list", "/leads?seg=all"], ["insights", "/insights?period=30d"]] as const) {
+    for (const [k, url] of [["lead", `/leads/${quiet}`], ["list", "/leads?seg=all"], ["insights", "/insights?period=30d"], ["today", "/"]] as const) {
       await page.goto(url);
       await expect(page.getByRole("heading", { level: 1 })).toBeVisible();
       expect(await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth), `${k} at ${width}`).toBeLessThanOrEqual(0);

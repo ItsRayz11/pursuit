@@ -128,7 +128,7 @@ export async function milestoneAction(_p: R, fd: FormData): Promise<R> {
 }
 
 export async function journeyAction(_p: R, fd: FormData): Promise<R> {
-  const p = z.object({ leadId: uuid, requestId: req, stage: z.enum(STAGES).optional(), now: z.enum(NOWS).optional(), reason: z.string().max(300).optional() }).safeParse(obj(fd));
+  const p = z.object({ leadId: uuid, requestId: req, stage: z.enum(STAGES).optional(), now: z.enum(NOWS).optional(), wasStage: z.enum(STAGES).optional(), wasNow: z.enum(NOWS).optional(), reason: z.string().max(300).optional() }).safeParse(obj(fd));
   if (!p.success) return { error: "Choose a stage and what is happening now." };
   try {
     const ctx = await requireCtx();

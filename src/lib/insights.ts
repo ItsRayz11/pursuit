@@ -2,6 +2,7 @@ import "server-only";
 import { and, asc, eq, inArray, isNull, sql, type SQL } from "drizzle-orm";
 import { db, schema } from "@/db";
 import { everInterested, lost, scope } from "@/lib/leads";
+import { STAGES } from "@/lib/journey";
 import type { Ctx } from "@/lib/session";
 
 const L = schema.lead;
@@ -214,14 +215,18 @@ export type JourneyTime = { label: string; medianDays: number | null; leads: num
 export async function journeyTimes(c: Ctx, f: Filters): Promise<JourneyTime[]> {
   const r = range(f);
   const J = schema.leadJourney;
+  const order = `{${STAGES.join(",")}}`; // a stage that was corrected away no longer counts
   const steps = [["talking", "First conversation"], ["interested", "Interested"], ["card_active", "Card active"], ["first_payment", "First payment"]] as const;
   const firsts = db.select({ leadId: J.leadId, to: J.to, at: sql<Date>`min(${J.at})`.as("first_at") }).from(J)
     .where(and(eq(J.workspaceId, c.workspaceId), eq(J.field, "stage"))).groupBy(J.leadId, J.to).as("firsts");
   const rows = await db.select({
     to: firsts.to, leads: sql<number>`count(*)::int`,
-    med: sql<number | null>`percentile_cont(0.5) within group (order by extract(epoch from (${firsts.at} - ${L.acquiredAt})) / 86400)::float`,
+    med: sql<number | null>`percentile_cont(0.5) within group (order by greatest(0, extract(epoch from (${firsts.at} - ${L.acquiredAt})) / 86400))::float`,
   }).from(firsts).innerJoin(L, eq(L.id, firsts.leadId))
-    .where(leadWhere(c, f, and(inRange(L.acquiredAt, c.tz, r.from, r.to), dated, sql`${firsts.at} >= ${L.acquiredAt}`))).groupBy(firsts.to);
+    .where(leadWhere(c, f, and(inRange(L.acquiredAt, c.tz, r.from, r.to), dated,
+      // A form with only a date is stored at noon, so a chat that morning looks a few hours "earlier". That is day 0, not an error.
+      sql`${firsts.at} >= ${L.acquiredAt} - interval '1 day'`,
+      sql`array_position(${order}::text[], ${L.stage}) >= array_position(${order}::text[], ${firsts.to})`))).groupBy(firsts.to);
   return steps.map(([k, label]) => { const x = rows.find((y) => y.to === k); return { label, medianDays: x?.med ?? null, leads: x?.leads ?? 0 }; });
 }
 
