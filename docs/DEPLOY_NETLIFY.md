@@ -21,7 +21,7 @@ The Neon database `pursuit` is in Singapore. With Ohio functions and a Singapore
 
 Site configuration > Environment variables. Set them in the UI, not in `netlify.toml`: values in the toml file are not available to server functions at runtime.
 
-Use the list in [ENV_CHECKLIST.md](ENV_CHECKLIST.md). The minimum to start:
+Use the list in [.env.example](../.env.example). The minimum to start:
 
 `DATABASE_URL`, `BETTER_AUTH_SECRET`, `BETTER_AUTH_URL`, `TOKEN_ENCRYPTION_KEY`, `CRON_SECRET`, `INGEST_SECRET`, `OWNER_EMAIL`, and `OWNER_CLAIM_SECRET` (32+ random characters) unless email is set up.
 

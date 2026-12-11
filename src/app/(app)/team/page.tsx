@@ -118,7 +118,7 @@ export default async function TeamPage() {
             <select name="memberId" aria-label="Person" defaultValue=""><option value="">Not a team member (unmapped)</option>{activeMembers.map((m) => <option key={m.id} value={m.id}>{m.displayName}</option>)}</select>
             <Submit className="chip primary" pendingText="Saving">Save mapping</Submit>
           </ActionForm>
-          {aliases.length === 0 ? <div className="empty">No names mapped yet. Add Fazal, Bawar, Badar and anyone else you see in the sheet.</div> : aliases.map((a) => (
+          {aliases.length === 0 ? <div className="empty">No names mapped yet. Add Alex, Blake, Casey and anyone else you see in the sheet.</div> : aliases.map((a) => (
             <div key={a.id} className="set-row"><span><b>{a.alias}</b> → {a.memberId ? nameOf.get(a.memberId) ?? "removed member" : <i>unmapped</i>}</span>
               <ActionForm action={aliasDeleteAction}><input type="hidden" name="id" value={a.id} /><Submit className="chip" pendingText="Removing">Remove</Submit></ActionForm></div>))}
         </section>

@@ -5,7 +5,7 @@
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import { testCtx } from "@/test/ctx";
 
-const RUN = process.env.INTEGRATION === "1" && !!process.env.DATABASE_URL && !process.env.DATABASE_URL.includes("ep-long-fire");
+const RUN = process.env.INTEGRATION === "1" && /localhost|127\.0\.0\.1/.test(process.env.DATABASE_URL ?? "");
 const d = RUN ? describe : describe.skip;
 
 const goodHeader = "Contacted y,Status,id,created_time,campaign_name,platform,full_name,whatsapp_number,whatsapp_number,Lead Follow Up,Notes,Card Status,onboarded";
@@ -14,10 +14,10 @@ const today = (() => { const x = new Date(); return `${x.getMonth() + 1}/${x.get
 
 // Tab names as in the real spreadsheet.
 const LIVE = [
-  { gid: "201", title: "Facebook Instant Form - WhatsApp (Fazal)" },
-  { gid: "202", title: "Facebook Instant Form - WhatsApp (Bawar)" },
-  { gid: "203", title: "TikTok Ads (Fazal)" },
-  { gid: "204", title: "TikTok Ads (Bawar)" },
+  { gid: "201", title: "Facebook Instant Form - WhatsApp (Alex)" },
+  { gid: "202", title: "Facebook Instant Form - WhatsApp (Blake)" },
+  { gid: "203", title: "TikTok Ads (Alex)" },
+  { gid: "204", title: "TikTok Ads (Blake)" },
   { gid: "205", title: "NEW --->" },
 ];
 const BAD = new Set(["203", "205"]);
@@ -105,7 +105,7 @@ d("choosing tabs to sync and to view (database)", { timeout: 240_000 }, () => {
       expect(await enabledGids()).toEqual(["201", "202"]);
       expect(r?.warnings?.["203"]).toMatch(/missing/);
       expect(r?.warnings?.["203"]).toContain("Lead ID");
-      expect(r?.message).toContain("“TikTok Ads (Fazal)”");
+      expect(r?.message).toContain("“TikTok Ads (Alex)”");
       expect(r?.message).not.toMatch(/Nothing was connected/);
     });
 
@@ -119,7 +119,7 @@ d("choosing tabs to sync and to view (database)", { timeout: 240_000 }, () => {
       const before = await enabledGids();
       const r = await save.applyTabSelection(ctx, conn(), LIVE, [...before, "203", "205"]);
       expect(r?.error).toMatch(/Nothing changed/);
-      expect(r?.error).toContain("“TikTok Ads (Fazal)”");
+      expect(r?.error).toContain("“TikTok Ads (Alex)”");
       expect(r?.error).toContain("“NEW --->”");
       expect(await enabledGids()).toEqual(before);
     });
@@ -133,7 +133,7 @@ d("choosing tabs to sync and to view (database)", { timeout: 240_000 }, () => {
     it("saving an id-style placeholder name replaces it with the real tab name", async () => {
       await db.update(schema.worksheetMapping).set({ sheetTitle: "Worksheet 201" }).where(orm.and(orm.eq(schema.worksheetMapping.connectionId, connId), orm.eq(schema.worksheetMapping.sheetGid, "201")));
       await save.applyTabSelection(ctx, conn(), LIVE, ["201", "202"]);
-      expect((await maps()).find((m) => m.sheetGid === "201")?.sheetTitle).toBe("Facebook Instant Form - WhatsApp (Fazal)");
+      expect((await maps()).find((m) => m.sheetGid === "201")?.sheetTitle).toBe("Facebook Instant Form - WhatsApp (Alex)");
     });
   });
 
@@ -154,9 +154,9 @@ d("choosing tabs to sync and to view (database)", { timeout: 240_000 }, () => {
     it("lists every tab with its real name and real count, and marks status", async () => {
       const tabs = (await leadsLib.trackedTabs(ctx)).filter((t) => t.connectionId === connId);
       const by = Object.fromEntries(tabs.map((t) => [t.gid, t]));
-      expect(by["201"]).toMatchObject({ title: "Facebook Instant Form - WhatsApp (Fazal)", n: 3, state: "syncing" });
-      expect(by["202"]).toMatchObject({ title: "Facebook Instant Form - WhatsApp (Bawar)", n: 2 });
-      expect(by["204"]).toMatchObject({ title: "TikTok Ads (Bawar)", n: 1 });
+      expect(by["201"]).toMatchObject({ title: "Facebook Instant Form - WhatsApp (Alex)", n: 3, state: "syncing" });
+      expect(by["202"]).toMatchObject({ title: "Facebook Instant Form - WhatsApp (Blake)", n: 2 });
+      expect(by["204"]).toMatchObject({ title: "TikTok Ads (Blake)", n: 1 });
       expect(tabs.some((t) => /^Worksheet \d+$/.test(t.title))).toBe(false);
     });
 
@@ -179,7 +179,7 @@ d("choosing tabs to sync and to view (database)", { timeout: 240_000 }, () => {
     });
     it("rows carry the real tab name, not an id", async () => {
       const r = (await leadsLib.listLeads(ctx, "all", "", key("204"))).filter((l) => l.name.startsWith("Lead 20"));
-      expect(r.map((x) => x.tabTitle)).toEqual(["TikTok Ads (Bawar)"]);
+      expect(r.map((x) => x.tabTitle)).toEqual(["TikTok Ads (Blake)"]);
     });
 
     it("combines with the status filters", async () => {

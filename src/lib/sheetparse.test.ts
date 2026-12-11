@@ -6,7 +6,7 @@ const TZ = "Asia/Karachi";
 const csv = [
   "Contacted y,Status,id,created_time,campaign_name,platform,full_name,whatsapp_number,whatsapp_number",
   ",,111,11/2/2026,camp A,fb,Ayesha Khan,ayesha@example.com,923001234567",
-  "📄 Fazal,⭐ Interested,222,11/3/2026,camp A,ig,\"Bilal, Jr\",0300 7654321,",
+  "📄 Alex,⭐ Interested,222,11/3/2026,camp A,ig,\"Bilal, Jr\",0300 7654321,",
   ",,,,,,,,",
   ",,333,11/3/2026,camp B,fb,,0300000000,",
   ",,111,11/2/2026,camp A,fb,Dup Row,0300111222,",
@@ -36,7 +36,7 @@ describe("sheet url", () => {
     expect(parseSheetUrl(u)).toEqual({ spreadsheetId: "1ExampleExampleExampleExampleExampleExample", gid: "123456789" });
     expect(parseSheetUrl("https://evil.example/spreadsheets/d/abc")).toBeNull();
   });
-  it("cleans owner names", () => expect(cleanAlias("📄 Fazal")).toBe("Fazal"));
+  it("cleans owner names", () => expect(cleanAlias("📄 Alex")).toBe("Alex"));
 });
 
 describe("ids that lost digits", () => {
@@ -75,7 +75,7 @@ describe("worksheet parsing", () => {
     expect(r.rows[1].phoneNorm).toBe("923007654321");
   });
   it("reads the owner alias and keeps the sheet status for display", () => {
-    expect(r.rows[1].ownerAlias).toBe("Fazal");
+    expect(r.rows[1].ownerAlias).toBe("Alex");
     expect(r.rows[1].sheetStatus).toContain("Interested");
   });
   it("reports skipped rows and ignores blank filler rows", () => {
@@ -103,14 +103,14 @@ describe("rows that only hold empty checkboxes", () => {
 
 describe("two columns with the same name", () => {
   const head = ["Channel", "Status", "Status", "id", "created_time", "full_name", "email", "whatsapp_number"];
-  const row = ["Meta", "📄 Fazal", "⭐ Interested", "A1", "11/2/2026", "Test Person", "t@example.com", "+9203001234567"];
+  const row = ["Meta", "📄 Alex", "⭐ Interested", "A1", "11/2/2026", "Test Person", "t@example.com", "+9203001234567"];
   it("reads the owner from the first and the progress from the second", () => {
     const [r] = parseWorksheet([head, row], DEFAULT_COLUMN_MAP, TZ, fromZonedTime).rows;
-    expect(r).toMatchObject({ ownerAlias: "Fazal", sheetStatus: "⭐ Interested", phoneNorm: "923001234567" });
+    expect(r).toMatchObject({ ownerAlias: "Alex", sheetStatus: "⭐ Interested", phoneNorm: "923001234567" });
   });
   it("does not use the owner's name as a status when the status is empty", () => {
     const [r] = parseWorksheet([head, row.with(2, "")], DEFAULT_COLUMN_MAP, TZ, fromZonedTime).rows;
-    expect(r).toMatchObject({ ownerAlias: "Fazal", sheetStatus: null });
+    expect(r).toMatchObject({ ownerAlias: "Alex", sheetStatus: null });
   });
   it("points write-back at the second column, never the owner", () => {
     const m = resolveMap(head, DEFAULT_COLUMN_MAP);

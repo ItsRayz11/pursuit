@@ -2,7 +2,7 @@
  * Regenerates docs/ENV_CHECKLIST.md with a live SET / MISSING status for every variable.
  *   npm run env:status                       -> reads .env.local
  *   npm run env:status -- .env.production    -> any other file (e.g. `vercel env pull .env.production`)
- * Only names and SET/MISSING are written. Values are never printed or saved.
+ * The file stays on your machine (git-ignored). Only names and SET/MISSING are written. Values are never printed or saved.
  */
 import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import { parse } from "dotenv";
@@ -19,7 +19,7 @@ type V = {
 
 const VARS: V[] = [
   // ---- Required ----
-  { name: "DATABASE_URL", need: "required", where: "Vercel", from: "New (Neon project `pursuit`, Singapore)", how: "Neon console > Connection details > pooled URL. Reset the DB password first (it was printed in a session).", why: "Everything: users, jobs, leads, workspaces." },
+  { name: "DATABASE_URL", need: "required", where: "Vercel", from: "New (Neon project `pursuit`, Singapore)", how: "Neon console > Connection details > pooled URL.", why: "Everything: users, jobs, leads, workspaces." },
   { name: "BETTER_AUTH_SECRET", need: "required", where: "Vercel", from: "LeadFlow had one, do NOT reuse", how: "`openssl rand -base64 32` (or PowerShell: [Convert]::ToBase64String((1..32|%{Get-Random -Max 256})))", why: "Signs login sessions." },
   { name: "BETTER_AUTH_URL", need: "required", where: "Vercel", from: "LeadFlow had one (old address)", how: "Your live Pursuit address, e.g. https://pursuit.vercel.app (no trailing slash).", why: "Auth callbacks, invite and reset links." },
   { name: "TOKEN_ENCRYPTION_KEY", need: "required", where: "Vercel", from: "LeadFlow had one / Leads-Gen used SECRETS_ENCRYPTION_KEY (different format, do not reuse)", how: "Generate fresh 32+ random chars. Never change later: saved user API keys become unreadable.", why: "Encrypts API keys people save in Settings." },

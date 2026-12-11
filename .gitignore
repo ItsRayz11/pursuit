@@ -63,3 +63,8 @@ next-env.d.ts
 /workers/telegram/.env
 /workers/telegram/job_posts.json
 /workers/telegram/node_modules
+
+# Internal notes and generated setup status: kept on this PC only (the repo is public)
+/docs/PLAN.md
+/docs/ENV_CHECKLIST.md
+/docs/superpowers/

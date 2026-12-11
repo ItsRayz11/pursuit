@@ -29,6 +29,8 @@ const PROXY_HOST  = process.env.PROXY_HOST            || "";
 const PROXY_PORT  = parseInt(process.env.PROXY_PORT   || "1080");
 
 const EXPORT_SESSION = process.argv.includes("--export-session");
+// Logs of a public repository can be read by anyone: there, print totals only, never channel names or posts.
+const IN_CI = !!process.env.GITHUB_ACTIONS || !!process.env.CI;
 
 // ── Strict Job Keywords ──────────────────────────────────────────────────────
 // Only match posts that are clearly job listings, not general crypto content
@@ -174,14 +176,14 @@ async function main() {
 
     channelCount++;
     const title = entity.title || "Unknown";
-    process.stdout.write(`  📡  ${title} … `);
+    if (!IN_CI) process.stdout.write(`  📡  ${title} … `);
 
     try {
       const messages = await client.getMessages(entity, { limit: 100 });
       const jobPosts = messages.filter(m => m.date >= cutoff && isJobPost(m.message));
 
       if (jobPosts.length > 0) {
-        process.stdout.write(`✅  ${jobPosts.length} job(s)\n`);
+        if (!IN_CI) process.stdout.write(`✅  ${jobPosts.length} job(s)\n`);
         for (const msg of jobPosts) {
           results.push({
             channel:    title,
@@ -194,10 +196,10 @@ async function main() {
           });
         }
       } else {
-        process.stdout.write(`— none\n`);
+        if (!IN_CI) process.stdout.write(`— none\n`);
       }
     } catch {
-      process.stdout.write(`⚠️  skipped\n`);
+      if (!IN_CI) process.stdout.write(`⚠️  skipped\n`);
     }
 
     await new Promise(r => setTimeout(r, 300));
@@ -212,7 +214,7 @@ async function main() {
 
   if (results.length === 0) {
     console.log("No strict job posts found. Try increasing DAYS_BACK or joining more job channels.");
-  } else {
+  } else if (!IN_CI) {
     for (const r of results) {
       console.log(`[${r.date}]  ${r.channel}${r.username ? ` (${r.username})` : ""}`);
       if (r.url) console.log(`🔗  ${r.url}`);

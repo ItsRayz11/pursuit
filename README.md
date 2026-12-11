@@ -76,5 +76,3 @@ database at the start of every run and refuses to run against anything that is n
 - Stored links render only when they are http(s); CSV export guards against formula injection.
 - Google Sheets reads through one shared service account, so a platform admin must approve each workspace and a
   sheet cannot be connected to two workspaces.
-
-Plan and design notes: [docs/PLAN.md](docs/PLAN.md).

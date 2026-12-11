@@ -1,4 +1,4 @@
-// Ported from ItsRayz121/web3-career-hub lib/jobs.ts. Free, no-key public job feeds plus direct ATS boards and public Telegram
+// Ported from the web3-career-hub project lib/jobs.ts. Free, no-key public job feeds plus direct ATS boards and public Telegram
 // channels. Each source is listed in JOB_SOURCES; lib/signals/refresh.ts runs them, records per-source results and stores signals.
 import { createHash } from "node:crypto"
 import { settledItems } from "./normalize"

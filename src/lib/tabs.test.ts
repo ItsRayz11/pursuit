@@ -6,7 +6,7 @@ import { isPlaceholderTitle, parseTabKeys, planTabSave, problemText, splitTabKey
 const CONN = "0b0f1f6e-3a58-4c1d-9a3e-5f1d2b7c9e10";
 
 describe("tab selection plan", () => {
-  const live = ["1", "2", "3", "4"]; // FB Fazal, FB Bawar, TikTok Fazal, NEW
+  const live = ["1", "2", "3", "4"]; // FB Alex, FB Blake, TikTok Alex, NEW
 
   it("keeps ticked syncing tabs, adds newly ticked ones, stops unticked ones", () => {
     expect(planTabSave(["1", "3"], live, ["1", "2"])).toEqual({ stop: ["2"], add: ["3"], keep: ["1"] });
@@ -42,14 +42,14 @@ describe("tab state labels", () => {
 
 describe("tab names", () => {
   it("never shows an internal worksheet id", () => {
-    expect(isPlaceholderTitle("Worksheet 1316863377")).toBe(true);
-    expect(visibleTabTitle("Worksheet 1316863377")).toBe("Untitled tab");
+    expect(isPlaceholderTitle("Worksheet 1234567890")).toBe(true);
+    expect(visibleTabTitle("Worksheet 1234567890")).toBe("Untitled tab");
     expect(visibleTabTitle("")).toBe("Untitled tab");
-    expect(visibleTabTitle("Facebook Instant Form - WhatsApp (Fazal)")).toBe("Facebook Instant Form - WhatsApp (Fazal)");
+    expect(visibleTabTitle("Facebook Instant Form - WhatsApp (Alex)")).toBe("Facebook Instant Form - WhatsApp (Alex)");
   });
   it("names the exact tab and the missing fields in a warning", () => {
-    expect(problemText({ gid: "3", title: "TikTok Ads (Fazal)", reason: "is missing Lead ID (id), Name (full_name)" }))
-      .toBe("“TikTok Ads (Fazal)” is missing Lead ID (id), Name (full_name)");
+    expect(problemText({ gid: "3", title: "TikTok Ads (Alex)", reason: "is missing Lead ID (id), Name (full_name)" }))
+      .toBe("“TikTok Ads (Alex)” is missing Lead ID (id), Name (full_name)");
   });
 });
 
@@ -62,7 +62,7 @@ describe("tab filter keys", () => {
     expect(parseTabKeys("")).toEqual([]);
   });
   it("accepts a bare gid from an older link", () => {
-    expect(parseTabKeys("1316863377")).toEqual(["1316863377"]);
+    expect(parseTabKeys("1234567890")).toEqual(["1234567890"]);
   });
   it("round-trips a key", () => {
     expect(splitTabKey(tabKey(CONN, "55"))).toEqual({ connectionId: CONN, gid: "55" });

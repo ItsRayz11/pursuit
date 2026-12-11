@@ -381,7 +381,7 @@ export const invite = pgTable("invite", {
   createdAt: ts("created_at").notNull().defaultNow(),
 }, (t) => [index("invite_email_idx").on(t.email), uniqueIndex("invite_hash_uq").on(t.tokenHash)]);
 
-// Admin-controlled mapping from names found in the spreadsheet (e.g. "Bawar", "Badar") to team members.
+// Admin-controlled mapping from names found in the spreadsheet (e.g. "Blake", "Casey") to team members.
 export const identityAlias = pgTable("identity_alias", {
   id: id(),
   workspaceId: uuid("workspace_id").notNull().references(() => workspace.id, { onDelete: "cascade" }),

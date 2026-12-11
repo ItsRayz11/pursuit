@@ -110,7 +110,7 @@ export function resolveMap(headers: string[], map: ColumnMap): ColumnMap {
   return ownerHasOwnColumn ? map : { ...map, owner: `${map.sheetStatus}#1`, sheetStatus: `${map.sheetStatus}#2` };
 }
 
-/** Strips emoji, digits and punctuation: "📄 Fazal" -> "Fazal". */
+/** Strips emoji, digits and punctuation: "📄 Alex" -> "Alex". */
 export function cleanAlias(v: string): string {
   return v.replace(/[^\p{L}\p{M}\s'.-]/gu, "").replace(/\s+/g, " ").trim();
 }
