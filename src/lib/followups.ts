@@ -45,7 +45,7 @@ const openBase = () =>
   db.select({
     leadId: L.id, name: L.name, phone: L.phoneRaw, source: L.source, ownerId: L.ownerId, owner: M.displayName,
     leadStep: L.followUpStep, status: L.status, attempts: L.followUpAttempts, lastResult: L.lastResult, priority: L.priority,
-    taskId: T.id, step: T.step, dueAt: T.dueAt, taskAttempts: T.attempts, missedAt: T.firstMissedAt, escalatedAt: T.escalatedAt,
+    taskId: T.id, step: T.step, dueAt: T.dueAt, why: T.notes, taskAttempts: T.attempts, missedAt: T.firstMissedAt, escalatedAt: T.escalatedAt,
   })
     .from(L)
     .leftJoin(T, and(eq(T.leadId, L.id), eq(T.status, "pending")))

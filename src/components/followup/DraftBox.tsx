@@ -1,0 +1,77 @@
+"use client";
+import { useState, useSyncExternalStore } from "react";
+import { MessageCircle, Mic, RefreshCw } from "lucide-react";
+import { ActionForm, Submit } from "@/components/ActionForm";
+import { CopyButton } from "@/components/CopyButton";
+import { draftAction, sentAction } from "@/app/(app)/leads/followup-actions";
+
+/** The message that was opened in WhatsApp and not answered for yet. Kept for this tab, because a phone may reload the page on return. */
+function useOpened(leadId: string) {
+  const key = `wa-open:${leadId}`;
+  const value = useSyncExternalStore(
+    (cb) => { window.addEventListener("wa-open", cb); return () => window.removeEventListener("wa-open", cb); },
+    () => { try { return sessionStorage.getItem(key); } catch { return null; } },
+    () => null,
+  );
+  const set = (v: string | null) => {
+    try { if (v === null) sessionStorage.removeItem(key); else sessionStorage.setItem(key, v); } catch { /* storage blocked: the question is simply not asked */ }
+    window.dispatchEvent(new Event("wa-open"));
+  };
+  return [value, set] as const;
+}
+
+/** One message to check, change and send. Opening WhatsApp proves nothing, so the person is asked afterwards whether it went out. */
+export function DraftBox({ leadId, digits, draft, canDraft }: {
+  leadId: string; digits: string | null; canDraft: boolean;
+  draft: { id: string; text: string; angle: string | null; voice: string | null; needsAnswer: string | null } | null;
+}) {
+  const [text, setText] = useState(draft?.text ?? "");
+  const [own, setOwn] = useState(false);
+  const [opened, setOpened] = useOpened(leadId);
+  const hid = <input type="hidden" name="leadId" value={leadId} />;
+  const ready = text.trim();
+
+  if (opened !== null) return (
+    <ActionForm action={sentAction} className="panel-in" onOk={() => { setOpened(null); setOwn(false); }}>
+      {hid}<input type="hidden" name="draftId" value={draft?.id ?? ""} />
+      <label className="field"><span>Did you send this? If you changed it in WhatsApp, change it here too.</span>
+        <textarea name="text" rows={3} defaultValue={opened} maxLength={2000} required /></label>
+      <div className="acts">
+        <Submit className="chip primary">Yes, sent</Submit>
+        <button type="button" className="chip" onClick={() => { setText(opened); setOwn(true); setOpened(null); }}>Not sent</button>
+      </div>
+    </ActionForm>
+  );
+
+  const writing = Boolean(draft) || own;
+  return (
+    <div className="panel-in">
+      {draft?.needsAnswer && <p className="jreview" role="note"><b>They asked something the offer facts do not cover:</b> {draft.needsAnswer} Add the answer yourself.</p>}
+      {writing && (
+        <label className="field"><span>{draft?.angle ? `Message: ${draft.angle}` : "Message"}</span>
+          <textarea rows={3} value={text} onChange={(e) => setText(e.target.value)} maxLength={2000} /></label>
+      )}
+      <div className="acts">
+        {writing && digits && (
+          <a className="chip primary" aria-disabled={!ready} href={ready ? `https://wa.me/${digits}?text=${encodeURIComponent(ready)}` : undefined} target="_blank" rel="noopener noreferrer" onClick={() => { if (ready) setOpened(ready); }}>
+            <MessageCircle size={16} aria-hidden />Send in WhatsApp
+          </a>
+        )}
+        {writing && !digits && <><CopyButton text={text} /><button type="button" className="chip" disabled={!ready} onClick={() => setOpened(ready)}>I sent it</button></>}
+        {canDraft && (
+          <ActionForm action={draftAction}>{hid}
+            <Submit className={draft ? "chip" : "chip primary"} pendingText="Writing">{draft ? <><RefreshCw size={16} aria-hidden />Another angle</> : "Write a message"}</Submit>
+          </ActionForm>
+        )}
+        {!writing && <button type="button" className="chip" onClick={() => setOwn(true)}>Write it myself</button>}
+      </div>
+      {writing && !digits && <p className="sub">This lead has no phone number. Add one under Details to open WhatsApp from here.</p>}
+      {draft?.voice && (
+        <details className="reveal"><summary><Mic size={16} aria-hidden />Record it yourself</summary>
+          <p>{draft.voice}</p>
+          <div className="acts"><button type="button" className="chip" onClick={() => setOpened(draft.voice!)}>I sent the voice note</button></div>
+        </details>
+      )}
+    </div>
+  );
+}

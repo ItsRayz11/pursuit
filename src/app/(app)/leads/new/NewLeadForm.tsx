@@ -2,6 +2,7 @@
 import Link from "next/link";
 import { LeadLink } from "@/components/LeadLink";
 import { useActionState, useState } from "react";
+import { parseForm } from "@/lib/followup/form";
 import { createLead, type FormState } from "../actions";
 
 type K = "name" | "phone" | "email" | "source" | "campaign" | "ownerId" | "company" | "title" | "website" | "location" | "notes";
@@ -16,6 +17,13 @@ export function NewLeadForm({ owners, me, kind, back }: { owners: { id: string; 
   const bind = (k: K) => ({
     name: k, value: v[k], onChange: (e: React.ChangeEvent<HTMLInputElement | HTMLSelectElement | HTMLTextAreaElement>) => setV({ ...v, [k]: e.target.value }),
   });
+  const [pasted, setPasted] = useState("");
+  const fill = (text: string) => {
+    setPasted(text);
+    // Only what the message contains. A field it says nothing about keeps what was typed.
+    const found = Object.fromEntries(Object.entries(parseForm(text)).filter(([, x]) => x));
+    setV((old) => ({ ...old, ...found }));
+  };
   return (
     <form action={action} className="panel glass" style={{ maxWidth: 640 }}>
       <h2>{app ? "Track an application" : "Add a lead"}</h2>
@@ -38,6 +46,9 @@ export function NewLeadForm({ owners, me, kind, back }: { owners: { id: string; 
         </>
       ) : (
         <>
+          <label className="field"><span>Paste the form message (optional)</span>
+            <textarea rows={3} value={pasted} onChange={(e) => fill(e.target.value)} placeholder="Full name, phone number, email, in any order" />
+            <small className="sub">This fills the fields below. Check them before you save.</small></label>
           <label className="field"><span>Name</span><input type="text" required {...bind("name")} /></label>
           <div className="grid2" style={{ gap: 10 }}>
             <label className="field"><span>Phone or WhatsApp</span><input type="tel" {...bind("phone")} /></label>

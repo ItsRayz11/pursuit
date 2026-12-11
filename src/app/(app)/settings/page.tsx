@@ -1,4 +1,5 @@
 import type { Metadata } from "next";
+import Link from "next/link";
 import { and, eq } from "drizzle-orm";
 import { db, schema } from "@/db";
 import { canManage, requireCtx } from "@/lib/session";
@@ -60,6 +61,13 @@ export default async function SettingsPage() {
           </fieldset>
         </ActionForm>
       </section>
+
+      {ws.milestones && (
+        <section className="panel glass">
+          <div className="panel-head"><h2>Offer facts</h2><Link className="chip" href="/settings/offer">Open offer facts</Link></div>
+          <p className="sub">The terms follow-up messages may mention, with their source and end date.{w.timezone !== "Asia/Karachi" ? ` Follow-ups are timed in ${w.timezone.replace(/_/g, " ")}. If your leads are in Pakistan, change the workspace time zone below.` : ""}</p>
+        </section>
+      )}
 
       <section className="panel glass" id="keys">
         <h2>AI keys</h2>

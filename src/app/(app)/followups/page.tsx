@@ -4,6 +4,8 @@ import { db, schema } from "@/db";
 import { canManage, canWrite, requireCtx } from "@/lib/session";
 import { VIEWS, listCompleted, listFollowUps, ownerStats, viewCounts, type View } from "@/lib/followups";
 import { sweepSoon } from "@/lib/sweep";
+import { isCardFlow } from "@/lib/journey-db";
+import { workspaceSettings } from "@/lib/workspace-settings";
 import { DoneList, TaskList, type DoneRowDTO, type TaskRowDTO } from "@/components/TaskList";
 
 export const dynamic = "force-dynamic";
@@ -19,8 +21,9 @@ export default async function FollowUps({ searchParams }: { searchParams: Promis
   const view = (views.find((v) => v.key === one(sp.view))?.key ?? (mgr ? "overdue" : "mine")) as View;
   const q = one(sp.q), sort = one(sp.sort), ownerId = mgr ? one(sp.owner) : "";
 
-  const [counts, owners] = await Promise.all([
+  const [counts, card, owners] = await Promise.all([
     viewCounts(c),
+    workspaceSettings(c.workspaceId).then(isCardFlow),
     db.select({ id: schema.workspaceMember.id, name: schema.workspaceMember.displayName }).from(schema.workspaceMember)
       .where(and(eq(schema.workspaceMember.workspaceId, c.workspaceId), eq(schema.workspaceMember.active, true))),
   ]);
@@ -30,15 +33,15 @@ export default async function FollowUps({ searchParams }: { searchParams: Promis
   if (view === "completed") {
     const rows = await listCompleted(c, { q, ownerId: ownerId || undefined });
     const dto: DoneRowDTO[] = rows.map((r) => ({ ...r, step: r.step, completedAt: r.completedAt?.toISOString() ?? null }));
-    body = <DoneList rows={dto} kind={c.kind} />;
+    body = <DoneList rows={dto} kind={c.kind} card={card} />;
   } else {
     const rows = await listFollowUps(c, { view, q, sort, ownerId: ownerId || undefined });
     const dto: TaskRowDTO[] = rows.map((r) => ({
       leadId: r.leadId, name: r.name, phone: r.phone, source: r.source, ownerId: r.ownerId, owner: r.owner, step: r.step, leadStep: r.leadStep,
       dueAt: r.dueAt?.toISOString() ?? null, attempts: r.attempts, taskAttempts: r.taskAttempts, missedAt: r.missedAt?.toISOString() ?? null,
-      escalatedAt: r.escalatedAt?.toISOString() ?? null, priority: r.priority, lastResult: r.lastResult,
+      escalatedAt: r.escalatedAt?.toISOString() ?? null, priority: r.priority, lastResult: r.lastResult, why: r.why,
     }));
-    body = <TaskList rows={dto} owners={ownerOpts} canManage={mgr} canWrite={canWrite(c)} selfId={c.memberId} kind={c.kind} />;
+    body = <TaskList rows={dto} owners={ownerOpts} canManage={mgr} canWrite={canWrite(c)} selfId={c.memberId} kind={c.kind} card={card} />;
   }
 
   const href = (v: string, owner = ownerId) => `/followups?view=${v}${q ? `&q=${encodeURIComponent(q)}` : ""}${owner ? `&owner=${owner}` : ""}${sort ? `&sort=${sort}` : ""}`;

@@ -7,8 +7,9 @@ import { db, schema } from "@/db";
 import { dbTx, type Tx } from "@/db/tx";
 import { notify } from "@/lib/notify";
 import { dueFor, readSettings } from "@/lib/schedule";
+import { fit } from "@/lib/followup/timing";
 import { clean, mayApplyProgress, planProgress, stateOf, type ProgressBase } from "@/lib/sheetprogress";
-import { cardFlowOf, isCardFlow, recordJourney } from "@/lib/journey-db";
+import { cardDue, cardFlowOf, isCardFlow, recordJourney } from "@/lib/journey-db";
 import { STAGE_LABEL, journeyFromSheet, isStop, rank } from "@/lib/journey";
 import { sheetText, type Seen } from "@/lib/sheetlabels";
 import { SheetsAccessError, SheetsTransientError, listTabsApi, readTableApi, serviceAccountConfigured } from "@/lib/sheetsapi";
@@ -320,7 +321,8 @@ export async function applyProgress(tx: Tx, conn: typeof schema.spreadsheetConne
     const [open] = await tx.select({ id: schema.followUpTask.id }).from(schema.followUpTask)
       .where(and(eq(schema.followUpTask.leadId, lead.id), eq(schema.followUpTask.status, "pending"))).limit(1);
     if (!open) {
-      const due = new Date(now.getTime() + 2 * 3600e3);
+      const [ws] = await tx.select({ settings: schema.workspace.settings, timezone: schema.workspace.timezone }).from(schema.workspace).where(eq(schema.workspace.id, conn.workspaceId));
+      const due = cardDue(new Date(now.getTime() + 2 * 3600e3), ws);
       const [t] = await tx.insert(schema.followUpTask).values({
         workspaceId: conn.workspaceId, leadId: lead.id, step: finalStep as "contact_started" | "h24" | "h48" | "final", dueAt: due, ownerId,
         priority: "normal", createdBy: "sheet-sync", dedupeKey: `${lead.id}:${finalStep}:sheet`,
@@ -374,6 +376,7 @@ async function ingest(
 ) {
   const now = new Date();
   const cardFlow = isCardFlow(ws.settings);
+  const hours = (d: Date) => (cardFlow ? fit(d, ws.timezone, settings.quiet) : d);
 
   for (let i = 0; i < rows.length; i += CHUNK) {
     if (deadline && Date.now() > deadline) throw new BudgetError("Out of time for this run; the rest is imported on the next run.");
@@ -427,7 +430,7 @@ async function ingest(
       const age = r.acquiredAt ? now.getTime() - r.acquiredAt.getTime() : null;
       const recent = age !== null && age <= RECENT_LEAD_MS && age >= -86_400_000;
       const untouched = !r.sheetStatus;
-      const due = memberId && recent && untouched ? dueFor("contact_started", now, now, settings) : null;
+      const due = memberId && recent && untouched ? hours(dueFor("contact_started", now, now, settings)) : null;
       return { r, id, memberId, due, dup };
     });
 

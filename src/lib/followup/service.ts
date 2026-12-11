@@ -1,0 +1,207 @@
+import "server-only";
+import { createHash } from "node:crypto";
+import { and, asc, desc, eq, isNull, ne, sql } from "drizzle-orm";
+import { db, schema } from "@/db";
+import { dbTx } from "@/db/tx";
+import { generate, type GenerateErr } from "@/lib/ai";
+import { EngineError, applyConversation } from "@/lib/engine";
+import { isCardFlow } from "@/lib/journey-db";
+import { NOW_LABEL, STAGE_LABEL, type Now, type Stage } from "@/lib/journey";
+import { scopeAny } from "@/lib/leads";
+import { dayKey } from "@/lib/schedule";
+import { canManage, canWrite, type Ctx } from "@/lib/session";
+import { workspaceSettings } from "@/lib/workspace-settings";
+import { ANGLE_NUMBERS, pickAngle, type Angle } from "./angles";
+import { parseChat, transcript, type ParsedChat } from "./chat";
+import { checkDraft, tidy } from "./check";
+import { factLine, factsFor, type Fact } from "./facts";
+import { draftPrompt, parseDraft, parseReading, readPrompt, type ChatProfile, type Reading } from "./prompts";
+import { callName, redact, type People } from "./redact";
+
+const L = schema.lead, C = schema.leadConversation, M = schema.leadMessage, F = schema.offerFact;
+type LeadRow = typeof L.$inferSelect;
+export type Fail = { ok: false; error: string; needsKey?: boolean };
+
+/** The lead, when this user may work on it and card steps are on. */
+async function workable(c: Ctx, leadId: string): Promise<LeadRow> {
+  const [l] = /^[0-9a-f-]{36}$/i.test(leadId) ? await db.select().from(L).where(and(scopeAny(c), eq(L.id, leadId))).limit(1) : [];
+  if (!l || !canWrite(c) || !(canManage(c) || l.ownerId === c.memberId)) throw new EngineError("You cannot edit this lead.");
+  if (l.kind !== "client" || !isCardFlow(await workspaceSettings(c.workspaceId))) throw new EngineError("Turn on activation milestones in Settings to use conversations and drafts.");
+  return l;
+}
+
+/** Everyone on our side. Their names must not reach the AI either, and they tell us who wrote what. */
+const team = async (c: Ctx) => (await db.select({ n: schema.workspaceMember.displayName }).from(schema.workspaceMember).where(eq(schema.workspaceMember.workspaceId, c.workspaceId))).map((m) => m.n);
+
+const readText = (l: LeadRow, names: string[], text: string, tz: string, now: Date): ParsedChat => parseChat(text, { leadName: l.name, leadPhone: l.phoneRaw, myNames: names, tz, now });
+const people = (l: Pick<LeadRow, "name" | "company">, names: string[], p?: ParsedChat): People => ({
+  lead: l.name, me: names, company: l.company, others: p?.messages.filter((m) => m.who === "other").map((m) => m.sender),
+});
+
+/* ---------------- conversations ---------------- */
+
+export const MAX_TEXT = 40_000;
+
+/** Saves the text first, then asks the AI what it means. Without an AI answer the person fills in the form by hand. */
+export async function saveConversation(c: Ctx, leadId: string, raw: string): Promise<{ id: string; note: string | null }> {
+  const l = await workable(c, leadId);
+  const text = raw.replace(/\r\n/g, "\n").trim();
+  if (text.length < 3) throw new EngineError("Paste the chat or write what was said.");
+  if (text.length > MAX_TEXT) throw new EngineError("That is too long. Paste the most recent part of the chat.");
+  const textHash = createHash("sha256").update(text.replace(/\s+/g, " ")).digest("hex");
+  const [row] = await db.insert(C).values({ workspaceId: c.workspaceId, leadId: l.id, text, textHash, createdBy: c.userId }).onConflictDoNothing().returning({ id: C.id });
+  if (!row) {
+    const [old] = await db.select({ id: C.id, status: C.status }).from(C).where(and(eq(C.leadId, l.id), eq(C.textHash, textHash)));
+    if (old?.status === "new") return { id: old.id, note: "This text was already added. Check it below." };
+    throw new EngineError("This conversation is already on the lead.");
+  }
+  const note = await readConversation(c, l, row.id, text);
+  return { id: row.id, note };
+}
+
+/** Returns a message when nothing could be read; the conversation stays saved either way. */
+async function readConversation(c: Ctx, l: LeadRow, id: string, text: string): Promise<string | null> {
+  const now = new Date();
+  const names = await team(c);
+  const p = readText(l, names, text, c.tz, now);
+  const q = readPrompt({
+    transcript: redact(transcript(p, text, c.tz), people(l, names, p)), today: `${dayKey(now, c.tz)} (${now.toLocaleDateString("en-US", { weekday: "long", timeZone: c.tz })})`,
+    stage: STAGE_LABEL[l.stage as Stage], now: NOW_LABEL[l.nowState as Now], lastFrom: p.lastFrom,
+  });
+  const r = await generate({ workspaceId: c.workspaceId, userId: c.userId, useCase: "chat_read", system: q.system, prompt: q.prompt, maxTokens: 4000 });
+  if (!r.ok) return `Saved. ${r.error} You can fill in the form below yourself.`;
+  const reading = parseReading(r.text);
+  if (!reading) return "Saved. The answer could not be read, so fill in the form below yourself.";
+  await db.update(C).set({ reading: named(reading, l) }).where(eq(C.id, id));
+  return null;
+}
+
+/** Puts the name back into text a person will read. */
+const named = (r: Reading, l: LeadRow): Reading => {
+  const s = <T extends string | null | undefined>(v: T) => (typeof v === "string" ? v.replaceAll("[NAME]", callName(l.name)) : v) as T;
+  return { ...r, summary: s(r.summary), objection: s(r.objection), handoff: s(r.handoff), wait: r.wait ? { ...r.wait, reason: s(r.wait.reason) } : null };
+};
+
+export async function confirmConversation(c: Ctx, i: { leadId: string; conversationId: string; requestId: string; stage: Stage; now: Now; profile: ChatProfile }) {
+  const l = await workable(c, i.leadId);
+  const [conv] = await db.select({ text: C.text }).from(C).where(and(eq(C.id, i.conversationId), eq(C.leadId, l.id)));
+  if (!conv) throw new EngineError("That conversation is no longer here. Add it again.");
+  return applyConversation(c, { ...i, from: readText(l, await team(c), conv.text, c.tz, new Date()) });
+}
+
+/** Removes the stored text. What was already confirmed on the lead stays. */
+export async function deleteConversation(c: Ctx, leadId: string, id: string) {
+  const l = await workable(c, leadId);
+  await db.delete(C).where(and(eq(C.id, id), eq(C.leadId, l.id)));
+}
+
+/* ---------------- offer facts ---------------- */
+
+export const listFacts = (workspaceId: string) => db.select().from(F).where(eq(F.workspaceId, workspaceId)).orderBy(asc(F.account), asc(F.createdAt));
+const liveFacts = async (c: Ctx, account: string | null | undefined, now: Date) =>
+  factsFor((await listFacts(c.workspaceId)) as Fact[], account ?? null, dayKey(now, c.tz)).map(factLine);
+
+/* ---------------- drafts ---------------- */
+
+type Context = { facts: string[]; said: string; name: string; bhai: boolean };
+const problems = (text: string, angle: string | null, x: Context) => checkDraft(text, { ...x, extra: ANGLE_NUMBERS[angle as Angle] });
+
+async function contextOf(c: Ctx, l: LeadRow, now: Date) {
+  const profile = (l.chatProfile ?? {}) as ChatProfile;
+  const names = await team(c);
+  const [facts, convs, sent] = await Promise.all([
+    liveFacts(c, profile.account, now),
+    db.select({ text: C.text }).from(C).where(and(eq(C.leadId, l.id), eq(C.status, "confirmed"))).orderBy(desc(C.createdAt)).limit(3),
+    db.select().from(M).where(and(eq(M.leadId, l.id), eq(M.status, "sent"))).orderBy(desc(M.sentAt)).limit(12),
+  ]);
+  const said = convs.reverse().map((v) => { const p = readText(l, names, v.text, c.tz, now); return redact(transcript(p, v.text, c.tz, 4000), people(l, names, p)); }).join("\n---\n").slice(-8000);
+  const notes = redact(l.notes ?? "", people(l, names)).slice(0, 1500);
+  return { profile, names, facts, said, notes, sent: sent.reverse(), check: { facts, said: `${said}\n${notes}`, name: callName(l.name), bhai: Boolean(profile.bhai) } satisfies Context };
+}
+
+/** The open draft, unless the offer terms changed since it was written. */
+export async function openDraft(c: Ctx, l: LeadRow) {
+  const [d] = await db.select().from(M).where(and(eq(M.leadId, l.id), eq(M.status, "draft")));
+  if (!d) return null;
+  const x = await contextOf(c, l, new Date());
+  return problems(d.text, d.angle, x.check).length ? null : d;
+}
+
+/** Messages this person wrote or corrected for other leads: examples of their own voice. */
+async function ownVoice(c: Ctx, names: string[], leadId: string): Promise<string[]> {
+  const rows = await db.select({ text: M.text, name: L.name, company: L.company }).from(M).innerJoin(L, eq(L.id, M.leadId))
+    .where(and(eq(M.workspaceId, c.workspaceId), eq(M.createdBy, c.userId), eq(M.status, "sent"), eq(M.edited, true), ne(M.text, ""), ne(M.leadId, leadId)))
+    .orderBy(desc(M.sentAt)).limit(6);
+  return rows.map((r) => redact(r.text, people(r, names)).slice(0, 300));
+}
+
+/**
+ * Writes one draft and stores it as the lead's open draft. The code picks the angle; a draft that breaks a rule gets one more
+ * try with the reasons, and is then refused rather than shown.
+ */
+export async function writeDraft(c: Ctx, leadId: string): Promise<{ ok: true } | Fail | GenerateErr> {
+  const l = await workable(c, leadId);
+  if (l.closedAt) throw new EngineError("This lead is closed. Reopen it first.");
+  const now = new Date();
+  const x = await contextOf(c, l, now);
+  if (x.profile.handoff) throw new EngineError(`Answer this one yourself: ${x.profile.handoff}.`);
+  const since = x.sent.filter((m) => !l.lastReplyAt || (m.sentAt && m.sentAt > l.lastReplyAt));
+  const lastSent = x.sent.at(-1)?.sentAt ?? new Date(0);
+  const tried = await db.select({ angle: M.angle }).from(M).where(and(eq(M.leadId, l.id), sql`${M.status} in ('draft', 'replaced')`, sql`${M.createdAt} > ${lastSent.toISOString()}::timestamptz`,
+    l.lastReplyAt ? sql`${M.createdAt} > ${l.lastReplyAt.toISOString()}::timestamptz` : undefined)).orderBy(asc(M.createdAt));
+  const today = dayKey(now, c.tz);
+  const angle = pickAngle({
+    stage: l.stage, yourTurn: l.nowState === "your_turn" && Boolean(x.said), promisedNow: Boolean(x.profile.promised && x.profile.promised.slice(0, 10) <= today), account: x.profile.account ?? null,
+    unanswered: since.length, used: x.sent.flatMap((m) => (m.angle ? [m.angle as Angle] : [])), skip: tried.flatMap((m) => (m.angle ? [m.angle as Angle] : [])),
+  });
+  const services = (await workspaceSettings(c.workspaceId)).services;
+  const samples = await ownVoice(c, x.names, l.id);
+  const hide = (s: string) => redact(s, people(l, x.names));
+  const profile: ChatProfile = { ...x.profile, summary: x.profile.summary && hide(x.profile.summary), objection: x.profile.objection && hide(x.profile.objection), currentCard: x.profile.currentCard && hide(x.profile.currentCard) };
+
+  let fix: string[] | undefined;
+  const started = Date.now();
+  // The second try needs time left in this request: hosts stop one after about a minute.
+  for (let i = 0; i < 2 && (i === 0 || Date.now() - started < 25_000); i++) {
+    const q = draftPrompt({
+      angle, today, stage: STAGE_LABEL[l.stage as Stage], now: NOW_LABEL[l.nowState as Now], sells: Array.isArray(services) ? services.join(", ") : "", profile, facts: x.facts,
+      conversation: x.said, notes: x.notes, sent: x.sent.filter((m) => m.text).slice(-6).map((m) => hide(m.text).slice(0, 400)), samples, fix,
+    });
+    const r = await generate({ workspaceId: c.workspaceId, userId: c.userId, useCase: "follow_up", system: q.system, prompt: q.prompt, maxTokens: 4000, creative: true });
+    if (!r.ok) return r;
+    const d = parseDraft(r.text);
+    if (!d) { fix = ["Answer with the JSON object only."]; continue; }
+    const fill = (s: string) => tidy(s).replaceAll("[NAME]", x.check.name);
+    const text = fill(d.message);
+    fix = problems(text, angle, x.check);
+    if (fix.length) continue;
+    const voice = fill(d.voice);
+    // The spoken script follows the same rules, apart from the two-line limit. A bad one is left out.
+    const badVoice = !voice || problems(voice, angle, x.check).some((p) => !/two lines/.test(p));
+    await dbTx.transaction(async (tx) => {
+      await tx.select({ id: L.id }).from(L).where(eq(L.id, l.id)).for("update"); // one draft at a time, even on a double tap
+      await tx.update(M).set({ status: "replaced" }).where(and(eq(M.leadId, l.id), eq(M.status, "draft")));
+      await tx.insert(M).values({ workspaceId: c.workspaceId, leadId: l.id, angle, text, voice: badVoice ? null : voice, needsAnswer: d.needsAnswer?.replaceAll("[NAME]", x.check.name) ?? null, createdBy: c.userId });
+    });
+    return { ok: true };
+  }
+  return { ok: false, error: `No safe draft this time. ${fix?.join(" ") ?? ""} Try again, or write the message yourself.` };
+}
+
+/** Everything the lead page shows about conversations and the next message. Reads only. */
+export async function followUpPanel(c: Ctx, l: LeadRow) {
+  const now = new Date();
+  const [convs, draft, names, task, facts] = await Promise.all([
+    db.select().from(C).where(eq(C.leadId, l.id)).orderBy(desc(C.createdAt)).limit(20),
+    openDraft(c, l),
+    team(c),
+    db.select({ dueAt: schema.followUpTask.dueAt, notes: schema.followUpTask.notes }).from(schema.followUpTask).where(and(eq(schema.followUpTask.leadId, l.id), eq(schema.followUpTask.status, "pending"), isNull(schema.followUpTask.completedAt))).limit(1),
+    listFacts(c.workspaceId),
+  ]);
+  const profile = (l.chatProfile ?? {}) as ChatProfile;
+  return {
+    profile, draft, task: task[0] ?? null,
+    facts: { live: factsFor(facts as Fact[], profile.account ?? null, dayKey(now, c.tz)).length, total: facts.length },
+    conversations: convs.map((v) => ({ ...v, reading: v.reading as Reading | null, lastFrom: v.status === "new" ? readText(l, names, v.text, c.tz, now).lastFrom : null })),
+  };
+}

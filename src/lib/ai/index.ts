@@ -5,7 +5,7 @@ import { dbTx } from "@/db/tx";
 import { decryptSecret } from "@/lib/crypto";
 import { AI_PROVIDERS, DEFAULT_MODEL, PROVIDER_LABEL, callProvider, platformKeys, type Provider } from "./providers";
 
-export type UseCase = "cv" | "cover_letter" | "ats" | "apply_kit" | "outreach" | "qualify" | "insight" | "ai_check" | "linkedin" | "chat" | "web_search";
+export type UseCase = "cv" | "cover_letter" | "ats" | "apply_kit" | "outreach" | "qualify" | "insight" | "ai_check" | "linkedin" | "chat" | "web_search" | "chat_read" | "follow_up";
 export type GenerateOk = { ok: true; text: string; provider: Provider; model: string; keySource: "byok" | "platform"; remainingToday: number | null };
 /** Provider errors arrive as raw JSON with request ids. People need one plain sentence. */
 export function friendlyAiError(raw: string): string {

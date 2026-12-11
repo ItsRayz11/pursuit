@@ -2,6 +2,8 @@ import "server-only";
 import { eq } from "drizzle-orm";
 import { schema } from "@/db";
 import type { Tx } from "@/db/tx";
+import { fit } from "@/lib/followup/timing";
+import { readSettings } from "@/lib/schedule";
 import { furthest, type Now, type Stage } from "@/lib/journey";
 
 type Lead = Pick<typeof schema.lead.$inferSelect, "id" | "workspaceId" | "kind" | "stage" | "nowState">;
@@ -12,6 +14,10 @@ export async function cardFlowOf(tx: Tx, workspaceId: string): Promise<boolean> 
   return isCardFlow(w?.s);
 }
 export const isCardFlow = (settings: unknown): boolean => (settings as { milestones?: unknown } | null | undefined)?.milestones === true;
+
+/** Card leads are never due in quiet hours. Other workspaces keep the plain time. */
+export const cardDue = (at: Date, w: { settings: unknown; timezone: string } | undefined): Date =>
+  w && isCardFlow(w.settings) ? fit(at, w.timezone, readSettings(w.settings).quiet) : at;
 
 /**
  * Adds the changes to the lead's history and returns the lead fields to save in the same transaction.

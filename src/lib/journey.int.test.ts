@@ -3,9 +3,18 @@
  * Run with: INTEGRATION=1 npx vitest run src/lib/journey.int.test.ts
  */
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
+import { formatInTimeZone } from "date-fns-tz";
+import { inQuietHours, readSettings } from "@/lib/schedule";
 import { testCtx } from "@/test/ctx";
 
 const d = process.env.INTEGRATION === "1" ? describe : describe.skip;
+
+/** Card-flow settings whose quiet hours run from an hour ago to six hours from now, whatever the time is. */
+const quietNow = () => {
+  const at = (h: number) => formatInTimeZone(new Date(Date.now() + h * 3600e3), "Asia/Karachi", "HH:mm");
+  return { milestones: true, quiet: { enabled: true, start: at(-1), end: at(6) } };
+};
+const isQuiet = (t: Date) => inQuietHours(t, "Asia/Karachi", readSettings(quietNow()).quiet);
 
 d("the journey of a card lead (database)", () => {
   let db: typeof import("@/db").db;
@@ -158,6 +167,16 @@ d("the journey of a card lead (database)", () => {
     expect(await by("Im Three")).toMatchObject({ stage: "new", nowState: "your_turn" });
     expect(await story((await by("Im Three")).id)).toEqual([]);
   });
+
+  it("never makes a file-imported card lead due in quiet hours", async () => {
+    const { importRows } = await import("@/lib/import/run");
+    const set = (settings: object) => db.update(schema.workspace).set({ settings }).where(orm.eq(schema.workspace.id, ctx.workspaceId));
+    await set(quietNow());
+    await importRows(ctx, "client", [{ name: "Im Night" }], "list.csv");
+    await set({ milestones: true });
+    const [l] = await db.select().from(schema.lead).where(orm.and(orm.eq(schema.lead.workspaceId, ctx.workspaceId), orm.eq(schema.lead.name, "Im Night")));
+    expect(isQuiet(l.nextFollowUpAt!)).toBe(false);
+  });
 });
 
 d("the journey read from the sheet (database, Google stubbed)", () => {
@@ -283,6 +302,21 @@ d("the journey read from the sheet (database, Google stubbed)", () => {
     expect((await ops.linkAlias(wsId, uid, "Zed", m.id)).assigned).toBe(2);
     const due = async (n: number) => (await db.select().from(schema.followUpTask).where(orm.eq(schema.followUpTask.leadId, (await lead(n)).id))).length;
     expect([await due(26), await due(27)]).toEqual([0, 1]);
+  });
+
+  it("never makes a lead from the sheet due in quiet hours", async () => {
+    const ops = await import("@/lib/sheetops");
+    const [m] = await db.select().from(schema.workspaceMember).where(orm.eq(schema.workspaceMember.workspaceId, wsId));
+    const [w] = await db.select().from(schema.workspace).where(orm.eq(schema.workspace.id, wsId));
+    const set = (settings: unknown) => db.update(schema.workspace).set({ settings: settings as typeof w.settings, timezone: "Asia/Karachi" }).where(orm.eq(schema.workspace.id, wsId));
+    await set(quietNow());
+    await run(row(28, "📩 Missing Inbox"), row(29, "📩 Missing Inbox").replace("📄 Jay", "📄 Yan"));
+    await ops.linkAlias(wsId, uid, "Yan", m.id);
+    await set(w.settings);
+    for (const n of [28, 29]) {
+      const tasks = await db.select().from(schema.followUpTask).where(orm.eq(schema.followUpTask.leadId, (await lead(n)).id));
+      expect(tasks.map((t) => isQuiet(t.dueAt))).toEqual([false]);
+    }
   });
 
   it("keeps two weeks of sync runs", async () => {

@@ -3,6 +3,7 @@ import { and, eq, isNull, sql } from "drizzle-orm";
 import { db, schema } from "@/db";
 import type { Ctx } from "@/lib/session";
 import type { Now, Stage } from "@/lib/journey";
+import { cardDue } from "@/lib/journey-db";
 import { normalizePhone } from "@/lib/phone";
 import { normalizeDomain } from "@/lib/signals/normalize";
 import { normalizeWebsiteInput } from "@/lib/url";
@@ -54,6 +55,7 @@ export async function importRows(c: Ctx, kind: "client" | "application", rows: I
 
   const report: ImportReport = { created: 0, duplicates: 0, skipped: 0, errors: [] };
   const now = new Date();
+  const [ws] = kind === "client" ? await db.select({ settings: schema.workspace.settings, timezone: schema.workspace.timezone }).from(schema.workspace).where(eq(schema.workspace.id, c.workspaceId)) : [];
   const values: (typeof L.$inferInsert)[] = [];
   for (const [i, r] of rows.entries()) {
     const name = (r.name || r.company || "").trim();
@@ -75,7 +77,7 @@ export async function importRows(c: Ctx, kind: "client" | "application", rows: I
       company: r.company?.trim() || null, title: r.title?.trim() || null, website, companyDomain: normalizeDomain(website),
       location: r.location?.trim() || null, notes: r.notes?.trim() || null, source: (r.source?.trim() || source).slice(0, 100),
       status: st.status, ...(kind === "client" ? journeyOfStatus(st.status) : {}), outcome: st.outcome ?? null, closedAt: closed ? now : null, followUpStep: closed ? "completed" : "contact_started",
-      ownerId: c.memberId, acquiredAt: now, nextFollowUpAt: closed ? null : new Date(now.getTime() + dueH * 3600e3 + i * 1000),
+      ownerId: c.memberId, acquiredAt: now, nextFollowUpAt: closed ? null : cardDue(new Date(now.getTime() + dueH * 3600e3 + i * 1000), ws),
       createdBy: c.userId, updatedBy: c.userId, custom: { importedRow: i + 2 },
     });
   }

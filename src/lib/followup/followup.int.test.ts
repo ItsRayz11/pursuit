@@ -1,0 +1,279 @@
+/**
+ * Conversations, drafts and sent messages against the local test database. The AI provider is mocked: nothing is sent or billed.
+ * Run with: INTEGRATION=1 npx vitest run src/lib/followup
+ */
+import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
+import { formatInTimeZone } from "date-fns-tz";
+import { testCtx } from "@/test/ctx";
+
+const ai = vi.hoisted(() => ({ answers: [] as string[], asked: [] as string[] }));
+vi.mock("@/lib/ai", () => ({
+  generate: vi.fn(async (a: { system: string; prompt: string }) => {
+    ai.asked.push(`${a.system}\n${a.prompt}`);
+    const text = ai.answers.shift();
+    return text === undefined ? { ok: false, error: "No AI key is set up yet." } : { ok: true, text };
+  }),
+}));
+
+const d = process.env.INTEGRATION === "1" ? describe : describe.skip;
+
+d("follow-up messages (database)", () => {
+  let db: typeof import("@/db").db;
+  let schema: typeof import("@/db").schema;
+  let orm: typeof import("drizzle-orm");
+  let eng: typeof import("@/lib/engine");
+  let svc: typeof import("./service");
+  let ctx: import("@/lib/session").Ctx;
+  const uid = `fu-${Date.now()}`;
+  const rid = () => crypto.randomUUID();
+  const DAY = 86400e3;
+
+  beforeAll(async () => {
+    ({ db, schema } = await import("@/db"));
+    orm = await import("drizzle-orm");
+    eng = await import("@/lib/engine");
+    svc = await import("./service");
+    await db.insert(schema.user).values({ id: uid, name: "Sana", email: `${uid}@test.local` });
+    const [w] = await db.insert(schema.workspace).values({ name: "FU", ownerUserId: uid, timezone: "Asia/Karachi", settings: { milestones: true } }).returning();
+    const [m] = await db.insert(schema.workspaceMember).values({ workspaceId: w.id, userId: uid, role: "admin", displayName: "Sana Seller" }).returning();
+    ctx = testCtx({ userId: uid, memberId: m.id, name: "Sana Seller", role: "admin", workspaceId: w.id, tz: "Asia/Karachi" });
+  });
+  afterAll(async () => {
+    if (process.env.INTEGRATION !== "1") return;
+    await db.delete(schema.workspace).where(orm.eq(schema.workspace.id, ctx.workspaceId));
+    await db.delete(schema.user).where(orm.eq(schema.user.id, uid));
+  });
+  beforeEach(() => { ai.answers = []; ai.asked = []; });
+
+  const mk = async (o: Partial<typeof schema.lead.$inferInsert> = {}) => {
+    const [l] = await db.insert(schema.lead).values({ workspaceId: ctx.workspaceId, name: "Imran Example", phoneRaw: "0300 1234567", phoneNorm: "923001234567", company: "Acme Media", ownerId: ctx.memberId, acquiredAt: new Date(), ...o }).returning();
+    await db.insert(schema.followUpTask).values({ workspaceId: ctx.workspaceId, leadId: l.id, step: "contact_started", ownerId: ctx.memberId, dueAt: new Date(), dedupeKey: `${l.id}:contact_started:0` });
+    return l.id;
+  };
+  const get = async (id: string) => (await db.select().from(schema.lead).where(orm.eq(schema.lead.id, id)))[0];
+  const open = (id: string) => db.select().from(schema.followUpTask).where(orm.and(orm.eq(schema.followUpTask.leadId, id), orm.eq(schema.followUpTask.status, "pending")));
+  const messages = (id: string) => db.select().from(schema.leadMessage).where(orm.eq(schema.leadMessage.leadId, id)).orderBy(schema.leadMessage.createdAt);
+  const send = (id: string, text = "Salam", draftId: string | null = null) => eng.recordSent(ctx, { leadId: id, requestId: rid(), text, draftId });
+  const confirm = (id: string, conversationId: string, o: Partial<Parameters<typeof svc.confirmConversation>[1]> = {}) =>
+    svc.confirmConversation(ctx, { leadId: id, conversationId, requestId: rid(), stage: "interested", now: "waiting", profile: {}, ...o });
+  const days = (x: Date | null) => Math.round((x!.getTime() - Date.now()) / DAY);
+
+  it("sends no personal detail to the AI, and puts the name back for the person", async () => {
+    const id = await mk({ notes: "Imran's email is imran@mail.example" });
+    ai.answers = ['{"summary":"[NAME] wants to try it","stage":"interested","now":"your_turn","account":"ad_spender"}'];
+    const { id: conv, note } = await svc.saveConversation(ctx, id, "Sana Seller: Salam Imran\nImran Example: haan, mera number 0300 1234567 hai, imran@mail.example, 0x52908400098527886E0F7030069857D2E4169EE7\nAcme Media ke liye chahiye");
+    expect(note).toBeNull();
+    const [row] = await db.select().from(schema.leadConversation).where(orm.eq(schema.leadConversation.id, conv));
+    expect((row.reading as { summary: string }).summary).toBe("Imran wants to try it");
+    await confirm(id, conv, { now: "your_turn", profile: { summary: "Imran wants to try it", account: "ad_spender" } });
+    ai.answers = ['{"message":"[NAME], card ka setup kahan tak pohancha?","voice":"Salam [NAME], setup mein madad chahiye to batayen"}'];
+    expect(await svc.writeDraft(ctx, id)).toEqual({ ok: true });
+    expect(ai.asked).toHaveLength(2);
+    for (const q of ai.asked) for (const bad of ["Imran", "Example", "Sana", "Seller", "1234567", "mail.example", "0x529", "Acme"]) expect(q).not.toContain(bad);
+    expect((await messages(id))[0]).toMatchObject({ status: "draft", angle: "reply", text: "Imran, card ka setup kahan tak pohancha?" });
+  });
+
+  it("changes nothing on the lead until a person confirms, and works without an AI", async () => {
+    const id = await mk();
+    const before = await get(id);
+    const { id: conv, note } = await svc.saveConversation(ctx, id, "Called. He wants the card next month.");
+    expect(note).toMatch(/Saved.*fill in the form/);
+    expect(await get(id)).toEqual(before);
+    await confirm(id, conv, { now: "busy", profile: { wait: { days: 10, reason: "Waiting for funds" } } });
+    expect(await get(id)).toMatchObject({ stage: "interested", nowState: "busy", status: "interested" });
+    const t = await open(id);
+    expect(t).toHaveLength(1);
+    expect(t[0].notes).toBe("Waiting for funds");
+    expect(days(t[0].dueAt)).toBeGreaterThanOrEqual(9);
+  });
+
+  it("the same paste or the same tap twice is recorded once", async () => {
+    const id = await mk();
+    const { id: conv } = await svc.saveConversation(ctx, id, "Called him.  ok");
+    expect((await svc.saveConversation(ctx, id, "Called him. ok")).id).toBe(conv);
+    await confirm(id, conv);
+    expect((await confirm(id, conv)).duplicate).toBe(true);
+    await expect(svc.saveConversation(ctx, id, "Called him. ok")).rejects.toThrow(/already on the lead/);
+    ai.answers = ['{"message":"Salam, setup mein madad chahiye?"}'];
+    await svc.writeDraft(ctx, id);
+    const [m] = await messages(id);
+    const [a, b] = await Promise.all([send(id, m.text, m.id), send(id, m.text, m.id)]);
+    expect([a.duplicate, b.duplicate].sort()).toEqual([false, true]);
+    expect((await messages(id)).filter((x) => x.status === "sent")).toHaveLength(1);
+    expect((await get(id)).followUpAttempts).toBe(1);
+  });
+
+  it("silence: the gaps grow, the lead goes quiet after two follow-ups, and there is always one next step", async () => {
+    const id = await mk();
+    const gaps: number[] = [], states: string[] = [];
+    for (let i = 0; i < 5; i++) {
+      await send(id, `Message ${i}`);
+      const t = await open(id);
+      expect(t).toHaveLength(1);
+      gaps.push(days(t[0].dueAt)); states.push((await get(id)).nowState);
+    }
+    [2, 3, 5, 11, 30].forEach((g, i) => expect(Math.abs(gaps[i] - g)).toBeLessThanOrEqual(1));
+    expect(states).toEqual(["waiting", "waiting", "waiting", "gone_quiet", "gone_quiet"]);
+    // A reply starts the count again.
+    await eng.recordOutcome(ctx, { leadId: id, requestId: rid(), outcome: "reached", channel: "call" });
+    await send(id, "Again");
+    expect(days((await get(id)).nextFollowUpAt)).toBeLessThanOrEqual(3);
+    expect((await get(id)).nowState).toBe("waiting");
+  });
+
+  it("an old chat brings its unanswered messages with it", async () => {
+    const id = await mk();
+    const day = (n: number) => new Date(Date.now() - n * DAY).toLocaleDateString("en-GB", { timeZone: "Asia/Karachi" });
+    const { id: conv } = await svc.saveConversation(ctx, id, `${day(20)}, 18:00 - Imran Example: interested hoon\n${day(15)}, 18:00 - Sana Seller: Salam\n${day(12)}, 18:00 - Sana Seller: koi sawal?`);
+    await confirm(id, conv);
+    expect((await messages(id)).map((m) => m.status)).toEqual(["sent", "sent"]);
+    expect((await open(id))[0].notes).toBe("No answer to the last 2 messages");
+    expect(days((await get(id)).nextFollowUpAt)).toBeLessThanOrEqual(1); // the third day after the last one has passed
+    expect(days((await get(id)).lastReplyAt)).toBe(-20);
+  });
+
+  it("a lead who said no has no next step and gets no draft, until they write again", async () => {
+    const id = await mk();
+    await send(id);
+    const { id: no } = await svc.saveConversation(ctx, id, "He said no thanks");
+    await confirm(id, no, { now: "said_no", profile: { objection: "Uses another card" } });
+    expect(await open(id)).toHaveLength(0);
+    expect(await get(id)).toMatchObject({ nowState: "said_no", nextFollowUpAt: null, outcome: "not_interested" });
+    await expect(svc.writeDraft(ctx, id)).rejects.toThrow(/closed/);
+    await expect(send(id)).rejects.toThrow(/closed/);
+    const { id: back } = await svc.saveConversation(ctx, id, "He called back, wants it now");
+    await confirm(id, back, { now: "your_turn" });
+    expect(await get(id)).toMatchObject({ nowState: "your_turn", closedAt: null, outcome: null, stage: "interested" });
+    expect(await open(id)).toHaveLength(1);
+    const story = await db.select().from(schema.leadJourney).where(orm.eq(schema.leadJourney.leadId, id));
+    expect(story.map((s) => s.to)).toContain("said_no");
+  });
+
+  it("only live facts reach the AI, and a draft disappears when its fact ends", async () => {
+    const id = await mk({ chatProfile: { account: "ad_spender" } });
+    const fact = { workspaceId: ctx.workspaceId, source: "Deck", confirmedAt: new Date() };
+    const today = new Date().toLocaleDateString("en-CA", { timeZone: "Asia/Karachi" });
+    const [live] = await db.insert(schema.offerFact).values({ ...fact, account: "ad_spender", text: "7% cashback on ads", endsOn: today }).returning();
+    await db.insert(schema.offerFact).values([
+      { ...fact, account: "ad_spender", text: "8% cashback OLD", endsOn: "2020-01-01" }, { ...fact, account: "ad_spender", text: "9% cashback UNSURE", confirmedAt: null }, { ...fact, account: "normal", text: "5% NORMAL" },
+    ]);
+    // The first answer breaks a rule and is tried again with the reason.
+    ai.answers = ['{"message":"Aap ko 9% cashback milega."}', '{"message":"Aap ke ads par 7% cashback hai, try karen?"}'];
+    expect(await svc.writeDraft(ctx, id)).toEqual({ ok: true });
+    expect(ai.asked[0]).toContain("7% cashback on ads");
+    for (const bad of ["OLD", "UNSURE", "NORMAL"]) expect(ai.asked[0]).not.toContain(bad);
+    expect(ai.asked[1]).toContain("It says “9%”");
+    expect((await svc.openDraft(ctx, await get(id)))?.text).toContain("7%");
+    await db.update(schema.offerFact).set({ endsOn: "2020-01-01" }).where(orm.eq(schema.offerFact.id, live.id));
+    expect(await svc.openDraft(ctx, await get(id))).toBeNull();
+    // Two bad answers in a row: nothing is shown.
+    ai.answers = ['{"message":"Aap ko 9% cashback milega."}', '{"message":"Cashback milega."}'];
+    expect(await svc.writeDraft(ctx, id)).toMatchObject({ ok: false, error: expect.stringMatching(/No safe draft/) });
+  });
+
+  it("another angle is a different point, and a USDT question is left to a person", async () => {
+    const id = await mk({ stage: "interested", nowState: "waiting" });
+    for (let i = 0; i < 3; i++) { ai.answers = [`{"message":"Salam ${"abc"[i]}"}`]; await svc.writeDraft(ctx, id); }
+    const all = await messages(id);
+    expect(new Set(all.map((m) => m.angle)).size).toBe(3);
+    expect(all.filter((m) => m.status === "draft")).toHaveLength(1);
+    const { id: conv } = await svc.saveConversation(ctx, id, "Asks whether we sell USDT");
+    await confirm(id, conv, { now: "your_turn", profile: { handoff: "Wants to buy USDT" } });
+    await expect(svc.writeDraft(ctx, id)).rejects.toThrow(/Answer this one yourself: Wants to buy USDT/);
+  });
+
+  it("learns a person's wording from what they changed, without other leads' names", async () => {
+    const a = await mk({ name: "Bilal Sample" }), b = await mk();
+    await send(a, "Bilal kya scene hai setup ka");
+    ai.answers = ['{"message":"Salam, setup ho gaya?"}'];
+    await svc.writeDraft(ctx, b);
+    expect(ai.asked[0]).toContain("[NAME] kya scene hai setup ka");
+    expect(ai.asked[0]).not.toContain("Bilal");
+  });
+
+  it("keeps people out of other people's leads and other workspaces", async () => {
+    const id = await mk();
+    const { id: conv } = await svc.saveConversation(ctx, id, "Private talk");
+    const bd = { ...ctx, role: "bd" as const, memberId: rid() };
+    const viewer = { ...ctx, role: "viewer" as const };
+    const elsewhere = { ...ctx, workspaceId: rid() };
+    for (const c of [bd, viewer, elsewhere]) {
+      await expect(svc.saveConversation(c, id, "Hello there")).rejects.toThrow(/cannot edit/);
+      await expect(svc.writeDraft(c, id)).rejects.toThrow(/cannot edit/);
+      await expect(svc.deleteConversation(c, id, conv)).rejects.toThrow(/cannot edit/);
+      await expect(eng.recordSent(c, { leadId: id, requestId: rid(), text: "x" })).rejects.toThrow();
+    }
+    const other = await mk();
+    await expect(confirm(other, conv)).rejects.toThrow(/no longer here/); // a conversation belongs to its own lead
+    await svc.deleteConversation(ctx, id, conv);
+    expect(await db.select().from(schema.leadConversation).where(orm.eq(schema.leadConversation.id, conv))).toHaveLength(0);
+  });
+
+  const local = (d: Date) => formatInTimeZone(d, "Asia/Karachi", "yyyy-MM-dd'T'HH:mm");
+  const minutesOff = (x: Date | null, y: Date) => Math.abs(x!.getTime() - y.getTime()) / 60e3;
+
+  it("answering before the time they asked for keeps that time", async () => {
+    const id = await mk(), at = new Date(Date.now() + 3 * 3600e3);
+    const { id: conv } = await svc.saveConversation(ctx, id, "He said call me in three hours");
+    await confirm(id, conv, { now: "busy", profile: { promised: local(at) } });
+    await send(id, "Theek hai");
+    expect(minutesOff((await get(id)).nextFollowUpAt, at)).toBeLessThanOrEqual(1);
+    // Writing at that time settles it.
+    await db.update(schema.lead).set({ chatProfile: { promised: local(new Date(Date.now() + 5 * 60e3)) } }).where(orm.eq(schema.lead.id, id));
+    await send(id, "Salam");
+    expect(days((await get(id)).nextFollowUpAt)).toBeGreaterThanOrEqual(1);
+    expect((await get(id)).chatProfile).toMatchObject({ promised: null });
+  });
+
+  it("a callback logged after a call survives the next message, and settles a question left to a person", async () => {
+    const id = await mk({ chatProfile: { handoff: "Wants to buy USDT" } }), at = new Date(Date.now() + 4 * DAY);
+    await eng.recordOutcome(ctx, { leadId: id, requestId: rid(), outcome: "callback_requested", channel: "call", nextAt: at });
+    expect((await get(id)).chatProfile).toMatchObject({ handoff: null, promised: local(at) });
+    expect((await open(id))[0].notes).toBe("They asked for this time");
+    await send(id, "Ji zaroor");
+    expect(minutesOff((await get(id)).nextFollowUpAt, at)).toBeLessThanOrEqual(1);
+  });
+
+  it("setting Now to Your turn by hand makes the lead due soon", async () => {
+    const id = await mk({ chatProfile: { wait: { days: 20, reason: "Travelling" } } });
+    await send(id); await send(id);
+    await eng.setJourney(ctx, { leadId: id, requestId: rid(), now: "your_turn" });
+    const t = await open(id);
+    expect(t).toHaveLength(1);
+    expect(t[0].notes).toMatch(/waiting for an answer/);
+    expect(t[0].dueAt.getTime() - Date.now()).toBeLessThan(0.75 * DAY);
+    expect((await get(id)).nextFollowUpAt).toEqual(t[0].dueAt);
+  });
+
+  it("the plain status follows when a lead goes quiet", async () => {
+    const id = await mk({ stage: "interested", status: "interested" });
+    for (let i = 0; i < 4; i++) await send(id);
+    expect(await get(id)).toMatchObject({ nowState: "gone_quiet", status: "no_response" });
+    const old = await mk({ stage: "interested", status: "no_response", nowState: "gone_quiet" }); // from the sheet, nothing recorded here
+    await send(old);
+    expect(await get(old)).toMatchObject({ nowState: "gone_quiet", status: "no_response" });
+    const paid = await mk({ stage: "first_payment", status: "converted" });
+    for (let i = 0; i < 4; i++) await send(paid);
+    expect(await get(paid)).toMatchObject({ nowState: "gone_quiet", status: "converted" });
+    const phoned = await mk();
+    for (let i = 0; i < 2; i++) await eng.recordOutcome(ctx, { leadId: phoned, requestId: rid(), outcome: "no_answer", channel: "call" });
+    expect(await get(phoned)).toMatchObject({ nowState: "gone_quiet", status: "no_response" });
+  });
+
+  it("a missed call keeps the reason for the follow-up", async () => {
+    const id = await mk();
+    await send(id);
+    await eng.recordOutcome(ctx, { leadId: id, requestId: rid(), outcome: "no_answer", channel: "call" });
+    expect((await open(id))[0].notes).toBe("No answer to the last message yet");
+  });
+
+  it("is never due at night", async () => {
+    const { localMinutes } = await import("@/lib/schedule");
+    for (let i = 0; i < 4; i++) {
+      const id = await mk();
+      if (i % 2) await send(id); else await eng.recordOutcome(ctx, { leadId: id, requestId: rid(), outcome: "no_answer", channel: "call" });
+      const m = localMinutes((await get(id)).nextFollowUpAt!, "Asia/Karachi");
+      expect(m).toBeGreaterThanOrEqual(7 * 60); expect(m).toBeLessThan(22 * 60);
+    }
+  });
+});

@@ -75,15 +75,15 @@ export function QuickActions({ leadId, name, phone, disabled, compact, kind = "c
 
 const PRESETS = [["+4 h", 4], ["Tomorrow", 24], ["+48 h", 48]] as const;
 
-export function RescheduleButton({ leadId, name, disabled }: { leadId: string; name: string; disabled?: boolean }) {
+export function RescheduleButton({ leadId, name, disabled, label = "Reschedule" }: { leadId: string; name: string; disabled?: boolean; label?: string }) {
   const [open, setOpen] = useState(false);
   const [iso, setIso] = useState("");
   if (disabled) return null;
   return (
     <>
-      <button type="button" className="chip" onClick={() => setOpen(true)} aria-label={`Reschedule ${name}`}><Clock size={16} />Reschedule</button>
+      <button type="button" className="chip" onClick={() => setOpen(true)} aria-label={`${label} ${name}`}><Clock size={16} />{label}</button>
       {open && (
-        <Sheet title={`Reschedule: ${name}`} onClose={() => setOpen(false)}>
+        <Sheet title={`${label}: ${name}`} onClose={() => setOpen(false)}>
           <ActionForm action={scheduleAction} className="panel" onOk={() => setOpen(false)}>
             <input type="hidden" name="leadId" value={leadId} />
             <div className="opt">{PRESETS.map(([l, h]) => <button key={l} type="button" className="chip" onClick={() => setIso(new Date(Date.now() + h * 3600000).toISOString())}>{l}</button>)}</div>

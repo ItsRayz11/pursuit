@@ -129,7 +129,7 @@ d("follow-up engine (database)", () => {
     expect(inKarachiToday).toBe(true);
 
     const countToday = async (tz: string) => {
-      const q = await db.execute(sql`select count(*)::int n from lead where workspace_id = ${ctx.workspaceId} and (acquired_at at time zone ${tz})::date = (now() at time zone ${tz})::date`);
+      const q = await db.execute(sql`select count(*)::int n from lead where workspace_id = ${ctx.workspaceId} and kind = 'client' and merged_into_id is null and (acquired_at at time zone ${tz})::date = (now() at time zone ${tz})::date`);
       return (q.rows[0] as { n: number }).n;
     };
     const karachi = await leads.overviewMetrics({ ...ctx, tz: "Asia/Karachi" });

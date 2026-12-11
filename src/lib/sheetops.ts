@@ -3,7 +3,7 @@ import { and, eq, inArray, isNull, or, sql } from "drizzle-orm";
 import { fromZonedTime } from "date-fns-tz";
 import { db, schema } from "@/db";
 import { dbTx, type Tx } from "@/db/tx";
-import { cardFlowOf } from "@/lib/journey-db";
+import { cardDue, cardFlowOf } from "@/lib/journey-db";
 import { normalizePhone } from "@/lib/phone";
 import { parseWorksheet, type ColumnMap, type ParsedRow } from "@/lib/sheetparse";
 import { parseSheetText } from "@/lib/sheetlabels";
@@ -47,7 +47,8 @@ export async function linkAlias(workspaceId: string, userId: string, aliasRaw: s
         or(inArray(L.followUpStep, ["h24", "h48", "final"]), and(eq(L.followUpStep, "contact_started"),
           or(eq(L.nowState, "call_first"), sql`coalesce(${L.custom}->'sheetProgress'->>'stage', '') <> ''`, sql`${L.acquiredAt} > now() - interval '7 days'`)))))
     : [];
-  const due = new Date(Date.now() + 2 * 3600e3);
+  const [ws] = await db.select({ settings: schema.workspace.settings, timezone: schema.workspace.timezone }).from(schema.workspace).where(eq(schema.workspace.id, workspaceId));
+  const due = cardDue(new Date(Date.now() + 2 * 3600e3), ws);
   for (let i = 0; i < staged.length; i += 200) {
     const made = await db.insert(schema.followUpTask).values(staged.slice(i, i + 200).map((x) => ({
       workspaceId, leadId: x.id, step: x.step as "contact_started" | "h24" | "h48" | "final", dueAt: due, ownerId: m.id,

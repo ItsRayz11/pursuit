@@ -58,4 +58,6 @@ const STEP: Record<Kind, Record<string, string>> = {
   client: { contact_started: "First contact", h24: "24H follow-up", h48: "48H follow-up", final: "Final follow-up", completed: "Sequence complete" },
   application: { contact_started: "Applied", h24: "First nudge", h48: "Second nudge", final: "Last nudge", completed: "Nudges done" },
 };
-export const stepLabel = (kind: Kind, s: string) => STEP[kind][s] ?? s.replace(/_/g, " ");
+/** `card`: card leads are timed by their conversation, so the hour-based names would be wrong. */
+export const stepLabel = (kind: Kind, s: string, card = false) =>
+  card && kind === "client" && s !== "completed" ? (s === "contact_started" ? "First contact" : "Follow-up") : STEP[kind][s] ?? s.replace(/_/g, " ");

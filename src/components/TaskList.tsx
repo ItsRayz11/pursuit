@@ -10,6 +10,8 @@ export type TaskRowDTO = {
   leadId: string; name: string; phone: string | null; source: string | null; ownerId: string | null; owner: string | null;
   step: string | null; leadStep: string; dueAt: string | null; attempts: number; taskAttempts: number | null;
   missedAt: string | null; escalatedAt: string | null; priority: string; lastResult: string | null;
+  /** Why the follow-up is due, when someone or something said so. */
+  why?: string | null;
 };
 export type DoneRowDTO = { leadId: string; name: string; owner: string | null; step: string; outcome: string | null; channel: string | null; completedAt: string | null; notes: string | null };
 
@@ -32,8 +34,8 @@ function Due({ r, now }: { r: TaskRowDTO; now: number }) {
   );
 }
 
-export function TaskList({ rows, owners, canManage, canWrite, selfId, kind = "client" }: {
-  rows: TaskRowDTO[]; owners: { id: string; name: string }[]; canManage: boolean; canWrite: boolean; selfId: string; kind?: Kind;
+export function TaskList({ rows, owners, canManage, canWrite, selfId, kind = "client", card = false }: {
+  rows: TaskRowDTO[]; owners: { id: string; name: string }[]; canManage: boolean; canWrite: boolean; selfId: string; kind?: Kind; card?: boolean;
 }) {
   const [sel, setSel] = useState<string[]>([]);
   const [now] = useState(() => Date.now());
@@ -55,7 +57,7 @@ export function TaskList({ rows, owners, canManage, canWrite, selfId, kind = "cl
             {canManage && <td><input className="chk" type="checkbox" aria-label={`Select ${r.name}`} checked={sel.includes(r.leadId)} onChange={() => toggle(r.leadId)} /></td>}
             <td><LeadLink id={r.leadId} style={{ color: "inherit", textDecoration: "none" }}><b>{r.name}</b><div className="sub num">{r.phone}</div></LeadLink></td>
             <td>{canManage ? <AssignControl leadId={r.leadId} ownerId={r.ownerId} owners={owners} /> : r.owner ?? <span className="pill crit">Unassigned</span>}</td>
-            <td>{stepLabel(kind, r.step ?? r.leadStep)}</td>
+            <td>{stepLabel(kind, r.step ?? r.leadStep, card)}{r.why && <div className="sub why-cell">{r.why}</div>}</td>
             <td><Due r={r} now={now} /></td>
             <td className="num">{r.attempts}</td>
             <td>{canAct(r) ? <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}><QuickActions leadId={r.leadId} name={r.name} phone={r.phone} kind={kind} compact /><RescheduleButton leadId={r.leadId} name={r.name} /></div> : <span className="sub">View only</span>}</td>
@@ -65,7 +67,7 @@ export function TaskList({ rows, owners, canManage, canWrite, selfId, kind = "cl
       <div className="cards m">{rows.map((r) => (
         <article key={r.leadId} className={`lead ${r.dueAt && new Date(r.dueAt).getTime() < now ? "overdue" : ""}`}>
           <div className="lead-top">
-            <LeadLink id={r.leadId} style={{ color: "inherit", textDecoration: "none" }}><b>{r.name}</b><div className="sub">{stepLabel(kind, r.step ?? r.leadStep)} · {r.owner ?? "Unassigned"}</div></LeadLink>
+            <LeadLink id={r.leadId} style={{ color: "inherit", textDecoration: "none" }}><b>{r.name}</b><div className="sub">{stepLabel(kind, r.step ?? r.leadStep, card)} · {r.owner ?? "Unassigned"}</div>{r.why && <div className="sub">{r.why}</div>}</LeadLink>
             <Due r={r} now={now} />
           </div>
           {canAct(r) && <div className="acts"><QuickActions leadId={r.leadId} name={r.name} phone={r.phone} kind={kind} /><RescheduleButton leadId={r.leadId} name={r.name} /></div>}
@@ -93,13 +95,13 @@ export function TaskList({ rows, owners, canManage, canWrite, selfId, kind = "cl
   );
 }
 
-export function DoneList({ rows, kind = "client" }: { rows: DoneRowDTO[]; kind?: Kind }) {
+export function DoneList({ rows, kind = "client", card = false }: { rows: DoneRowDTO[]; kind?: Kind; card?: boolean }) {
   if (!rows.length) return <div className="empty">Nothing completed yet. Log a result and it appears here.</div>;
   return (
     <div className="queue">{rows.map((r, i) => (
       <article key={i} className="lead">
         <div className="lead-top">
-          <LeadLink id={r.leadId} style={{ color: "inherit", textDecoration: "none" }}><b>{r.name}</b><div className="sub">{stepLabel(kind, r.step)} · {r.owner ?? "Unassigned"} · {r.channel ?? "n/a"}</div></LeadLink>
+          <LeadLink id={r.leadId} style={{ color: "inherit", textDecoration: "none" }}><b>{r.name}</b><div className="sub">{stepLabel(kind, r.step, card)} · {r.owner ?? "Unassigned"} · {r.channel ?? "n/a"}</div></LeadLink>
           <span className="pill ok">{r.outcome ? resultLabel(kind, r.outcome) : "Done"}</span>
         </div>
         {r.notes && <p className="sub" style={{ margin: 0 }}>{r.notes}</p>}

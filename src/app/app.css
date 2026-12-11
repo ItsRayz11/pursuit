@@ -154,3 +154,25 @@ details[open]>summary .chev{transform:rotate(180deg)}
 .bubble.assistant{justify-self:start}
 .chat-form{display:flex;flex-wrap:wrap;gap:10px;align-items:flex-end}
 .chat-form .grow{flex:1 1 280px}
+
+/* ---------- Follow-up messages, conversations and offer facts ---------- */
+.panel-in{display:grid;gap:12px;min-width:0}
+#next p,#conversations p,.panel-in p,.offer p{margin:0}
+.panel-in h3{font-size:15px;margin:0}
+.split{border-top:1px solid var(--edge);padding-top:16px;margin-top:4px;display:grid;gap:12px;min-width:0}
+.why{margin:0;font-size:14px;line-height:1.5}
+.reveal>summary{display:inline-flex;align-items:center;gap:6px;min-height:44px;cursor:pointer;font-weight:600;font-size:13px;color:var(--accent);list-style:none}
+.reveal>summary::-webkit-details-marker{display:none}
+.reveal>summary::after{content:"";width:6px;height:6px;border:solid currentColor;border-width:0 1.5px 1.5px 0;transform:translateY(-2px) rotate(45deg);margin-left:4px}
+.reveal[open]>summary::after{transform:translateY(1px) rotate(-135deg)}
+.panel-in .reveal p,#conversations .reveal p{margin:0 0 8px}
+.chat{font-size:13.5px;max-height:280px;overflow:auto;overflow-wrap:anywhere}
+.chats li{align-items:flex-start;flex-wrap:wrap}
+.chats li>div{flex:1 1 220px;min-width:0}
+.chip[aria-disabled=true]{opacity:.55;pointer-events:none}
+.checkline{display:flex;align-items:center;gap:10px;min-height:44px;font-size:13.5px;cursor:pointer}
+.fact{display:grid;gap:4px;padding:16px 0 8px;border-top:1px solid var(--edge);min-width:0}
+.fact:first-of-type{border-top:0}
+.fact-top{display:flex;flex-wrap:wrap;justify-content:space-between;gap:8px;align-items:flex-start}
+.fact-top p{margin:0;font-weight:600;overflow-wrap:anywhere;flex:1 1 220px}
+.why-cell{white-space:normal;max-width:220px}

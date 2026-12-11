@@ -210,6 +210,9 @@ export const lead = pgTable("lead", {
   stage: text("stage").notNull().default("new"),
   nowState: text("now_state").notNull().default("your_turn"),
   reviewNote: text("review_note"), // why a person should look at this lead, e.g. the sheet contradicts itself
+  // From the lead's conversations (lib/followup). Messages sent after lastReplyAt are still unanswered.
+  lastReplyAt: ts("last_reply_at"),
+  chatProfile: jsonb("chat_profile").notNull().default({}),
   outcome: outcomeEnum("outcome"), // set only when closed
   closureReason: text("closure_reason"),
   closedAt: ts("closed_at"),

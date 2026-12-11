@@ -1,5 +1,6 @@
 import "server-only";
-import { and, count, eq, isNull } from "drizzle-orm";
+import { and, count, eq, gt, isNull, max } from "drizzle-orm";
+import { formatInTimeZone } from "date-fns-tz";
 import { schema } from "@/db";
 import { dbTx, type Tx } from "@/db/tx";
 import type { Ctx } from "@/lib/session";
@@ -8,11 +9,16 @@ import {
   dueFor, nextStep, readSettings, retryAt, type Settings, type Step,
 } from "@/lib/schedule";
 import { cardFlowOf, recordJourney } from "@/lib/journey-db";
+import { fit, planNext } from "@/lib/followup/timing";
+import type { ParsedChat } from "@/lib/followup/chat";
+import type { ChatProfile } from "@/lib/followup/prompts";
 import { NOW_LABEL, STAGE_LABEL, isStop, milestonesOf, rank, stageOfMilestone, type Now, type Stage } from "@/lib/journey";
 
 const L = schema.lead;
 const T = schema.followUpTask;
 const A = schema.leadActivity;
+const M = schema.leadMessage;
+const C = schema.leadConversation;
 
 export class EngineError extends Error {}
 
@@ -71,12 +77,12 @@ async function log(tx: Tx, ctx: Ctx, lead: LeadRow, a: {
 }
 
 /** One task per lead+step+attempt number. The partial unique index also guarantees a single open task per lead. */
-async function createTask(tx: Tx, ctx: Ctx, lead: LeadRow, step: Step, dueAt: Date, extra: { anchor?: Date | null; priority?: "low" | "normal" | "high" | "urgent"; ownerId?: string | null } = {}) {
+async function createTask(tx: Tx, ctx: Ctx, lead: LeadRow, step: Step, dueAt: Date, extra: { anchor?: Date | null; priority?: "low" | "normal" | "high" | "urgent"; ownerId?: string | null; notes?: string | null } = {}) {
   const [{ n }] = await tx.select({ n: count() }).from(T).where(and(eq(T.leadId, lead.id), eq(T.step, step)));
   const [t] = await tx.insert(T).values({
     workspaceId: ctx.workspaceId, leadId: lead.id, step, dueAt,
     ownerId: extra.ownerId === undefined ? lead.ownerId : extra.ownerId,
-    priority: extra.priority ?? "normal", anchorAt: extra.anchor ?? null, createdBy: ctx.userId,
+    priority: extra.priority ?? "normal", anchorAt: extra.anchor ?? null, createdBy: ctx.userId, notes: extra.notes ?? null,
     dedupeKey: `${lead.id}:${step}:${n}`,
   }).returning();
   return t;
@@ -90,6 +96,48 @@ async function advance(tx: Tx, ctx: Ctx, lead: LeadRow, task: TaskRow, anchor: D
   await createTask(tx, ctx, lead, next, due, { anchor });
   return { followUpStep: next, nextFollowUpAt: due };
 }
+
+/* ---------------- card leads: timing from the conversation, not from a fixed sequence ---------------- */
+
+const profileOf = (lead: LeadRow) => (lead.chatProfile ?? {}) as ChatProfile;
+
+/** Messages sent since the lead last replied, and when the last one went out. */
+async function unanswered(tx: Tx, leadId: string, since: Date | null): Promise<{ n: number; last: Date | null }> {
+  const [r] = await tx.select({ n: count(), last: max(M.sentAt) }).from(M).where(and(eq(M.leadId, leadId), eq(M.status, "sent"), since ? gt(M.sentAt, since) : undefined));
+  return r;
+}
+
+/** Plans the next contact of a card lead and makes it the lead's one open task. Every open lead gets one, so nobody is forgotten. */
+async function planCard(tx: Tx, ctx: Ctx, lead: LeadRow, i: { now: Date; s: Settings; nowState: Now; profile: ChatProfile; lastReplyAt: Date | null; anchor: Date | null; open?: TaskRow; why?: string }): Promise<LeadUpdate> {
+  const { now, s, profile } = i;
+  const silence = await unanswered(tx, lead.id, i.lastReplyAt);
+  const plan = i.nowState === "call_first" ? { at: fit(new Date(now.getTime() + 30 * 60_000), ctx.tz, s.quiet), why: "They never wrote. Call them" }
+    : planNext({
+        now, tz: ctx.tz, quiet: s.quiet, unanswered: silence.n, since: silence.last ?? i.lastReplyAt, lastFrom: i.nowState === "your_turn" ? "lead" : "me",
+        promised: profile.promised, wait: profile.wait, replyMin: profile.replyMin, seed: lead.id,
+      });
+  if (i.open) await tx.update(T).set({ status: "rescheduled", updatedAt: now }).where(eq(T.id, i.open.id));
+  const from = (i.open?.step ?? lead.followUpStep) as Step | "completed";
+  const step: Step = from === "completed" ? "final" : i.open || i.nowState === "call_first" ? from : nextStep(from) ?? "final";
+  await createTask(tx, ctx, lead, step, plan.at, { anchor: i.anchor, notes: i.why ?? plan.why });
+  return { followUpStep: step, nextFollowUpAt: plan.at };
+}
+
+const PROMISE = "yyyy-MM-dd'T'HH:mm"; // how ChatProfile.promised writes a moment
+
+/**
+ * A promised day, a waiting period or a question to answer by hand counts once: the next contact settles it.
+ * A time later today still stands after a message ("Theek hai, 6 baje"), but not after we `talked`.
+ */
+function spent(p: ChatProfile, now: Date, tz: string, talked: boolean): ChatProfile {
+  const today = formatInTimeZone(now, tz, "yyyy-MM-dd");
+  const ahead = !!p.promised && (p.promised.slice(0, 10) > today || (!talked && p.promised.length > 10 && p.promised > formatInTimeZone(new Date(now.getTime() + 30 * 60_000), tz, PROMISE)));
+  return { ...p, wait: null, handoff: null, promised: ahead ? p.promised : null };
+}
+
+/** The plain status that says the same as Stage and Now, so lists, reports and the sheet agree with them. */
+const statusFor = (stage: Stage, now: Now) =>
+  rank(stage) >= rank("first_payment") ? "converted" as const : now === "gone_quiet" ? "no_response" as const : rank(stage) >= rank("interested") ? "interested" as const : stage === "talking" ? "contacted" as const : "new" as const;
 
 function closeFields(lead: LeadRow, outcome: LeadOutcome, now: Date, reason?: string | null): LeadUpdate {
   const status = outcome === "converted" ? "converted" : outcome === "not_interested" ? "not_interested" : outcome === "no_response" ? "no_response" : "cold";
@@ -113,7 +161,7 @@ function journeyOf(outcome: Outcome, lead: LeadRow): { stage?: Stage; now?: Now 
     case "converted": return { stage: "first_payment", now: "your_turn" };
     case "not_interested": return { now: "said_no" };
     case "dropped": return { now: "not_a_fit" };
-    case "no_answer": return lead.lastResult === "no_answer" ? { now: "gone_quiet" } : lead.nowState === "call_first" ? {} : { now: "waiting" };
+    case "no_answer": return lead.lastResult === "no_answer" || lead.nowState === "gone_quiet" ? { now: "gone_quiet" } : lead.nowState === "call_first" ? {} : { now: "waiting" };
   }
 }
 
@@ -129,7 +177,8 @@ async function reopenFields(tx: Tx, ctx: Ctx, lead: LeadRow, now: Date): Promise
   const step: Step = lead.firstContactedAt ? "h24" : "contact_started";
   upd.followUpStep = step;
   if (lead.ownerId && !(await pendingTask(tx, lead.id))) {
-    const due = dueFor(step, lead.firstContactedAt ?? now, now, s);
+    const at = dueFor(step, lead.firstContactedAt ?? now, now, s);
+    const due = await cardFlowOf(tx, ctx.workspaceId) ? fit(at, ctx.tz, s.quiet) : at;
     await createTask(tx, ctx, lead, step, due, { anchor: lead.firstContactedAt });
     upd.nextFollowUpAt = due;
   }
@@ -149,18 +198,28 @@ export async function recordOutcome(ctx: Ctx, i: {
 
     const now = new Date();
     const s = await settingsOf(tx, ctx);
+    const card = lead.kind === "client" && await cardFlowOf(tx, ctx.workspaceId);
     const task = await pendingTask(tx, lead.id);
     const contacted = i.outcome !== "no_answer";
     const upd: LeadUpdate = { followUpAttempts: lead.followUpAttempts + 1, lastResult: i.outcome };
     if (contacted) {
       upd.lastContactedAt = now;
       if (!lead.firstContactedAt) upd.firstContactedAt = now;
+      upd.lastReplyAt = now;
     }
     const anchor = (upd.firstContactedAt as Date | undefined) ?? lead.firstContactedAt ?? now;
     const via = CHANNEL_LABEL[i.channel];
     const notes = i.notes?.trim() || null;
     let summary = `${OUTCOME_LABEL[i.outcome]} (${via})`;
     let type: "contacted" | "no_answer" | "closed" = i.outcome === "no_answer" ? "no_answer" : "contacted";
+
+    const journey = journeyOf(i.outcome, lead);
+    /** Card leads: the next contact follows the conversation. */
+    const plan = async (nowState: Now, why?: string) => {
+      const profile = spent(profileOf(lead), now, ctx.tz, contacted);
+      upd.chatProfile = profile;
+      return planCard(tx, ctx, lead, { now, s, nowState, profile, lastReplyAt: (upd.lastReplyAt as Date | undefined) ?? lead.lastReplyAt, anchor, why });
+    };
 
     const finishTask = async (t: TaskRow) => {
       await tx.update(T).set({
@@ -171,16 +230,24 @@ export async function recordOutcome(ctx: Ctx, i: {
 
     switch (i.outcome) {
       case "no_answer": {
+        if (card && i.channel === "whatsapp") {
+          // "I wrote on WhatsApp and got nothing": it counts as a sent message, and the next one is days away, not hours.
+          await tx.insert(M).values({ workspaceId: ctx.workspaceId, leadId: lead.id, status: "sent", text: "", createdBy: ctx.userId, sentAt: now });
+          if (task) await finishTask(task);
+          journey.now ??= "waiting"; // a "call first" lead has now been written to
+          Object.assign(upd, await plan(journey.now));
+          break;
+        }
         if (!task) { summary += ". No follow-up is scheduled"; break; }
         const attempts = task.attempts + 1;
         if (attempts >= s.maxNoAnswer) {
           // The sequence moves on, but the lead is never closed because of unanswered attempts.
           await finishTask(task);
-          Object.assign(upd, await advance(tx, ctx, lead, task, anchor, now, s));
+          Object.assign(upd, card ? await plan("waiting", "No answer by phone. Try again") : await advance(tx, ctx, lead, task, anchor, now, s));
           summary += `. ${attempts} unanswered attempts, moving to the next step`;
         } else {
-          const at = retryAt(now, s);
-          await tx.update(T).set({ attempts, dueAt: at, channel: i.channel, notes, updatedAt: now }).where(eq(T.id, task.id));
+          const at = card ? fit(retryAt(now, s), ctx.tz, s.quiet) : retryAt(now, s);
+          await tx.update(T).set({ attempts, dueAt: at, channel: i.channel, notes: notes ?? (card ? task.notes : null), updatedAt: now }).where(eq(T.id, task.id));
           upd.nextFollowUpAt = at;
           summary += `. Retry scheduled (attempt ${attempts} of ${s.maxNoAnswer})`;
         }
@@ -191,10 +258,9 @@ export async function recordOutcome(ctx: Ctx, i: {
         // Someone who had gone quiet and answers now is back where they were, not still "no response".
         if (i.outcome === "reached" && lead.kind === "client" && lead.status === "no_response") upd.status = rank(lead.stage) >= rank("interested") ? "interested" : "contacted";
         else if (lead.status === "new" || (i.outcome === "interested" && lead.status !== "proposal_sent" && lead.status !== "converted")) upd.status = i.outcome === "interested" ? "interested" : "contacted";
-        if (task) {
-          await finishTask(task);
-          Object.assign(upd, await advance(tx, ctx, lead, task, anchor, now, s));
-        }
+        if (task) await finishTask(task);
+        if (card) Object.assign(upd, await plan("waiting"));
+        else if (task) Object.assign(upd, await advance(tx, ctx, lead, task, anchor, now, s));
         break;
       }
       case "callback_requested": {
@@ -204,7 +270,9 @@ export async function recordOutcome(ctx: Ctx, i: {
         else if (lead.kind === "client" && lead.status === "no_response") upd.status = rank(lead.stage) >= rank("interested") ? "interested" : "contacted";
         const step: Step = task ? (task.step as Step) : lead.followUpStep === "completed" ? "final" : lead.followUpStep;
         if (task) await finishTask(task);
-        await createTask(tx, ctx, lead, step, at, { anchor, priority: "high" });
+        await createTask(tx, ctx, lead, step, at, { anchor, priority: "high", notes: card ? "They asked for this time" : null });
+        // Remembered, so a message sent before the callback does not replace it.
+        if (card) upd.chatProfile = { ...spent(profileOf(lead), now, ctx.tz, true), promised: formatInTimeZone(at, ctx.tz, PROMISE) };
         upd.followUpStep = step;
         upd.nextFollowUpAt = at;
         summary += ` for ${at.toISOString()}`;
@@ -220,8 +288,9 @@ export async function recordOutcome(ctx: Ctx, i: {
       }
     }
 
-    if (i.outcome === "converted" && !lead.spendingStartedAt && await cardFlowOf(tx, ctx.workspaceId)) upd.spendingStartedAt = now;
-    Object.assign(upd, await recordJourney(tx, lead, { ...journeyOf(i.outcome, lead), at: now, source: "crm", actorId: ctx.userId, reason: i.outcome === "not_interested" || i.outcome === "callback_requested" ? notes : null }));
+    if (card && i.outcome === "no_answer" && journey.now === "gone_quiet") upd.status = statusFor(lead.stage as Stage, "gone_quiet");
+    if (i.outcome === "converted" && !lead.spendingStartedAt && card) upd.spendingStartedAt = now;
+    Object.assign(upd, await recordJourney(tx, lead, { ...journey, at: now, source: "crm", actorId: ctx.userId, reason: i.outcome === "not_interested" || i.outcome === "callback_requested" ? notes : null }));
     await saveLead(tx, ctx, lead, upd, now);
     await log(tx, ctx, lead, { type, summary, key, channel: i.channel, outcome: i.outcome, data: { notes, taskId: task?.id ?? null } });
     return { duplicate: false as const, nextAt: (upd.nextFollowUpAt as Date | null | undefined) ?? lead.nextFollowUpAt };
@@ -241,7 +310,7 @@ export async function scheduleNext(ctx: Ctx, i: { leadId: string; requestId: str
     const task = await pendingTask(tx, lead.id);
     const step: Step = task ? (task.step as Step) : lead.followUpStep === "completed" ? "final" : lead.followUpStep;
     if (task) await tx.update(T).set({ status: "rescheduled", notes: i.notes?.trim() || task.notes, updatedAt: now }).where(eq(T.id, task.id));
-    await createTask(tx, ctx, lead, step, i.at, { anchor: lead.firstContactedAt, priority: task?.priority ?? "normal" });
+    await createTask(tx, ctx, lead, step, i.at, { anchor: lead.firstContactedAt, priority: task?.priority ?? "normal", notes: i.notes?.trim() || task?.notes });
     await saveLead(tx, ctx, lead, { followUpStep: step, nextFollowUpAt: i.at }, now);
     await log(tx, ctx, lead, { type: "followup_rescheduled", summary: `Follow-up rescheduled to ${i.at.toISOString()}`, key, data: { from: task?.dueAt ?? null, to: i.at, notes: i.notes ?? null } });
     return { duplicate: false as const };
@@ -272,7 +341,8 @@ export async function assignLead(ctx: Ctx, i: { leadId: string; ownerId: string 
     if (task) {
       await tx.update(T).set({ ownerId: i.ownerId, updatedAt: now }).where(eq(T.id, task.id));
     } else if (i.ownerId && !lead.closedAt && !lead.firstContactedAt) {
-      const due = dueFor("contact_started", now, now, s);
+      const at = dueFor("contact_started", now, now, s);
+      const due = await cardFlowOf(tx, ctx.workspaceId) ? fit(at, ctx.tz, s.quiet) : at;
       task = await createTask(tx, ctx, lead, "contact_started", due, { ownerId: i.ownerId });
       upd.followUpStep = "contact_started";
       upd.nextFollowUpAt = due;
@@ -438,6 +508,42 @@ export async function setMilestone(ctx: Ctx, i: { leadId: string; requestId: str
   });
 }
 
+/** Applies a stage and/or a "now" that a person chose: milestones, plain status, closing and reopening, and the dated history. */
+async function moveJourney(tx: Tx, ctx: Ctx, lead: LeadRow, i: { stage?: Stage; now?: Now; reason?: string | null }, now: Date): Promise<{ upd: LeadUpdate; said: string[] }> {
+  const upd: LeadUpdate = { reviewNote: null };
+  const said: string[] = [];
+  const { stage: toStage, now: toNow } = i;
+
+  if (toNow && isStop(toNow)) {
+    const task = await pendingTask(tx, lead.id);
+    if (task) await tx.update(T).set({ status: "cancelled", updatedAt: now, notes: NOW_LABEL[toNow] }).where(eq(T.id, task.id));
+    Object.assign(upd, closeFields(lead, toNow === "said_no" ? "not_interested" : "invalid", now, i.reason));
+  } else if (toNow && lead.closedAt) {
+    Object.assign(upd, await reopenFields(tx, ctx, lead, now));
+  }
+  if (toStage) {
+    const need = milestonesOf(toStage);
+    for (const m of MILESTONES) {
+      if (need.includes(m)) { if (!lead[m]) upd[m] = now; }
+      else if (lead[m] && rank(stageOfMilestone(m)) > rank(toStage)) upd[m] = null;
+    }
+    said.push(`Stage: ${STAGE_LABEL[toStage]}`);
+  }
+  if (toNow) said.push(`Now: ${NOW_LABEL[toNow]}`);
+  // Keep the plain status in step, so lists, reports and the sheet agree with the stage.
+  const closed = upd.closedAt === undefined ? lead.closedAt : upd.closedAt;
+  const stage = toStage ?? (lead.stage as Stage);
+  const won = rank(stage) >= rank("first_payment");
+  // Paid and later said no is still a conversion, and correcting the stage corrects that too.
+  if (closed && toStage) upd.convertedAt = won ? lead.convertedAt ?? now : null;
+  if (!closed) {
+    upd.status = statusFor(stage, toNow ?? (lead.nowState as Now));
+    upd.convertedAt = won ? lead.convertedAt ?? now : null;
+  }
+  Object.assign(upd, await recordJourney(tx, lead, { stage: toStage, now: toNow, at: now, source: "crm", actorId: ctx.userId, reason: i.reason, manual: true }));
+  return { upd, said };
+}
+
 /**
  * Sets Stage or Now by hand. Going back a stage is allowed here and kept in the history as a correction.
  * "Said no" and "Not a fit" close the lead and cancel its follow-up; choosing anything else opens a closed lead again.
@@ -456,39 +562,114 @@ export async function setJourney(ctx: Ctx, i: {
     const toStage = i.stage && i.stage !== lead.stage && i.stage !== i.wasStage ? i.stage : undefined;
     const toNow = i.now && i.now !== lead.nowState && i.now !== i.wasNow ? i.now : undefined;
     if (!toStage && !toNow && !lead.reviewNote) return { duplicate: false as const, unchanged: true as const };
-    const upd: LeadUpdate = { reviewNote: null };
-    const said: string[] = [];
-
-    if (toNow && isStop(toNow)) {
-      const task = await pendingTask(tx, lead.id);
-      if (task) await tx.update(T).set({ status: "cancelled", updatedAt: now, notes: NOW_LABEL[toNow] }).where(eq(T.id, task.id));
-      Object.assign(upd, closeFields(lead, toNow === "said_no" ? "not_interested" : "invalid", now, i.reason));
-    } else if (toNow && lead.closedAt) {
-      Object.assign(upd, await reopenFields(tx, ctx, lead, now));
+    const { upd, said } = await moveJourney(tx, ctx, lead, { stage: toStage, now: toNow, reason: i.reason }, now);
+    if (toNow === "your_turn" || toNow === "busy") upd.lastReplyAt = now; // both mean they wrote or spoke to us
+    // Someone is waiting for us now: the old date, perhaps weeks away, no longer fits.
+    if ((toNow === "your_turn" || toNow === "call_first") && await cardFlowOf(tx, ctx.workspaceId)) {
+      Object.assign(upd, await planCard(tx, ctx, lead, {
+        now, s: await settingsOf(tx, ctx), nowState: toNow, profile: { ...profileOf(lead), wait: null, promised: null }, open: await pendingTask(tx, lead.id),
+        lastReplyAt: upd.lastReplyAt ?? lead.lastReplyAt, anchor: lead.firstContactedAt,
+      }));
     }
-    if (toStage) {
-      const need = milestonesOf(toStage);
-      for (const m of MILESTONES) {
-        if (need.includes(m)) { if (!lead[m]) upd[m] = now; }
-        else if (lead[m] && rank(stageOfMilestone(m)) > rank(toStage)) upd[m] = null;
-      }
-      said.push(`Stage: ${STAGE_LABEL[toStage]}`);
-    }
-    if (toNow) said.push(`Now: ${NOW_LABEL[toNow]}`);
-    // Keep the plain status in step, so lists, reports and the sheet agree with the stage.
-    const closed = upd.closedAt === undefined ? lead.closedAt : upd.closedAt;
-    const stage = toStage ?? (lead.stage as Stage);
-    const won = rank(stage) >= rank("first_payment");
-    // Paid and later said no is still a conversion, and correcting the stage corrects that too.
-    if (closed && toStage) upd.convertedAt = won ? lead.convertedAt ?? now : null;
-    if (!closed) {
-      upd.status = won ? "converted" : (toNow ?? lead.nowState) === "gone_quiet" ? "no_response" : rank(stage) >= rank("interested") ? "interested" : stage === "talking" ? "contacted" : "new";
-      upd.convertedAt = won ? lead.convertedAt ?? now : null;
-    }
-    Object.assign(upd, await recordJourney(tx, lead, { stage: toStage, now: toNow, at: now, source: "crm", actorId: ctx.userId, reason: i.reason, manual: true }));
     await saveLead(tx, ctx, lead, upd, now);
     await log(tx, ctx, lead, { type: "edited", summary: `${said.join(". ") || "Checked and confirmed"}${i.reason?.trim() ? ` (${i.reason.trim()})` : ""}`, key, data: { stage: toStage ?? null, now: toNow ?? null } });
     return { duplicate: false as const };
+  });
+}
+
+/* ---------------- conversations and sent messages (card leads) ---------------- */
+
+/**
+ * Puts a conversation a person has checked onto the lead: how far they got, what is happening now, what we learned, and the next contact.
+ * `from` is what the pasted text itself shows (lib/followup/chat).
+ */
+export async function applyConversation(ctx: Ctx, i: {
+  leadId: string; conversationId: string; requestId: string; stage: Stage; now: Now; profile: ChatProfile;
+  from: Pick<ParsedChat, "lastFrom" | "lastLeadAt" | "replyMin" | "bhai" | "sent">;
+}) {
+  return dbTx.transaction(async (tx) => {
+    const lead = await loadLead(tx, ctx, i.leadId);
+    const key = `conversation:${i.requestId}`;
+    if (await seen(tx, lead.id, key)) return { duplicate: true as const };
+    if (lead.kind !== "client" || !(await cardFlowOf(tx, ctx.workspaceId))) throw new EngineError("Conversations are for card leads. Turn on activation milestones in Settings.");
+    const [conv] = await tx.select().from(C).where(and(eq(C.id, i.conversationId), eq(C.leadId, lead.id))).for("update");
+    if (!conv) throw new EngineError("That conversation is no longer here. Add it again.");
+    if (conv.status === "confirmed") return { duplicate: true as const };
+    const now = new Date();
+    const s = await settingsOf(tx, ctx);
+
+    // The stage never goes back because of a conversation; that stays a correction made under Journey.
+    const toStage = rank(i.stage) > rank(lead.stage) ? i.stage : undefined;
+    // A closed lead whose conversation goes on is opened again, even when its label stays the same.
+    const toNow = isStop(i.now) && lead.closedAt && i.now === lead.nowState ? undefined : i.now;
+    const { upd } = await moveJourney(tx, ctx, lead, { stage: toStage, now: toNow, reason: isStop(i.now) ? i.profile.objection : null }, now);
+
+    // Did they say something? Either the text shows it, or it is a note about a talk that took place.
+    const onlyUs = i.from.lastFrom === "me" && !i.from.lastLeadAt;
+    const replied = i.from.lastLeadAt ?? (onlyUs || i.now === "call_first" || i.now === "gone_quiet" ? null : now);
+    if (replied && replied.getTime() <= now.getTime()) {
+      if (!lead.lastReplyAt || replied > lead.lastReplyAt) upd.lastReplyAt = replied;
+      if (!lead.lastContactedAt || replied > lead.lastContactedAt) upd.lastContactedAt = replied;
+      if (!lead.firstContactedAt) upd.firstContactedAt = replied;
+    }
+    const old = profileOf(lead);
+    const profile: ChatProfile = { ...old, ...i.profile, bhai: old.bhai || i.from.bhai, replyMin: i.from.replyMin ?? old.replyMin ?? null };
+    upd.chatProfile = profile;
+    // Messages we sent after their last reply count as follow-ups, even when they were not written here.
+    const last = (upd.lastReplyAt as Date | undefined) ?? lead.lastReplyAt;
+    const known = await tx.select({ at: M.sentAt }).from(M).where(and(eq(M.leadId, lead.id), eq(M.status, "sent")));
+    const HALF_DAY = 12 * 3_600_000;
+    const fresh = i.from.sent.filter((m) => (!last || m.at > last) && m.at <= now && !known.some((k) => k.at && Math.abs(k.at.getTime() - m.at.getTime()) < HALF_DAY)).slice(-20);
+    if (fresh.length) await tx.insert(M).values(fresh.map((m) => ({ workspaceId: ctx.workspaceId, leadId: lead.id, status: "sent", text: m.text.slice(0, 2000), createdBy: ctx.userId, sentAt: m.at })));
+    if (!isStop(i.now)) {
+      const open = await pendingTask(tx, lead.id);
+      Object.assign(upd, await planCard(tx, ctx, lead, {
+        now, s, nowState: i.now, profile, open, anchor: (upd.firstContactedAt as Date | undefined) ?? lead.firstContactedAt,
+        lastReplyAt: last,
+      }));
+    }
+    await tx.update(C).set({ status: "confirmed", confirmedAt: now, confirmedBy: ctx.userId }).where(eq(C.id, conv.id));
+    await tx.update(M).set({ status: "replaced" }).where(and(eq(M.leadId, lead.id), eq(M.status, "draft"))); // written before this was known
+    await saveLead(tx, ctx, lead, upd, now);
+    await log(tx, ctx, lead, { type: "note", summary: `Conversation added${profile.summary ? `: ${profile.summary}` : ""}`, key, data: { conversationId: conv.id } });
+    return { duplicate: false as const };
+  });
+}
+
+/** Records a WhatsApp message the person says they sent, and plans the next contact. */
+export async function recordSent(ctx: Ctx, i: { leadId: string; requestId: string; text: string; draftId?: string | null }) {
+  const text = i.text.trim().slice(0, 2000);
+  if (!text) throw new EngineError("Write the message you sent.");
+  return dbTx.transaction(async (tx) => {
+    const lead = await loadLead(tx, ctx, i.leadId);
+    const key = `sent:${i.requestId}`;
+    if (await seen(tx, lead.id, key)) return { duplicate: true as const };
+    if (lead.closedAt) throw new EngineError("This lead is closed. Reopen it first.");
+    if (lead.kind !== "client" || !(await cardFlowOf(tx, ctx.workspaceId))) throw new EngineError("Turn on activation milestones in Settings to use follow-up messages.");
+    const now = new Date();
+    const s = await settingsOf(tx, ctx);
+    const { n: before } = await unanswered(tx, lead.id, lead.lastReplyAt);
+
+    const [draft] = i.draftId ? await tx.select().from(M).where(and(eq(M.id, i.draftId), eq(M.leadId, lead.id))).for("update") : [];
+    if (draft?.status === "sent") return { duplicate: true as const };
+    if (draft) await tx.update(M).set({ status: "sent", text, edited: text !== draft.text.trim() && text !== draft.voice?.trim(), createdBy: ctx.userId, sentAt: now }).where(eq(M.id, draft.id));
+    else await tx.insert(M).values({ workspaceId: ctx.workspaceId, leadId: lead.id, status: "sent", text, edited: true, createdBy: ctx.userId, sentAt: now });
+    await tx.update(M).set({ status: "replaced" }).where(and(eq(M.leadId, lead.id), eq(M.status, "draft")));
+
+    const task = await pendingTask(tx, lead.id);
+    if (task) await tx.update(T).set({ status: "completed", channel: "whatsapp", completedAt: now, completedBy: ctx.userId, attempts: task.attempts + 1, updatedAt: now }).where(eq(T.id, task.id));
+    // The first message and two follow-ups without an answer: they have gone quiet. One more message does not change that.
+    const state: Now = before >= 3 || lead.nowState === "gone_quiet" ? "gone_quiet" : "waiting";
+    const profile = spent(profileOf(lead), now, ctx.tz, false);
+    const upd: LeadUpdate = { followUpAttempts: lead.followUpAttempts + 1, lastContactedAt: now, chatProfile: profile };
+    if (!lead.firstContactedAt) upd.firstContactedAt = now;
+    if (state === "gone_quiet") upd.status = statusFor(lead.stage as Stage, state);
+    else if (lead.status === "new") upd.status = "contacted";
+    Object.assign(upd, await planCard(tx, ctx, lead, { now, s, nowState: state, profile, lastReplyAt: lead.lastReplyAt, anchor: lead.firstContactedAt ?? now }));
+    Object.assign(upd, await recordJourney(tx, lead, { now: state, at: now, source: "crm", actorId: ctx.userId }));
+    await saveLead(tx, ctx, lead, upd, now);
+    await log(tx, ctx, lead, { type: "contacted", summary: `WhatsApp message sent: ${text}`, key, channel: "whatsapp" });
+    return { duplicate: false as const, nextAt: upd.nextFollowUpAt as Date };
   });
 }
 

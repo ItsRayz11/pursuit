@@ -1,0 +1,134 @@
+import { expect, test } from "@playwright/test";
+import { q } from "./db";
+import { OWNER } from "./helpers";
+
+// No AI key exists in this run, so drafts are put in the database and reading a chat falls back to the form.
+test.describe.configure({ mode: "serial" });
+test.use({ storageState: "e2e/.owner.json" });
+
+const SHOTS = process.env.JOURNEY_SHOTS;
+let ws = "", me = "", lead = "";
+
+test.beforeAll(async () => {
+  [{ ws, me }] = await q<{ ws: string; me: string }>(`select m.workspace_id ws, m.id me from workspace_member m join "user" u on u.id = m.user_id where u.email = $1`, [OWNER.email]);
+  await q(`update workspace set timezone = 'Asia/Karachi', settings = coalesce(settings,'{}'::jsonb) || '{"milestones":true}'::jsonb where id = $1`, [ws]);
+  [{ id: lead }] = await q<{ id: string }>(`insert into lead(workspace_id,owner_id,name,company,phone_raw,phone_norm,source,acquired_at)
+    values($1,$2,'Imran Example','Example Media','0300 7654321','923007654321','ig',now() - interval '3 days') returning id`, [ws, me]);
+});
+
+const row = async () => (await q<{ stage: string; now_state: string; next_follow_up_at: Date | null; chat_profile: Record<string, unknown> }>(`select stage, now_state, next_follow_up_at, chat_profile from lead where id = $1`, [lead]))[0];
+const draft = (text: string) => q(`insert into lead_message(workspace_id,lead_id,angle,text,voice) values($1,$2,'setup_help',$3,'Salam Imran, setup mein kahin ruk gaye hon to batayen')`, [ws, lead, text]);
+
+test("a pasted chat waits for a check, then plans the next step", async ({ page }) => {
+  await page.goto(`/leads/${lead}`);
+  const s = page.locator("#conversations");
+  await s.getByLabel("Add a conversation").fill("Me: Salam Imran\nImran Example: mujhe card chahiye, 2 din baad baat karte hain");
+  await s.getByRole("button", { name: "Add", exact: true }).click();
+  await expect(s.getByRole("heading", { name: "Check what this means" })).toBeVisible();
+  await expect(s.getByText(/No AI key is set up yet/)).toBeVisible();
+  expect((await row()).stage).toBe("new"); // nothing changed yet
+  await expect(s.getByLabel("What is happening now")).toHaveValue("your_turn"); // they wrote last
+  await s.getByLabel("Summary").fill("Wants the card, asked to talk in two days");
+  await s.getByLabel("How far they got").selectOption("interested");
+  await s.getByLabel("What is happening now").selectOption("busy");
+  await s.getByLabel("Or wait this many days").fill("2");
+  await s.getByLabel("Why wait").fill("Asked for two days");
+  await s.getByLabel("Account type").selectOption("ad_spender");
+  await s.getByLabel("Card or bank they use now").fill("Old Bank card");
+  await s.getByRole("button", { name: "Save to lead" }).click();
+  await expect(page.locator("#next").getByText("Asked for two days")).toBeVisible();
+  expect(await row()).toMatchObject({ stage: "interested", now_state: "busy" });
+  await expect(s.getByText("Wants the card, asked to talk in two days").first()).toBeVisible();
+});
+
+test("opening WhatsApp records nothing until the person says it was sent", async ({ page, context }) => {
+  await draft("Imran, setup kis step par hai?");
+  await context.route("https://wa.me/**", (r) => r.fulfill({ body: "ok" }));
+  await context.route("https://api.whatsapp.com/**", (r) => r.fulfill({ body: "ok" }));
+  await page.goto(`/leads/${lead}`);
+  const n = page.locator("#next");
+  await n.getByLabel("Message: Help with setup").fill("Imran, setup kis step par hai abhi?");
+  const link = n.getByRole("link", { name: "Send in WhatsApp" });
+  expect(await link.getAttribute("href")).toBe(`https://wa.me/923007654321?text=${encodeURIComponent("Imran, setup kis step par hai abhi?")}`);
+  const popup = context.waitForEvent("page");
+  await link.click();
+  await (await popup).close();
+  expect(await q(`select 1 from lead_message where lead_id = $1 and status = 'sent'`, [lead])).toHaveLength(0);
+  await page.reload(); // a phone may drop the page while WhatsApp is open
+  await expect(n.getByLabel(/Did you send this/)).toHaveValue("Imran, setup kis step par hai abhi?");
+  await n.getByRole("button", { name: "Not sent" }).click();
+  await expect(n.getByRole("textbox")).toHaveValue("Imran, setup kis step par hai abhi?");
+  const again = context.waitForEvent("page");
+  await n.getByRole("link", { name: "Send in WhatsApp" }).click();
+  await (await again).close();
+  await n.getByRole("button", { name: "Yes, sent" }).click();
+  await expect(n.getByText("No answer to the last message yet")).toBeVisible();
+  expect(await q(`select text, edited from lead_message where lead_id = $1 and status = 'sent'`, [lead])).toEqual([{ text: "Imran, setup kis step par hai abhi?", edited: true }]);
+  expect((await row()).now_state).toBe("waiting");
+});
+
+test("a draft with terms shows only while the fact is valid", async ({ page }) => {
+  await page.goto("/settings/offer");
+  const add = page.locator("section", { has: page.getByRole("heading", { name: "Add several at once" }) });
+  await add.getByRole("textbox").fill("ad spender | 7% cashback on ads | Example deck | 2099-12-31\nnormal | Card fee | |");
+  await add.getByRole("button", { name: "Add all" }).click();
+  await expect(add.getByText("2 added. 1 still to confirm.")).toBeVisible();
+  await expect(page.getByText("In use", { exact: true })).toBeVisible();
+  await expect(page.getByText("To confirm", { exact: true })).toBeVisible();
+  await draft("Aap ke ads par 7% cashback hai, try karen?");
+  await page.goto(`/leads/${lead}`);
+  await expect(page.locator("#next").getByRole("textbox")).toHaveValue(/7% cashback/);
+  await q(`update offer_fact set ends_on = '2020-01-01' where workspace_id = $1 and account = 'ad_spender'`, [ws]);
+  await page.reload();
+  await expect(page.locator("#next").getByRole("button", { name: "Write a message" })).toBeVisible();
+  await expect(page.locator("#next").getByRole("textbox")).toHaveCount(0);
+  await page.goto("/settings/offer");
+  await expect(page.getByText("Ended, confirm again")).toBeVisible();
+});
+
+test("the form message fills the new lead fields", async ({ page }) => {
+  await page.goto("/leads/new");
+  await page.getByLabel(/Paste the form message/).fill("Email: hina@mail.example\nPhone number: +923331112223\nMonthly ad spend: $2,000\nFull name: Hina Sample");
+  await expect(page.getByLabel("Name", { exact: true })).toHaveValue("Hina Sample");
+  await expect(page.getByLabel("Phone or WhatsApp")).toHaveValue("+923331112223");
+  await expect(page.getByLabel("Email", { exact: true })).toHaveValue("hina@mail.example");
+  await page.getByRole("button", { name: "Save lead" }).click();
+  await expect(page.getByRole("heading", { level: 1, name: "Hina Sample" })).toBeVisible();
+  await expect(page.getByText("Monthly ad spend: $2,000").first()).toBeVisible();
+});
+
+test("the follow-up list says why, and said no removes the lead from it", async ({ page }) => {
+  await page.goto("/followups?view=team");
+  const r = page.getByRole("row", { name: /Imran Example/ });
+  await expect(r.getByText("No answer to the last message yet")).toBeVisible();
+  await page.goto(`/leads/${lead}`);
+  const s = page.locator("#conversations");
+  await s.getByLabel("Add a conversation").fill("He called and said no");
+  await s.getByRole("button", { name: "Add", exact: true }).click();
+  // A talk that does not mention it again keeps what was known.
+  await expect(s.getByLabel("Card or bank they use now")).toHaveValue("Old Bank card");
+  await expect(s.getByLabel("Summary")).toHaveValue("Wants the card, asked to talk in two days");
+  await s.getByLabel("What is happening now").selectOption("said_no");
+  await s.getByRole("button", { name: "Save to lead" }).click();
+  await expect(page.getByText("Closed: Not interested")).toBeVisible();
+  await expect(page.locator("#next")).toHaveCount(0);
+  await page.goto("/followups?view=team");
+  await expect(page.getByRole("row", { name: /Imran Example/ })).toHaveCount(0);
+});
+
+for (const [name, width] of [["phone", 375], ["tablet", 768], ["desktop", 1440]] as const)
+  test(`follow-up screens fit on a ${name}`, async ({ page }) => {
+    await q(`update lead set closed_at = null, outcome = null, now_state = 'waiting', name = 'Imran Example' where id = $1`, [lead]);
+    await q(`delete from lead_message where lead_id = $1 and status = 'draft'`, [lead]);
+    await draft("Imran, setup mein kis step par ruk gaye hain? Main abhi madad kar deta hoon.");
+    await q(`insert into lead_conversation(workspace_id,lead_id,text,text_hash,reading) values($1,$2,$3,$4,$5) on conflict do nothing`,
+      [ws, lead, "Imran Example: kal baat karte hain " + "lambi-line-".repeat(30), "shot", JSON.stringify({ summary: "Wants to compare the rupee charge with the current card before moving ads.", stage: "interested", now: "busy", promised: "2099-01-02T18:00" })]);
+    await page.setViewportSize({ width, height: 900 });
+    for (const [k, url] of [["followup-lead", `/leads/${lead}`], ["offer", "/settings/offer"], ["new-lead", "/leads/new"], ["followups", "/followups?view=team"]] as const) {
+      await page.goto(url);
+      await expect(page.getByRole("heading", { level: 1 })).toBeVisible();
+      if (k === "offer") await page.getByText("Change or confirm").first().click();
+      expect(await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth), `${k} at ${width}`).toBeLessThanOrEqual(0);
+      if (SHOTS) await page.screenshot({ path: `${SHOTS}/${k}-${name}.png`, fullPage: true });
+    }
+  });

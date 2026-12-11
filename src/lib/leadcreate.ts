@@ -2,7 +2,11 @@ import "server-only";
 import { and, eq, isNull, ne, sql } from "drizzle-orm";
 import { db, schema } from "@/db";
 import type { Ctx } from "@/lib/session";
+import { fit } from "@/lib/followup/timing";
+import { isCardFlow } from "@/lib/journey-db";
 import { normalizePhone } from "@/lib/phone";
+import { readSettings } from "@/lib/schedule";
+import { workspaceSettings } from "@/lib/workspace-settings";
 import { normalizeDomain } from "@/lib/signals/normalize";
 
 export type NewLead = {
@@ -63,7 +67,11 @@ export async function insertLead(c: Ctx, n: NewLead): Promise<{ id: string }> {
   }
   const now = new Date();
   const dueHours = n.firstDueHours ?? (n.kind === "application" ? 24 : 1);
-  const due = ownerId ? new Date(now.getTime() + dueHours * 3600e3) : null;
+  let due = ownerId ? new Date(now.getTime() + dueHours * 3600e3) : null;
+  if (due && n.kind === "client") {
+    const settings = await workspaceSettings(c.workspaceId);
+    if (isCardFlow(settings)) due = fit(due, c.tz, readSettings(settings).quiet); // card leads are never due at night
+  }
   const email = n.email?.trim() || null;
   const [lead] = await db.insert(schema.lead).values({
     workspaceId: c.workspaceId,
