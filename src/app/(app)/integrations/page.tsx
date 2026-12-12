@@ -9,15 +9,24 @@ import { ActionForm, Submit } from "@/components/ActionForm";
 import { serviceAccountConfigured, serviceAccountEmail } from "@/lib/sheetsapi";
 import { parseSheetUrl } from "@/lib/sheetparse";
 import { fetchTabList } from "@/lib/sheetsync";
-import { aliasAction, conflictAction, confirmAllAction, connectPickedAction, addTabsAction, saveTabsAction, progressWritebackAction, sheetModeAction, stopTabAction, syncNowAction } from "./actions";
-import { MappingPanel } from "./MappingPanel";
-import { TabSyncPicker } from "./TabSyncPicker";
-import { tabState, visibleTabTitle } from "@/lib/tabs";
+import { aliasAction, conflictAction, progressWritebackAction, sheetModeAction, syncNowAction } from "./actions";
+import { TabDetail } from "./TabDetail";
+import { RemoveTab } from "./RemoveTab";
+import { AddTabs } from "./AddTabs";
+import { Switch } from "./Switch";
+import { ImportAll } from "./ImportAll";
+import { Flasher } from "@/components/Flash";
+import { Tip } from "@/components/Tip";
+import { visibleTabTitle } from "@/lib/tabs";
+import { AlertTriangle, ArrowDownToLine, ArrowLeftRight, ArrowUpFromLine, Check, ChevronRight, Download, History, KeyRound, Link2, Plus, RefreshCw, Sheet, X } from "lucide-react";
 
 export const dynamic = "force-dynamic";
 // Server actions on this page (import, sync) inherit this limit.
 export const maxDuration = 60;
 
+// A job left "running" past 3 minutes was cut off by the host (requests end at 60 s); the next sync marks it failed. Show it honestly meanwhile.
+const cutOff = (startedAt: Date) => startedAt.getTime() < Date.now() - 3 * 60_000;
+const fmtTime = (d: Date, tz: string) => d.toLocaleTimeString([], { timeZone: tz, hour: "numeric", minute: "2-digit" });
 const fmt = (d: Date | null, tz: string) => (d ? d.toLocaleString([], { timeZone: tz }) : "Never");
 
 export default async function IntegrationsPage({ searchParams }: { searchParams: Promise<Record<string, string | string[] | undefined>> }) {
@@ -25,7 +34,8 @@ export default async function IntegrationsPage({ searchParams }: { searchParams:
   const wsSettings = await workspaceSettings(c.workspaceId);
   const sheetsAllowed = Boolean(wsSettings.sheetsServiceAccount);
   const sp = await searchParams;
-  const previewId = sp.preview;
+  // The tab whose details are open (?tab=id; ?preview=id from older links still works).
+  const openTab = typeof sp.tab === "string" ? sp.tab : typeof sp.preview === "string" ? sp.preview : null;
   const sheetParam = typeof sp.sheet === "string" ? sp.sheet.trim() : "";
   if (!canManage(c)) notFound();
   const conns = await db.select().from(schema.spreadsheetConnection).where(eq(schema.spreadsheetConnection.workspaceId, c.workspaceId));
@@ -46,7 +56,7 @@ export default async function IntegrationsPage({ searchParams }: { searchParams:
   const cards = await Promise.all(conns.map(async (cn) => ({
     cn,
     maps: await db.select().from(schema.worksheetMapping).where(and(eq(schema.worksheetMapping.connectionId, cn.id), eq(schema.worksheetMapping.enabled, true))).orderBy(schema.worksheetMapping.sheetTitle),
-    jobs: await db.select().from(schema.syncJob).where(eq(schema.syncJob.connectionId, cn.id)).orderBy(desc(schema.syncJob.startedAt)).limit(8),
+    jobs: await db.select().from(schema.syncJob).where(eq(schema.syncJob.connectionId, cn.id)).orderBy(desc(schema.syncJob.startedAt)).limit(20),
   })));
 
   // Tab picker: list the tabs of the pasted spreadsheet, marking the ones already tracked.
@@ -90,123 +100,218 @@ export default async function IntegrationsPage({ searchParams }: { searchParams:
   const twoWay = conns.some((x) => x.mode === "two_way");
   const writesProgress = allMaps.some((m) => (m.valueMaps as { writeProgress?: boolean } | null)?.writeProgress === true);
   const steps = [
-    { done: !!saEmail, title: "Let the app reach your Google Sheet", body: saEmail ? <>Done. The app signs in as <strong>{saEmail}</strong>. Share each sheet with that address as <strong>Editor</strong>.</> : "Ask the person who runs the server to add the Google service account settings. Until then only link-shared sheets can be read." },
-    { done: allMaps.length > 0, title: "Choose the tab you work in", body: allMaps.length ? `Tracking ${allMaps.length} tab${allMaps.length === 1 ? "" : "s"}.` : "Paste your sheet link under “Choose tabs to track” below, then tick the tab (or tabs) assigned to you." },
-    { done: confirmedN > 0, title: "Check the columns, then import", body: confirmedN ? `${imported} lead${imported === 1 ? "" : "s"} imported. Their owner, status, follow-up stage, card steps and notes come with them.` : "Open the preview on your tab, check the columns look right, and press confirm. Existing progress in the sheet is imported, so you do not start from scratch." },
-    { done: confirmedN > 0 && aliases.length === 0, title: "Match names in the sheet to your team", body: aliases.length ? `${aliases.length} name${aliases.length === 1 ? "" : "s"} in the sheet match nobody yet. Link them below and those leads are assigned straight away.` : confirmedN ? "Every owner name in the sheet is matched." : "Appears after the first import." },
-    { done: twoWay, title: "Turn on two-way sync", body: twoWay ? "On. Edits to name, phone, email, campaign and source go to the sheet." : "Do this after the import looks right. Edits you make in the CRM are then written to the sheet." },
-    { done: writesProgress, title: "Also write status and follow-up stage back", body: writesProgress ? "On. Your sheet's Status and Lead Follow Up cells follow what you do in the CRM." : "Optional, after two-way is on. Your sheet's dropdowns will follow what you do in the CRM." },
+    { done: !!saEmail, short: "Access", title: "Give the app access to your sheet", body: saEmail ? <>Share each sheet with <strong>{saEmail}</strong> as Editor.</> : "The server admin adds a Google service account. Until then only link-shared sheets can be read." },
+    { done: allMaps.length > 0, short: "Tabs", title: "Pick your tabs", body: allMaps.length ? `${allMaps.length} tab${allMaps.length === 1 ? "" : "s"} tracked.` : "Paste the sheet link below and tick your tabs." },
+    { done: confirmedN > 0, short: "Import", title: "Check columns and import", body: confirmedN ? `${imported} lead${imported === 1 ? "" : "s"} imported.` : "Open a tab, check its columns, press Import." },
+    { done: confirmedN > 0 && aliases.length === 0, short: "Owners", title: "Match owner names to your team", body: aliases.length ? `${aliases.length} name${aliases.length === 1 ? "" : "s"} to match.` : confirmedN ? "All matched." : "After the first import." },
+    { done: twoWay, short: "Two-way", title: "Turn on two-way sync", body: twoWay ? "On." : "Once the import looks right." },
+    { done: writesProgress, short: "Write-back", title: "Write status back to the sheet", body: writesProgress ? "On." : "Optional." },
   ];
+  const doneN = steps.filter((x) => x.done).length;
   const nextStep = steps.findIndex((x) => !x.done);
+  const jobView = (j: { status: string; startedAt: Date; error: string | null }) => {
+    if (j.status === "running" && cutOff(j.startedAt)) return { pill: <span className="pill crit">Failed</span>, why: "The server stopped it before it finished (time limit). The next sync carries on." };
+    const why = j.status === "failed" || j.status === "partial" ? (j.error || "No reason was recorded.") : j.error;
+    const [cls, text] = j.status === "success" ? ["ok", "Done"] : j.status === "running" ? ["acc", "Running"] : j.status === "partial" ? ["warn", "Partly done"] : ["crit", "Failed"];
+    return { pill: <span className={`pill ${cls}`}>{text}</span>, why };
+  };
+  const TRIGGER: Record<string, string> = { initial: "First import", manual: "Sync now", cron: "Automatic", webhook: "Sheet edit" };
+  const pickerUntracked = picker && "tabs" in picker ? picker.tabs.filter((t) => !picker.have.has(t.gid)).map((t) => ({ gid: t.gid, title: visibleTabTitle(t.title) })) : [];
+
+  const connectForm = (
+    <>
+      <form method="get" className="gs-url">
+        <input type="url" name="sheet" aria-label="Google Sheets link" defaultValue={sheetParam} placeholder="Paste a Google Sheets link" required />
+        <button className="btn">Find tabs</button>
+      </form>
+      {picker && "error" in picker && <p className="err" role="alert">{picker.error}</p>}
+      {picker && "tabs" in picker && <AddTabs spreadsheetId={picker.spreadsheetId} tabs={pickerUntracked} preselect={picker.linked} />}
+    </>
+  );
 
   return (
     <>
-      <header className="top"><div><h1>Google Sheets</h1><p>A live sheet feeds new leads in. In two-way mode, edits made here are written back to the sheet. Leads are never deleted when a row disappears.</p></div></header>
-      {!sheetsAllowed && <p className="note-warn">Live sheet sync is not enabled for this workspace yet. It reads through a shared Google account, so the platform admin approves it per workspace. Until then, use <Link href="/import?kind=client">Import</Link> with a CSV or Excel download of the sheet.</p>}
+      <Flasher />
+      <header className="top">
+        <div className="gs-title"><h1>Google Sheets</h1><Tip>New rows in your sheet come in as leads. Nothing in the CRM is deleted when a row disappears from the sheet.</Tip></div>
+      </header>
+      {!sheetsAllowed && <p className="note-warn">Sheet sync is off for this workspace. Use <Link href="/import?kind=client">Import</Link> with a CSV or Excel file for now.</p>}
 
-      <section className="panel glass" aria-labelledby="start-here">
-        <h2 id="start-here">Start here {nextStep === -1 ? <span className="pill ok">All set</span> : <span className="pill warn">Step {nextStep + 1} of {steps.length}</span>}</h2>
-        <ol className="plain" style={{ listStyle: "none", padding: 0, margin: 0 }}>
+      <section className="glass gs-setup" aria-label="Setup progress">
+        <div className="gs-setup-head">
+          <span className="gs-setup-title">Setup</span>
+          <span className={`pill ${nextStep === -1 ? "ok" : "mute"}`}>{doneN}/{steps.length}</span>
+          <span className="gs-bar" aria-hidden="true"><span style={{ width: `${(doneN / steps.length) * 100}%` }} /></span>
+          <Tip label="About instant updates">For instant updates, add the script in docs/apps-script/lead-flow-sync.gs to your sheet. Otherwise the app checks every 2 minutes while it is open.</Tip>
+        </div>
+        <ol className="gs-steps">
           {steps.map((st, i) => (
-            <li key={st.title} style={{ display: "flex", gap: 10, padding: "8px 0", alignItems: "flex-start", opacity: st.done || i === nextStep ? 1 : 0.6 }}>
-              <span className={`pill ${st.done ? "ok" : i === nextStep ? "warn" : "mute"}`} aria-label={st.done ? "Done" : i === nextStep ? "Next" : "Later"}>{st.done ? "✓" : i + 1}</span>
-              <div><strong>{st.title}</strong>{i === nextStep && <span className="pill warn" style={{ marginLeft: 8 }}>Do this next</span>}<div className="sub">{st.body}</div></div>
+            <li key={st.title} className={st.done ? "done" : i === nextStep ? "next" : ""}>
+              <span className="gs-step-mark" aria-hidden="true">{st.done ? <Check size={12} /> : i + 1}</span>
+              <span className="gs-step-name">{st.short}<span className="sr-only">{st.done ? " (done)" : i === nextStep ? " (next)" : ""}</span></span>
+              <Tip label={`About: ${st.title}`}><strong>{st.title}.</strong> {st.body}</Tip>
             </li>
           ))}
         </ol>
-        <p className="sub">Optional: for instant updates when someone edits the sheet, paste the script from <code>docs/apps-script/lead-flow-sync.gs</code> into the sheet. The app also syncs every 2 minutes while it is open.</p>
       </section>
 
-      {tabLists.map(({ cn, maps, all, tabs, err }) => {
-        const pickerTabs = tabs.map((t) => {
-          const m = all.find((x) => x.sheetGid === t.gid);
-          return { gid: t.gid, title: visibleTabTitle(t.title), state: tabState(m, (leadCounts.get(`${cn.id}:${t.gid}`) ?? 0) > 0) };
-        });
+      {tabLists.map(({ cn, maps, tabs, err }) => {
+        const jobs = cards.find((x) => x.cn.id === cn.id)?.jobs ?? [];
+        const waiting = maps.filter((m) => !m.confirmedAt).length;
+        const liveN = maps.length - waiting;
+        // Every lead from this spreadsheet, including tabs no longer synced: removing a tab never removes its leads.
+        const leadsN = perTab.filter((x) => x.conn === cn.id).reduce((n, x) => n + x.n, 0);
+        const tracked = new Set(maps.map((m) => m.sheetGid));
+        const untracked = tabs.filter((t) => !tracked.has(t.gid)).map((t) => ({ gid: t.gid, title: visibleTabTitle(t.title) }));
+        const writes = maps.some((m) => (m.valueMaps as { writeProgress?: boolean } | null)?.writeProgress === true);
+        const last = jobs[0] ? jobView(jobs[0]) : null;
+        const adding = sp.add === cn.id;
+        // Runs in a row that failed the same way collapse into one row with a count.
+        const groups: (typeof jobs)[] = [];
+        for (const j of jobs) {
+          const prev = groups[groups.length - 1]?.[0];
+          const same = prev && prev.status !== "success" && prev.status === j.status && jobView(prev).why === jobView(j).why;
+          if (same) groups[groups.length - 1].push(j); else groups.push([j]);
+        }
         return (
-          <section key={`tabs-${cn.id}`} className="panel glass">
-            <h2>Tabs being synced · {cn.title ?? "Google Sheet"} <span className="pill ok">{maps.length} selected</span></h2>
-            {err ? <p className="err" role="alert">{err}</p> : (
-              <TabSyncPicker
-                action={saveTabsAction} hidden={{ connectionId: cn.id }} tabs={pickerTabs}
-                initial={maps.map((m) => m.sheetGid)}
-                note="Only the tabs you tick are synced, both ways. Newly ticked tabs are checked first, then wait for your confirmation below before anything is imported. Unticking a tab stops syncing it; its leads stay in the CRM. Tabs added to the spreadsheet later never start syncing until you tick them."
-              />
+          <section key={cn.id} className="panel glass gs-sheet">
+            <div className="gs-head">
+              <div className="gs-head-main">
+                <span className="gs-sheet-icon" aria-hidden="true"><Sheet size={18} /></span>
+                <div>
+                  <h2>{cn.title ?? "Google Sheet"} <span className={`gs-dot ${cn.healthy ? "ok" : "crit"}`} role="img" aria-label={cn.healthy ? "Healthy" : "Needs attention"} title={cn.healthy ? "Healthy" : "Needs attention"} /></h2>
+                  <p className="gs-chips">
+                    <span className="gs-chip">{cn.mode === "two_way" ? <ArrowLeftRight size={13} aria-hidden="true" /> : <ArrowDownToLine size={13} aria-hidden="true" />}{cn.mode === "two_way" ? "Two-way" : "Read-only"}</span>
+                    <span className="gs-chip"><RefreshCw size={13} aria-hidden="true" />{cn.lastSuccessfulSyncAt ? fmt(cn.lastSuccessfulSyncAt, c.tz) : "Not synced yet"}</span>
+                    <span className="gs-chip">{saEmail ? <KeyRound size={13} aria-hidden="true" /> : <Link2 size={13} aria-hidden="true" />}{saEmail ? "Service account" : "Link sharing"}</span>
+                  </p>
+                </div>
+              </div>
+              {liveN > 0 && (
+                <ActionForm action={syncNowAction} className="gs-head-act"><input type="hidden" name="connectionId" value={cn.id} /><Submit className="btn ghost sm" pendingText="Syncing"><RefreshCw size={14} aria-hidden="true" /> Sync now</Submit></ActionForm>
+              )}
+            </div>
+
+            <dl className="gs-stats-row">
+              <div><dt>Tabs</dt><dd className="num">{maps.length}</dd></div>
+              <div><dt>Live</dt><dd className="num">{liveN}</dd></div>
+              <div><dt>Leads</dt><dd className="num">{leadsN}</dd></div>
+            </dl>
+
+            {/* The connection's last error usually repeats the newest history entry; show it here only when it adds something. */}
+            {(err || (cn.lastError && cn.lastError !== jobs[0]?.error)) && (
+              <p className="gs-alert" role="alert"><AlertTriangle size={15} aria-hidden="true" /><span>{err ?? cn.lastError}</span></p>
             )}
+
+            {waiting > 1 && (
+              <div className="gs-banner">
+                <span className="gs-banner-txt"><Download size={15} aria-hidden="true" /><strong>{waiting} tabs</strong> not imported <Tip>Imports every waiting tab whose columns are found. Tabs that still need columns keep waiting; open one to pick them.</Tip></span>
+                <ImportAll connectionId={cn.id} />
+              </div>
+            )}
+
+            {maps.length === 0 ? <p className="sub">No tabs yet.</p> : (
+              <>
+                <ul className="gs-tiles" aria-label="Tracked tabs">
+                  {maps.map((m) => {
+                    const title = visibleTabTitle(m.sheetTitle);
+                    const n = leadCounts.get(`${cn.id}:${m.sheetGid}`) ?? 0;
+                    const sel = openTab === m.id;
+                    return (
+                      <li key={m.id} className={`gs-tile${sel ? " on" : ""}${m.confirmedAt ? " live" : " wait"}`}>
+                        <Link href={sel ? "/integrations" : `/integrations?tab=${m.id}`} scroll={false} aria-current={sel || undefined} className="gs-tile-link">
+                          <span className="gs-tile-name" title={title}>{title}</span>
+                          <span className="gs-tile-meta">
+                            {m.confirmedAt ? <span className="pill ok">Live</span> : <span className="pill warn">Not imported</span>}
+                            {m.confirmedAt && <span className="sub num">{n} lead{n === 1 ? "" : "s"}</span>}
+                          </span>
+                        </Link>
+                        <span className="gs-tile-act"><RemoveTab mappingId={m.id} title={title} /></span>
+                      </li>
+                    );
+                  })}
+                  {!err && (
+                    <li className={`gs-tile gs-tile-add${adding ? " on" : ""}`}>
+                      <Link href={adding ? "/integrations" : `/integrations?add=${cn.id}`} scroll={false} aria-current={adding || undefined} className="gs-tile-link">
+                        <Plus size={20} aria-hidden="true" />
+                        <span>Add tabs{untracked.length > 0 && <span className="sub num"> · {untracked.length} more</span>}</span>
+                      </Link>
+                    </li>
+                  )}
+                </ul>
+                {(() => {
+                  const m = maps.find((x) => x.id === openTab);
+                  return m ? <TabDetail key={m.id} spreadsheetId={cn.spreadsheetId} m={m} tz={c.tz} leads={leadCounts.get(`${cn.id}:${m.sheetGid}`) ?? 0} card={isCardFlow(wsSettings)} /> : null;
+                })()}
+              </>
+            )}
+
+            {!err && (adding || maps.length === 0) && (
+              <section className="gs-detail" aria-label="Add tabs">
+                <div className="gs-detail-head">
+                  <h3>Add tabs</h3>
+                  <Tip>Ticked tabs are checked first. A tab whose headers differ from the usual ones is still added; pick its columns before importing.</Tip>
+                  {maps.length > 0 && <span className="gs-detail-act"><Link href="/integrations" scroll={false} className="gs-icon gs-close" aria-label="Close" title="Close"><X size={16} aria-hidden="true" /></Link></span>}
+                </div>
+                <AddTabs spreadsheetId={cn.spreadsheetId} tabs={untracked} />
+              </section>
+            )}
+
+            <div className="gs-settings">
+              <ActionForm action={sheetModeAction} className="gs-setting">
+                <input type="hidden" name="connectionId" value={cn.id} />
+                <input type="hidden" name="mode" value={cn.mode === "two_way" ? "read_only" : "two_way"} />
+                <span className="gs-setting-name"><ArrowLeftRight size={15} aria-hidden="true" />Two-way sync
+                  <Tip>{saEmail ? "When on, CRM edits to name, phone, email, campaign and source are written to the sheet. If both sides change the same field, nothing is overwritten until you choose." : "Needs the Google service account, which the server admin adds. Until then the sheet is read only."}</Tip></span>
+                {saEmail ? <Switch on={cn.mode === "two_way"} label="Two-way sync" /> : <span className="gs-switch" aria-disabled="true" title="Not available yet"><span className="gs-knob" /></span>}
+              </ActionForm>
+              {saEmail && cn.mode === "two_way" && (
+                <ActionForm action={progressWritebackAction} className="gs-setting">
+                  <input type="hidden" name="connectionId" value={cn.id} />
+                  <input type="hidden" name="on" value={writes ? "0" : "1"} />
+                  <span className="gs-setting-name"><ArrowUpFromLine size={15} aria-hidden="true" />Write status back
+                    <Tip>The sheet&apos;s Status and Lead Follow Up cells follow the CRM, in your sheet&apos;s own wording.</Tip></span>
+                  <Switch on={writes} label="Write status back" />
+                </ActionForm>
+              )}
+            </div>
+
+            <details className="gs-history" open={(last?.why && jobs[0].status !== "success") || undefined}>
+              <summary><ChevronRight className="gs-chev" size={16} aria-hidden="true" /> <History size={15} aria-hidden="true" /> History {last && <>{last.pill}<span className="sub">{fmt(jobs[0].startedAt, c.tz)}</span></>}</summary>
+              {jobs.length === 0 ? <p className="sub">No syncs yet.</p> : (
+                <ul className="gs-jobs">
+                  {groups.map((g, i) => {
+                    const j = g[0];
+                    const v = jobView(j);
+                    // The newest reason gets the full box; older ones repeat in one quiet line.
+                    const shown = groups.slice(0, i).some((x) => jobView(x[0]).why && x[0].status !== "success");
+                    return (
+                      <li key={j.id}>
+                        <div className="gs-job-line">
+                          {v.pill}
+                          {g.length > 1 && <span className="gs-times num" title={`${g.length} runs in a row with the same result`}>×{g.length}</span>}
+                          <span className="num">{g.length > 1 ? `${fmt(g[g.length - 1].startedAt, c.tz)} → ${fmtTime(j.startedAt, c.tz)}` : fmt(j.startedAt, c.tz)}</span>
+                          <span className="sub">{TRIGGER[j.trigger] ?? j.trigger}</span>
+                          <span className="gs-job-n num" title={`${j.rowsCreated} new, ${j.rowsUpdated} updated, ${j.rowsSkipped} skipped`}>
+                            <span className="ok">+{j.rowsCreated}</span><span>~{j.rowsUpdated}</span><span className="mute">−{j.rowsSkipped}</span>
+                          </span>
+                        </div>
+                        {v.why && (shown
+                          ? <p className="gs-job-again" title={v.why}>{v.why}</p>
+                          : <p className="gs-job-why"><AlertTriangle size={14} aria-hidden="true" /><span>{v.why}</span></p>)}
+                      </li>
+                    );
+                  })}
+                </ul>
+              )}
+            </details>
           </section>
         );
       })}
 
-      {cards.map(({ cn, maps, jobs }) => (
-        <section key={cn.id} className="panel glass">
-          <h2>{cn.title ?? "Google Sheet"} {cn.healthy ? <span className="pill ok">Healthy</span> : <span className="pill crit">Needs attention</span>}</h2>
-          <dl className="kv" style={{ gridTemplateColumns: "190px 1fr" }}>
-            <dt>Mode</dt><dd>{cn.mode === "two_way" ? "Two-way: the sheet and the CRM stay in step" : "Read-only import"}</dd>
-            <dt>Last successful sync</dt><dd>{fmt(cn.lastSuccessfulSyncAt, c.tz)}</dd>
-            <dt>Access</dt><dd>{saEmail
-              ? <>Google service account <strong>{saEmail}</strong>. Share the sheet with it as <strong>Editor</strong> for two-way sync; Viewer is enough to import.</>
-              : "Link sharing, view only. Add the Google service account to the server settings to enable two-way sync."}</dd>
-            {cn.lastError && <><dt>Last error</dt><dd className="err">{cn.lastError}</dd></>}
-          </dl>
-          {maps.length > 1 && maps.some((m) => !m.confirmedAt) && (
-            <ActionForm action={confirmAllAction}>
-              <input type="hidden" name="connectionId" value={cn.id} />
-              <Submit pendingText="Importing">Confirm all {maps.filter((m) => !m.confirmedAt).length} tabs and import</Submit>
-              <p className="sub">Uses the default columns for every tab shown. Open a tab&apos;s preview first if one needs different columns.</p>
-            </ActionForm>
-          )}
-          {maps.map((m) => (
-            <div key={m.id}>
-              <MappingPanel spreadsheetId={cn.spreadsheetId} m={m} tz={c.tz} show={!m.confirmedAt || previewId === m.id} card={isCardFlow(wsSettings)} />
-              <ActionForm action={stopTabAction}><input type="hidden" name="mappingId" value={m.id} /><Submit className="btn ghost">Stop tracking this tab</Submit></ActionForm>
-            </div>
-          ))}
-          <ActionForm action={addTabsAction}><input type="hidden" name="connectionId" value={cn.id} /><Submit className="btn ghost" pendingText="Looking for tabs">Add more tabs</Submit><p className="sub">Finds tabs in this spreadsheet that are not connected yet. Connected tabs are left as they are.</p></ActionForm>
-          {saEmail && (
-            <ActionForm action={sheetModeAction}>
-              <input type="hidden" name="connectionId" value={cn.id} />
-              <input type="hidden" name="mode" value={cn.mode === "two_way" ? "read_only" : "two_way"} />
-              <Submit className={cn.mode === "two_way" ? "btn ghost" : "btn"} pendingText="Checking access">{cn.mode === "two_way" ? "Switch back to read-only" : "Turn on two-way sync"}</Submit>
-              <p className="sub">
-                {cn.mode === "two_way"
-                  ? "CRM edits to name, phone, email, campaign and source are written to the matching row. If both sides changed the same field, nothing is overwritten: it appears under “Differences” for you to settle."
-                  : "Writes CRM edits and new leads to the sheet, matched by the lead id column (never by row number). Nothing is written until you turn this on. Edits already made in the CRM that the sheet does not have yet are written the first time it runs (up to 200 leads per run)."}
-              </p>
-            </ActionForm>
-          )}
-          {saEmail && cn.mode === "two_way" && (() => {
-            const on = maps.some((m) => (m.valueMaps as { writeProgress?: boolean } | null)?.writeProgress === true);
-            return (
-              <ActionForm action={progressWritebackAction}>
-                <input type="hidden" name="connectionId" value={cn.id} />
-                <input type="hidden" name="on" value={on ? "0" : "1"} />
-                <Submit className={on ? "btn ghost" : "btn"} pendingText="Saving">{on ? "Stop writing status and follow-up stage" : "Also write status and follow-up stage to the sheet"}</Submit>
-                <p className="sub">{on
-                  ? "The sheet's Status and Lead Follow Up cells follow the CRM, using the same wording and emoji your sheet already uses. If you both change a lead, it shows under “Differences”."
-                  : "Turn this on after you have checked the import. The CRM then updates the Status and Lead Follow Up cells, using your sheet's own wording."}</p>
-              </ActionForm>
-            );
-          })()}
-          {maps.some((m) => m.confirmedAt) && (
-            <ActionForm action={syncNowAction}><input type="hidden" name="connectionId" value={cn.id} /><Submit pendingText="Syncing">Sync now</Submit></ActionForm>
-          )}
-          <h3 style={{ marginTop: 16 }}>Sync history</h3>
-          {jobs.length === 0 ? <p className="sub">No syncs yet.</p> : (
-            <ul className="plain">
-              {jobs.map((j) => (
-                <li key={j.id}>
-                  <span className={`pill ${j.status === "success" ? "ok" : j.status === "running" ? "mute" : j.status === "partial" ? "warn" : "crit"}`}>{j.status}</span>{" "}
-                  {fmt(j.startedAt, c.tz)} · {j.trigger} · {j.rowsCreated} new, {j.rowsUpdated} updated, {j.rowsSkipped} skipped{j.error ? ` · ${j.error}` : ""}
-                </li>
-              ))}
-            </ul>
-          )}
-        </section>
-      ))}
-
       {diffs.length > 0 && (
         <section className="panel glass">
-          <h2>Differences between the sheet and the CRM <span className="pill warn">{diffs.length}</span></h2>
-          <p className="sub">Someone changed these in the CRM, and the sheet now says something else. Nothing is overwritten on either side until you choose. “Keep CRM value” also writes it to the sheet when two-way sync is on.</p>
+          <h2 className="gs-title">Sheet and CRM disagree <span className="pill warn">{diffs.length}</span><Tip>Someone changed these in the CRM and the sheet now says something else. Nothing is overwritten on either side until you choose.</Tip></h2>
           {diffs.map(({ c: d, lead }) => (
             <div key={d.id} className="set-row" style={{ alignItems: "flex-start", flexWrap: "wrap", gap: 8 }}>
               <div><strong>{lead ?? "Lead"}</strong> · {d.field === "progress" ? "status and follow-up stage" : d.field}<small>CRM: “{d.crmValue ?? ""}” · Sheet: “{d.sheetValue ?? ""}”</small></div>
@@ -214,7 +319,7 @@ export default async function IntegrationsPage({ searchParams }: { searchParams:
                 {(["crm", "sheet"] as const).map((choice) => (
                   <ActionForm key={choice} action={conflictAction}>
                     <input type="hidden" name="conflictId" value={d.id} /><input type="hidden" name="choice" value={choice} />
-                    <Submit className={choice === "crm" ? "btn ghost" : "btn"}>{choice === "crm" ? "Keep CRM value" : "Use sheet value"}</Submit>
+                    <Submit className={choice === "crm" ? "btn ghost sm" : "btn sm"}>{choice === "crm" ? "Keep CRM" : "Use sheet"}</Submit>
                   </ActionForm>
                 ))}
               </div>
@@ -225,39 +330,26 @@ export default async function IntegrationsPage({ searchParams }: { searchParams:
 
       {aliases.length > 0 && (
         <section className="panel glass">
-          <h2>Names in the sheet that match nobody</h2>
-          <p className="sub">Those leads stayed unassigned. Link each name to a team member and future syncs assign them automatically.</p>
+          <h2 className="gs-title">Match owner names <span className="pill warn">{aliases.length}</span><Tip>These names in the sheet match nobody, so their leads are unassigned. Link each to a person and future syncs assign them automatically.</Tip></h2>
           {aliases.map((alias) => (
-            <ActionForm key={alias} action={aliasAction} className="grid2">
+            <ActionForm key={alias} action={aliasAction} className="gs-alias">
               <input type="hidden" name="alias" value={alias} />
               <label className="field"><span>“{alias}” is</span>
                 <select name="memberId" required defaultValue="">
                   <option value="" disabled>Choose a person</option>
                   {assignable.map((m) => <option key={m.id} value={m.id}>{m.name}</option>)}
                 </select></label>
-              <div><Submit>Link</Submit></div>
+              <Submit className="btn sm">Link</Submit>
             </ActionForm>
           ))}
         </section>
       )}
 
-      <section className="panel glass">
-        <h2>Choose tabs to track</h2>
-        <form method="get" className="grid2" style={{ alignItems: "end" }}>
-          <label className="field"><span>Paste your Google Sheets link (any tab will do)</span>
-            <input type="url" name="sheet" defaultValue={sheetParam} placeholder="https://docs.google.com/spreadsheets/d/…" required /></label>
-          <div><button className="btn">Find tabs</button></div>
-        </form>
-        {picker && "error" in picker && <p className="err" role="alert">{picker.error}</p>}
-        {picker && "tabs" in picker && (
-          <TabSyncPicker
-            action={connectPickedAction} hidden={{ spreadsheetId: picker.spreadsheetId }} saveLabel="Track the selected tabs"
-            tabs={picker.tabs.map((t) => ({ gid: t.gid, title: visibleTabTitle(t.title), state: picker.have.has(t.gid) ? "syncing" as const : "off" as const, locked: picker.have.has(t.gid), hint: picker.have.has(t.gid) ? "Already tracked. Change it under “Tabs being synced” above." : t.gid === picker.linked ? "The tab from your link" : undefined }))}
-            initial={[...picker.have, ...(picker.linked && !picker.have.has(picker.linked) ? [picker.linked] : [])]}
-            note="Each tab is checked for the expected columns first. A tab that does not look like a lead list is reported by name and left out; the others are still connected."
-          />
-        )}
-      </section>
+      {/* One stable spot for the connect form, so its result message survives the page refresh after the first connection. */}
+      <details className="glass gs-connect" open={conns.length === 0 || !!sheetParam || undefined}>
+        <summary><Plus size={15} aria-hidden="true" /> {conns.length === 0 ? "Connect a Google Sheet" : "Connect another spreadsheet"}</summary>
+        {connectForm}
+      </details>
     </>
   );
 }

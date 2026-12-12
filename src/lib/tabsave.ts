@@ -22,14 +22,15 @@ export type Tab = { gid: string; title: string };
  * missing columns and never blocks a good one. `left` counts tabs not reached because the time budget ran out.
  */
 export async function checkTabs(c: TabCtx, spreadsheetId: string, tabs: Tab[], deadline: number, strict = false) {
-  const good: Tab[] = [], problems: TabProblem[] = [];
+  // unmapped: readable tabs whose headers differ from the defaults. Also listed in problems; a caller that lets people pick columns can add them anyway.
+  const good: Tab[] = [], problems: TabProblem[] = [], unmapped: Tab[] = [];
   let left = 0;
   for (const [i, t] of tabs.entries()) {
     try {
       const table = await fetchWorksheetCsv(spreadsheetId, t.gid, deadline);
       if (!table.length) { problems.push({ ...t, reason: "is empty" }); continue; }
       const check = parseWorksheet(table, DEFAULT_COLUMN_MAP, c.tz, fromZonedTime);
-      if (check.missingColumns.length) problems.push({ ...t, reason: `is missing ${check.missingColumns.join(", ")}` });
+      if (check.missingColumns.length) { problems.push({ ...t, reason: `is missing ${check.missingColumns.join(", ")}` }); unmapped.push(t); }
       else good.push(t);
     } catch (e) {
       if (e instanceof BudgetError) { left = tabs.length - i; break; }
@@ -37,7 +38,7 @@ export async function checkTabs(c: TabCtx, spreadsheetId: string, tabs: Tab[], d
       problems.push({ ...t, reason: "could not be read" });
     }
   }
-  return { good, problems, left };
+  return { good, problems, left, unmapped };
 }
 
 /** Creates the connection if needed and switches the given (already validated) tabs on. They wait for confirmation before importing. */

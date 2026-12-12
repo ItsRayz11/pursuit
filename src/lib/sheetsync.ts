@@ -156,13 +156,13 @@ export async function syncConnection(
   // Waiting for confirmation is a normal state, not a failure: do nothing and leave health untouched.
   if (!confirmed.length) return { ...emptySummary(), ran: false };
 
-  // Reap jobs killed mid-run, then claim the connection atomically. The advisory lock makes "check, then insert" safe against a
+  // Reap jobs killed mid-run (no request lives past 60 s on the host, so 3 minutes means it was cut off), then claim the connection atomically. The advisory lock makes "check, then insert" safe against a
   // second sync (cron, GitHub schedule, manual button) starting at the same instant.
   const job = await dbTx.transaction(async (tx) => {
     const [{ ok }] = (await tx.execute(sql`select pg_try_advisory_xact_lock(hashtext(${"sheetsync:" + conn.id})) as ok`)).rows as { ok: boolean }[];
     if (!ok) return null;
-    await tx.update(schema.syncJob).set({ status: "failed", finishedAt: new Date(), error: "Interrupted (timed out). Retried automatically." })
-      .where(and(eq(schema.syncJob.connectionId, conn.id), eq(schema.syncJob.status, "running"), sql`${schema.syncJob.startedAt} < now() - interval '10 minutes'`));
+    await tx.update(schema.syncJob).set({ status: "failed", finishedAt: new Date(), error: "The server stopped it before it finished (time limit). The next sync carries on." })
+      .where(and(eq(schema.syncJob.connectionId, conn.id), eq(schema.syncJob.status, "running"), sql`${schema.syncJob.startedAt} < now() - interval '3 minutes'`));
     const [live] = await tx.select({ id: schema.syncJob.id }).from(schema.syncJob)
       .where(and(eq(schema.syncJob.connectionId, conn.id), eq(schema.syncJob.status, "running"))).limit(1);
     if (live) return null;

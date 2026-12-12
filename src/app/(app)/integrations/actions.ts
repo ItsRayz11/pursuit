@@ -1,14 +1,15 @@
 "use server";
 import { revalidatePath } from "next/cache";
-import { and, eq, isNull, ne } from "drizzle-orm";
+import { and, eq, inArray, isNull, ne } from "drizzle-orm";
 import { z } from "zod";
 import { db, schema } from "@/db";
 import { requireCtx } from "@/lib/session";
-import { parseSheetUrl } from "@/lib/sheetparse";
+import { DEFAULT_COLUMN_MAP, type ColumnMap } from "@/lib/sheetparse";
 import { PermanentSyncError, fetchTabList, syncConnection } from "@/lib/sheetsync";
-import { linkAlias, resolveFieldConflict, saveMapping, setProgressWriteback, setSyncMode } from "@/lib/sheetops";
+import { linkAlias, previewWorksheet, resolveFieldConflict, saveMapping, setProgressWriteback, setSyncMode } from "@/lib/sheetops";
 import { pushConnection } from "@/lib/sheetwrite";
-import { applyTabSelection, checkTabs, enableTabs, tabNames as names, type TabSaveResult } from "@/lib/tabsave";
+import { checkTabs, enableTabs, tabNames as names } from "@/lib/tabsave";
+import { problemText } from "@/lib/tabs";
 import { after } from "next/server";
 import type { R } from "../actions";
 
@@ -25,6 +26,11 @@ const fail = (e: unknown): R => {
   console.error(e);
   return { error: "Something went wrong. Nothing was changed. Try again." };
 };
+/**
+ * Work budget for one request. The host stops a request at 60 s; a sync cut off mid-run stays "running" and blocks the next one until reaped,
+ * so every action finishes its sheet work inside 40 s counted from its own start, leaving room for the page refresh.
+ */
+const BUDGET_MS = 40_000;
 const ok = (message: string): R => { revalidatePath("/integrations"); revalidatePath("/", "layout"); return { ok: true, message }; };
 
 /**
@@ -51,7 +57,7 @@ async function assertSheetAccessAllowed(workspaceId: string, spreadsheetId: stri
  */
 async function connectTabs(c: Awaited<ReturnType<typeof manager>>, spreadsheetId: string, scope: "tab" | "all" | "pick", gid: string | null, picked: string[] = []): Promise<R> {
   await assertSheetAccessAllowed(c.workspaceId, spreadsheetId);
-  const deadline = Date.now() + 50_000;
+  const deadline = Date.now() + BUDGET_MS;
   let tabs: { gid: string; title: string }[];
   const [existing] = await db.select({ id: schema.spreadsheetConnection.id }).from(schema.spreadsheetConnection)
     .where(and(eq(schema.spreadsheetConnection.workspaceId, c.workspaceId), eq(schema.spreadsheetConnection.spreadsheetId, spreadsheetId)));
@@ -71,23 +77,32 @@ async function connectTabs(c: Awaited<ReturnType<typeof manager>>, spreadsheetId
     const known = await fetchTabList(spreadsheetId).catch(() => []);
     tabs = [{ gid: gid!, title: known.find((t) => t.gid === gid)?.title ?? `Worksheet ${gid}` }];
   }
-  const { good, problems, left } = await checkTabs(c, spreadsheetId, tabs, deadline, scope === "tab");
+  const checked = await checkTabs(c, spreadsheetId, tabs, deadline, scope === "tab");
+  // Tabs someone ticked by hand are added even when their headers differ from the defaults: they wait as "Fix columns" until mapped.
+  // Empty or unreadable tabs are still left out.
+  const lenient = scope === "pick";
+  const good = lenient ? [...checked.good, ...checked.unmapped] : checked.good;
+  const problems = lenient ? checked.problems.filter((x) => !checked.unmapped.some((u) => u.gid === x.gid)) : checked.problems;
+  const { left } = checked;
   if (!good.length) {
     if (left) return { error: "Reading the tabs took too long. Nothing was connected; try again." };
     return { error: `${tabs.length === 1 ? "That tab" : "None of the selected tabs"} could not be connected. ${names(problems) || "No tabs found"}.` };
   }
-  await enableTabs(c, spreadsheetId, good, scope);
-  const skipped = problems.length ? ` Not connected: ${names(problems)}.` : "";
-  const more = left ? ` ${left} more tab${left === 1 ? "" : "s"} did not fit in the time allowed. Press “Add more tabs” to continue.` : "";
-  return ok(`Connected ${good.length} tab${good.length === 1 ? "" : "s"}. Review the column mapping below, then confirm to import.${skipped}${more}`);
-}
-
-export async function connectSheetAction(_p: R, fd: FormData): Promise<R> {
-  const p = z.object({ url: z.string().max(500), scope: z.enum(["tab", "all"]).default("tab") }).safeParse(Object.fromEntries(fd));
-  const parsed = p.success ? parseSheetUrl(p.data.url) : null;
-  if (!p.success || !parsed) return { error: "Paste a Google Sheets link (https://docs.google.com/spreadsheets/d/…)." };
-  if (p.data.scope === "tab" && !parsed.gid) return { error: "To track one tab, open that tab and paste the full link; it must contain gid=…" };
-  try { return await connectTabs(await manager(), parsed.spreadsheetId, p.data.scope, parsed.gid); } catch (e) { return fail(e); }
+  const conn = await enableTabs(c, spreadsheetId, good, scope);
+  // A tab switched back on keeps the columns someone picked before; only tabs still on the default columns need picking.
+  let needPick = 0;
+  if (lenient && checked.unmapped.length) {
+    const saved = await db.select({ g: schema.worksheetMapping.sheetGid, m: schema.worksheetMapping.columnMap }).from(schema.worksheetMapping)
+      .where(and(eq(schema.worksheetMapping.connectionId, conn.id), inArray(schema.worksheetMapping.sheetGid, checked.unmapped.map((t) => t.gid))));
+    needPick = saved.filter((x) => {
+      const m = x.m as Partial<ColumnMap> | null;
+      return (m?.externalId ?? DEFAULT_COLUMN_MAP.externalId) === DEFAULT_COLUMN_MAP.externalId && (m?.name ?? DEFAULT_COLUMN_MAP.name) === DEFAULT_COLUMN_MAP.name;
+    }).length;
+  }
+  const fix = needPick ? ` ${needPick === 1 ? "1 needs its" : `${needPick} need their`} columns picked first.` : "";
+  const more = left ? ` ${left} more did not fit in the time allowed; add them again to continue.` : "";
+  // Skipped tabs go back as a list the page folds away, not as one long sentence.
+  return { ...ok(`Added ${good.length} tab${good.length === 1 ? "" : "s"}. Open each to check its columns, then import.${fix}${more}`), details: problems.map(problemText) };
 }
 
 /** Connects exactly the tabs ticked in the picker. */
@@ -97,46 +112,6 @@ export async function connectPickedAction(_p: R, fd: FormData): Promise<R> {
   if (!p.success) return { error: "Invalid request." };
   if (!gids.length) return { error: "Tick at least one tab." };
   try { return await connectTabs(await manager(), p.data.spreadsheetId, "pick", null, gids); } catch (e) { return fail(e); }
-}
-
-/**
- * Saves the tick-list of tabs for one spreadsheet.
- *  - Only the ticked tabs are validated. A ticked tab with missing columns is reported by name and left off; it never blocks the others.
- *  - Unticked tabs are switched off (their leads stay). Tabs that stay ticked are not touched, so they keep their mapping and keep syncing.
- *  - Tabs that appeared in the spreadsheet since and were not ticked stay off. Saving never turns on anything that was not ticked.
- * Nothing is changed if the live tab list cannot be read, so a save never half-applies.
- */
-export async function saveTabsAction(_p: TabSaveResult, fd: FormData): Promise<TabSaveResult> {
-  const p = z.object({ connectionId: z.string().uuid() }).safeParse(Object.fromEntries(fd));
-  if (!p.success) return { error: "Invalid request." };
-  const ticked = fd.getAll("gid").map(String).filter((g) => /^\d{1,12}$/.test(g));
-  try {
-    const c = await manager();
-    const [conn] = await db.select({ id: schema.spreadsheetConnection.id, s: schema.spreadsheetConnection.spreadsheetId }).from(schema.spreadsheetConnection)
-      .where(and(eq(schema.spreadsheetConnection.id, p.data.connectionId), eq(schema.spreadsheetConnection.workspaceId, c.workspaceId)));
-    if (!conn) return { error: "Connection not found." };
-    const live = await fetchTabList(conn.s); // throws before anything is changed
-    const res = await applyTabSelection(c, { id: conn.id, spreadsheetId: conn.s }, live, ticked);
-    // Refresh the page's tab statuses and the confirm panels after anything was saved.
-    if (res?.ok) { revalidatePath("/integrations"); revalidatePath("/", "layout"); }
-    return res;
-  } catch (e) {
-    const r = fail(e);
-    return r ? { ...r } : r;
-  }
-}
-
-/** Looks at the spreadsheet again and connects any tabs that are not connected yet (for example tabs added since, or ones that did not fit last time). */
-export async function addTabsAction(_p: R, fd: FormData): Promise<R> {
-  const p = z.object({ connectionId: z.string().uuid() }).safeParse(Object.fromEntries(fd));
-  if (!p.success) return { error: "Invalid request." };
-  try {
-    const c = await manager();
-    const [conn] = await db.select({ s: schema.spreadsheetConnection.spreadsheetId }).from(schema.spreadsheetConnection)
-      .where(and(eq(schema.spreadsheetConnection.id, p.data.connectionId), eq(schema.spreadsheetConnection.workspaceId, c.workspaceId)));
-    if (!conn) return { error: "Connection not found." };
-    return await connectTabs(c, conn.s, "all", null);
-  } catch (e) { return fail(e); }
 }
 
 /** Stops tracking one tab. Leads already imported stay in the CRM; other tabs are untouched. */
@@ -158,6 +133,7 @@ export async function stopTabAction(_p: R, fd: FormData): Promise<R> {
 export async function confirmMappingAction(_p: R, fd: FormData): Promise<R> {
   const p = z.object({ mappingId: z.string().uuid() }).safeParse(Object.fromEntries(fd));
   if (!p.success) return { error: "Invalid request." };
+  const deadline = Date.now() + BUDGET_MS;
   try {
     const c = await manager();
     const [row] = await db.select({ m: schema.worksheetMapping }).from(schema.worksheetMapping)
@@ -165,10 +141,10 @@ export async function confirmMappingAction(_p: R, fd: FormData): Promise<R> {
       .where(and(eq(schema.worksheetMapping.id, p.data.mappingId), eq(schema.spreadsheetConnection.workspaceId, c.workspaceId)));
     if (!row) return { error: "Worksheet not found." };
     await db.update(schema.worksheetMapping).set({ confirmedAt: new Date(), enabled: true }).where(eq(schema.worksheetMapping.id, row.m.id));
-    const s = await syncConnection(row.m.connectionId, "initial", c.userId, Date.now() + 50_000);
+    const s = await syncConnection(row.m.connectionId, "initial", c.userId, deadline);
     if (!s.ran) return { error: "A sync is already running for this sheet. Wait a minute and check the history below." };
     if (s.partial) return ok(`Imported ${s.created} leads so far. It did not finish in the time allowed and will continue automatically on the next run.`);
-    return ok(`Imported ${s.created} new leads (${s.assigned} assigned from the owner column, ${s.skipped} rows skipped).`);
+    return ok(`Import done: ${s.created} new, ${s.updated} updated, ${s.skipped} skipped${s.assigned ? `, ${s.assigned} assigned to their owner` : ""}.`);
   } catch (e) { return fail(e); }
 }
 
@@ -176,21 +152,42 @@ export async function confirmMappingAction(_p: R, fd: FormData): Promise<R> {
 export async function confirmAllAction(_p: R, fd: FormData): Promise<R> {
   const p = z.object({ connectionId: z.string().uuid() }).safeParse(Object.fromEntries(fd));
   if (!p.success) return { error: "Invalid request." };
+  const deadline = Date.now() + BUDGET_MS;
   try {
     const c = await manager();
-    const [conn] = await db.select({ id: schema.spreadsheetConnection.id }).from(schema.spreadsheetConnection)
+    const [conn] = await db.select({ id: schema.spreadsheetConnection.id, s: schema.spreadsheetConnection.spreadsheetId }).from(schema.spreadsheetConnection)
       .where(and(eq(schema.spreadsheetConnection.id, p.data.connectionId), eq(schema.spreadsheetConnection.workspaceId, c.workspaceId)));
     if (!conn) return { error: "Connection not found." };
-    await db.update(schema.worksheetMapping).set({ confirmedAt: new Date() })
+    // Only tabs whose columns are all found are confirmed; a tab still showing "Fix columns" keeps waiting for its own mapping.
+    const waiting = await db.select().from(schema.worksheetMapping)
       .where(and(eq(schema.worksheetMapping.connectionId, conn.id), eq(schema.worksheetMapping.enabled, true), isNull(schema.worksheetMapping.confirmedAt)));
-    const s = await syncConnection(conn.id, "initial", c.userId, Date.now() + 50_000);
+    // Read up to 4 tabs at a time: one after another a big sheet uses up the import's time, all at once hits Google's per-minute limit.
+    const ready: string[] = [];
+    let unreadable = 0;
+    for (let i = 0; i < waiting.length && Date.now() < deadline - 15_000; i += 4) {
+      await Promise.all(waiting.slice(i, i + 4).map(async (m) => {
+        const map = { ...DEFAULT_COLUMN_MAP, ...(m.columnMap as Partial<ColumnMap>) } as ColumnMap;
+        try {
+          const pv = await previewWorksheet(conn.s, m.sheetGid, map, m.headerRow, c.tz);
+          if (!pv.missing.length) ready.push(m.id);
+        } catch { unreadable++; }
+      }));
+    }
+    const held = waiting.length - ready.length - unreadable;
+    const heldNote = (held > 0 ? ` ${held} tab${held === 1 ? "" : "s"} still need${held === 1 ? "s" : ""} columns picked.` : "")
+      + (unreadable ? ` ${unreadable} could not be read just now; try again.` : "");
+    if (!ready.length) return { error: `No tab is ready yet.${heldNote}` };
+    await db.update(schema.worksheetMapping).set({ confirmedAt: new Date() }).where(inArray(schema.worksheetMapping.id, ready));
+    if (Date.now() > deadline - 10_000) return ok(`Marked ${ready.length} tab${ready.length === 1 ? "" : "s"} for import. Reading the sheet took a while, so the import runs on the next sync (within 2 minutes).${heldNote}`);
+    const s = await syncConnection(conn.id, "initial", c.userId, deadline);
     if (!s.ran) return { error: "A sync is already running for this sheet. Wait a minute and check the history below." };
-    if (s.partial) return ok(`Imported ${s.created} leads so far. It did not finish in the time allowed and will continue automatically on the next run.`);
-    return ok(`Imported ${s.created} new leads (${s.assigned} assigned from the owner column, ${s.skipped} rows skipped).`);
+    if (s.partial) return ok(`Imported ${s.created} leads so far. It did not finish in the time allowed and will continue automatically on the next run.${heldNote}`);
+    return ok(`Import done: ${s.created} new, ${s.updated} updated, ${s.skipped} skipped${s.assigned ? `, ${s.assigned} assigned to their owner` : ""}.${heldNote}`);
   } catch (e) { return fail(e); }
 }
 
 export async function syncNowAction(_p: R, fd: FormData): Promise<R> {
+  const started = Date.now();
   const p = z.object({ connectionId: z.string().uuid() }).safeParse(Object.fromEntries(fd));
   if (!p.success) return { error: "Invalid request." };
   try {
@@ -198,10 +195,10 @@ export async function syncNowAction(_p: R, fd: FormData): Promise<R> {
     const [conn] = await db.select({ id: schema.spreadsheetConnection.id }).from(schema.spreadsheetConnection)
       .where(and(eq(schema.spreadsheetConnection.id, p.data.connectionId), eq(schema.spreadsheetConnection.workspaceId, c.workspaceId)));
     if (!conn) return { error: "Connection not found." };
-    const s = await syncConnection(conn.id, "manual", c.userId, Date.now() + 50_000);
+    const s = await syncConnection(conn.id, "manual", c.userId, Date.now() + BUDGET_MS - 10_000);
     if (!s.ran) return { error: "A sync is already running for this sheet, or no worksheet is confirmed yet." };
     // Read first, then send the CRM's own changes the other way (two-way connections only; a no-op otherwise). A failure here must not hide the sync result.
-    await pushConnection(conn.id, { deadline: Date.now() + 15_000 }).catch((e) => console.error("write-back after sync", e));
+    await pushConnection(conn.id, { deadline: Math.min(Date.now() + 15_000, started + BUDGET_MS + 10_000) }).catch((e) => console.error("write-back after sync", e));
     if (s.partial) return ok(`Synced ${s.created} new so far. It did not finish in the time allowed and will continue on the next run.`);
     return ok(`Sync finished: ${s.created} new, ${s.updated} updated, ${s.progressed} progress updates from the sheet, ${s.assigned} assigned, ${s.skipped} skipped.`);
   } catch (e) { return fail(e); }
@@ -253,6 +250,26 @@ export async function progressWritebackAction(_p: R, fd: FormData): Promise<R> {
   } catch (e) { return fail(e); }
 }
 
+/**
+ * Moves a tab's header row only. The column dropdowns list the headers of the saved row, so a sheet with a title line above its headers
+ * could never be fixed through the full save (its columns are checked against the new row). This saves the row, then the page reloads
+ * that row's headers for picking. The tab waits for confirmation again.
+ */
+export async function headerRowAction(_p: R, fd: FormData): Promise<R> {
+  const p = z.object({ mappingId: z.string().uuid(), headerRow: z.coerce.number().int().min(1).max(20) }).safeParse(Object.fromEntries(fd));
+  if (!p.success) return { error: "Pick a row between 1 and 20." };
+  try {
+    const c = await manager();
+    const [row] = await db.select({ id: schema.worksheetMapping.id }).from(schema.worksheetMapping)
+      .innerJoin(schema.spreadsheetConnection, eq(schema.spreadsheetConnection.id, schema.worksheetMapping.connectionId))
+      .where(and(eq(schema.worksheetMapping.id, p.data.mappingId), eq(schema.spreadsheetConnection.workspaceId, c.workspaceId)));
+    if (!row) return { error: "Worksheet not found." };
+    await db.update(schema.worksheetMapping).set({ headerRow: p.data.headerRow, confirmedAt: null }).where(eq(schema.worksheetMapping.id, row.id));
+    await db.insert(schema.auditLog).values({ workspaceId: c.workspaceId, actorId: c.userId, action: "sheet.header_row", entity: "worksheet_mapping", entityId: row.id, data: { headerRow: p.data.headerRow } });
+    return ok(`Reading headers from row ${p.data.headerRow}. Pick the columns again.`);
+  } catch (e) { return fail(e); }
+}
+
 export async function saveMappingAction(_p: R, fd: FormData): Promise<R> {
   const g = (k: string) => String(fd.get(k) ?? "").trim();
   const p = z.object({
@@ -268,6 +285,6 @@ export async function saveMappingAction(_p: R, fd: FormData): Promise<R> {
   try {
     const c = await manager();
     await saveMapping(c.workspaceId, c.userId, p.data.mappingId, { ...p.data, contact });
-    return ok("Mapping saved. Check the preview, then confirm to import.");
+    return ok("Columns saved. Check the rows, then import.");
   } catch (e) { return fail(e); }
 }

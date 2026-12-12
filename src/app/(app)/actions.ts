@@ -11,7 +11,7 @@ import {
 import { schema } from "@/db";
 import { NOWS, STAGES } from "@/lib/journey";
 
-export type R = { ok?: boolean; error?: string; message?: string; link?: string } | undefined;
+export type R = { ok?: boolean; error?: string; message?: string; link?: string; details?: string[] } | undefined;
 
 const uuid = z.string().uuid();
 const req = z.string().min(8).max(80);
