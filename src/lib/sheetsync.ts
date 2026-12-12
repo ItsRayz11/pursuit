@@ -13,11 +13,13 @@ import { clean, mayApplyProgress, planProgress, stateOf, type ProgressBase } fro
 import { cardDue, cardFlowOf, isCardFlow, recordJourney } from "@/lib/journey-db";
 import { STAGE_LABEL, journeyFromSheet, isStop, rank, type Stage } from "@/lib/journey";
 import { sheetText, type Seen } from "@/lib/sheetlabels";
-import { SheetsAccessError, SheetsTransientError, listTabsApi, readTableApi, serviceAccountConfigured } from "@/lib/sheetsapi";
-import { DEFAULT_COLUMN_MAP, parseCsv, parseTabList, parseWorksheet, weakKeys, type ColumnMap, type ParsedRow } from "@/lib/sheetparse";
+import { SheetsAccessError, SheetsTransientError, listTabsApi, readTableApi, serviceAccountConfigured, spreadsheetTitleApi } from "@/lib/sheetsapi";
+import { DEFAULT_COLUMN_MAP, decodeEntities, parseCsv, parseTabList, parseWorksheet, weakKeys, type ColumnMap, type ParsedRow } from "@/lib/sheetparse";
 
 const L = schema.lead;
 const CHUNK = 200;
+/** Rows written at the same time, each in its own transaction (see ingest). Stays under the connection pool size. */
+const PARALLEL = 6;
 const MAX_BYTES = 15 * 1024 * 1024;
 const RECENT_LEAD_MS = 7 * 86_400_000; // only fresh leads get an immediate contact task on import
 /** Fields the sheet may update, and only while the CRM value is still the one the sheet last wrote. */
@@ -103,6 +105,20 @@ export async function fetchTabList(spreadsheetId: string): Promise<{ gid: string
   const tabs = parseTabList(html);
   if (!tabs.length) throw new PermanentSyncError(apiMessage ?? "Could not list the tabs of this sheet. Make sure it is shared as “anyone with the link can view”, or connect one tab at a time.");
   return tabs;
+}
+
+/** The spreadsheet's name, or null when Google will not say. Best effort: never throws. */
+export async function fetchSheetTitle(spreadsheetId: string): Promise<string | null> {
+  if (serviceAccountConfigured()) {
+    try { const t = await spreadsheetTitleApi(spreadsheetId); if (t) return t.slice(0, 120); } catch { /* not shared with it: try the public page */ }
+  }
+  try {
+    const res = await fetch(`https://docs.google.com/spreadsheets/d/${encodeURIComponent(spreadsheetId)}/htmlview`, { signal: AbortSignal.timeout(10_000), redirect: "follow", cache: "no-store", headers: { "user-agent": "Mozilla/5.0" } });
+    if (!res.ok) return null;
+    const m = (await res.text()).slice(0, 200_000).match(/<title>([^<]*)<\/title>/i);
+    const t = m && decodeEntities(m[1]).replace(/\s*-\s*Google (Sheets|Drive|Docs)\s*$/i, "").trim();
+    return t && !/^(sign in|google sheets)/i.test(t) ? t.slice(0, 120) : null;
+  } catch { return null; }
 }
 
 export type SyncSummary = {
@@ -231,6 +247,8 @@ async function movedSlot(tx: Tx, workspaceId: string, lead: typeof L.$inferSelec
   const i = { now, tz: ws.timezone, quiet: readSettings(ws.settings).quiet, replyMin: profile.replyMin, seed: lead.id };
   if (promisedAt({ ...i, promised: profile.promised })) return null; // they asked for a time: that stays
   const T = schema.followUpTask;
+  // Rows are written several at a time: hold this person's lock until commit, so two rows never both take the last place on a day.
+  await tx.execute(sql`select pg_advisory_xact_lock(hashtext(${"moved:" + ownerId}))`);
   for (let n = 0; n < 60; n++) {
     const at = slotOn(n, i);
     if (!at) continue;
@@ -475,6 +493,31 @@ async function ingest(
       return { r, id, memberId, due, dup };
     });
 
+    // Each row is written in its own short transaction, several at once. With a far-away database every query is slow, and one big
+    // transaction cut off by the host's time limit rolls everything back, so a sheet would never get past its first rows. Rows commit on
+    // their own; before each round, the time the last round took is checked against what is left, so a run stops cleanly and the next
+    // run carries on from the rows not yet written (their hash still differs, or they do not exist yet).
+    const work = [
+      ...plan.map((p) => () => writeBatch(conn, gid, [p], [], have, resolve, now, cardFlow, out)),
+      ...changed.map((r) => () => writeBatch(conn, gid, [], [r], have, resolve, now, cardFlow, out)),
+    ];
+    let lastMs = 0;
+    for (let b = 0; b < work.length; b += PARALLEL) {
+      if (deadline && Date.now() + Math.max(1_000, lastMs * 1.5) > deadline) throw new BudgetError("Out of time for this run; the rest is imported on the next run.");
+      const t0 = Date.now();
+      const results = await Promise.allSettled(work.slice(b, b + PARALLEL).map((w) => w()));
+      const failed = results.find((x): x is PromiseRejectedResult => x.status === "rejected");
+      if (failed) throw failed.reason;
+      lastMs = Date.now() - t0;
+    }
+  }
+}
+
+/** Writes new and changed rows in one transaction; `out` is only updated once it commits. */
+async function writeBatch(
+  conn: typeof schema.spreadsheetConnection.$inferSelect, gid: string, plan: { r: ParsedRow; id: string; memberId: string | null; due: Date | null; dup: string | null }[],
+  changed: ParsedRow[], have: Map<string, { id: string }>, resolve: Resolver, now: Date, cardFlow: boolean, out: SyncSummary,
+) {
     await dbTx.transaction(async (tx) => {
       const chunkOut = { created: 0, updated: 0, assigned: 0, possibleDuplicates: 0, conflicts: 0, progressed: 0 };
       if (plan.length) {
@@ -520,6 +563,8 @@ async function ingest(
             }).onConflictDoNothing();
             await notify(tx, { workspaceId: conn.workspaceId, memberId: p.memberId, kind: "assignment", title: `New lead: ${p.r.name}`, leadId: p.id, dedupeKey: `assign:import:${p.id}` });
           } else if (!p.memberId && p.r.ownerAlias && resolve(p.r.ownerAlias).unmapped) {
+            // Rows are written in parallel: lock on the name so only one open conflict is created per unknown owner.
+            await tx.execute(sql`select pg_advisory_xact_lock(hashtext(${`unmapped:${conn.id}:${p.r.ownerAlias}`}))`);
             const [open] = await tx.select({ id: schema.syncConflict.id }).from(schema.syncConflict).where(and(
               eq(schema.syncConflict.connectionId, conn.id), eq(schema.syncConflict.field, "unmapped_owner"),
               eq(schema.syncConflict.sheetValue, p.r.ownerAlias), isNull(schema.syncConflict.resolvedAt))).limit(1);
@@ -580,7 +625,6 @@ async function ingest(
       out.created += chunkOut.created; out.updated += chunkOut.updated; out.assigned += chunkOut.assigned;
       out.possibleDuplicates += chunkOut.possibleDuplicates; out.conflicts += chunkOut.conflicts; out.progressed += chunkOut.progressed;
     });
-  }
 }
 
 /** Runs every connection with a confirmed mapping inside a time budget. One failing sheet never blocks the others. */

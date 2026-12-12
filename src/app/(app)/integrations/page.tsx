@@ -1,18 +1,21 @@
 import Link from "next/link";
 import { and, desc, eq, inArray, isNull, ne, sql } from "drizzle-orm";
-import { notFound } from "next/navigation";
+import { notFound, redirect } from "next/navigation";
+import { after } from "next/server";
 import { db, schema } from "@/db";
-import { canManage, requireCtx } from "@/lib/session";
+import { canManage, isPlatformAdmin, requireCtx } from "@/lib/session";
 import { workspaceSettings } from "@/lib/workspace-settings";
 import { isCardFlow } from "@/lib/journey-db";
 import { ActionForm, Submit } from "@/components/ActionForm";
 import { serviceAccountConfigured, serviceAccountEmail } from "@/lib/sheetsapi";
 import { parseSheetUrl } from "@/lib/sheetparse";
-import { fetchTabList } from "@/lib/sheetsync";
+import { fetchSheetTitle, fetchTabList } from "@/lib/sheetsync";
 import { aliasAction, conflictAction, progressWritebackAction, sheetModeAction, syncNowAction } from "./actions";
 import { TabDetail } from "./TabDetail";
 import { RemoveTab } from "./RemoveTab";
 import { AddTabs } from "./AddTabs";
+import { ConnectSheet } from "./ConnectSheet";
+import { RemoveSheet } from "./RemoveSheet";
 import { Switch } from "./Switch";
 import { ImportAll } from "./ImportAll";
 import { Flasher } from "@/components/Flash";
@@ -37,6 +40,7 @@ export default async function IntegrationsPage({ searchParams }: { searchParams:
   // The tab whose details are open (?tab=id; ?preview=id from older links still works).
   const openTab = typeof sp.tab === "string" ? sp.tab : typeof sp.preview === "string" ? sp.preview : null;
   const sheetParam = typeof sp.sheet === "string" ? sp.sheet.trim() : "";
+  const gidParam = typeof sp.gid === "string" && /^\d+$/.test(sp.gid) ? sp.gid : null; // the tab a pasted link pointed at, ticked in Add tabs
   if (!canManage(c)) notFound();
   const conns = await db.select().from(schema.spreadsheetConnection).where(eq(schema.spreadsheetConnection.workspaceId, c.workspaceId));
   const members = await db.select({ id: schema.workspaceMember.id, name: schema.workspaceMember.displayName, role: schema.workspaceMember.role })
@@ -59,24 +63,23 @@ export default async function IntegrationsPage({ searchParams }: { searchParams:
     jobs: await db.select().from(schema.syncJob).where(eq(schema.syncJob.connectionId, cn.id)).orderBy(desc(schema.syncJob.startedAt)).limit(20),
   })));
 
-  // Tab picker: list the tabs of the pasted spreadsheet, marking the ones already tracked.
-  let picker: { spreadsheetId: string; tabs: { gid: string; title: string }[]; have: Set<string>; linked: string | null } | { error: string } | null = null;
-  if (sheetParam) {
-    const parsed = parseSheetUrl(sheetParam);
-    if (!parsed) picker = { error: "That does not look like a Google Sheets link. Copy the address from your browser (https://docs.google.com/spreadsheets/d/…)." };
-    else {
-      try {
-        const tabs = await fetchTabList(parsed.spreadsheetId);
-        const mine = cards.find((x) => x.cn.spreadsheetId === parsed.spreadsheetId);
-        picker = { spreadsheetId: parsed.spreadsheetId, tabs, have: new Set((mine?.maps ?? []).map((m) => m.sheetGid)), linked: parsed.gid };
-      } catch (e) { picker = { error: e instanceof Error ? e.message : "The tabs could not be listed." }; }
-    }
-  }
+  // A pasted link (?sheet=…, also from older bookmarks) of a spreadsheet that is already saved opens its card instead of a second tab list.
+  const pasted = sheetParam ? parseSheetUrl(sheetParam) : null;
+  const already = pasted && cards.find((x) => x.cn.spreadsheetId === pasted.spreadsheetId);
+  if (already) redirect(`/integrations?add=${already.cn.id}${pasted.gid ? `&gid=${pasted.gid}` : ""}#sheet-${already.cn.id}`);
 
   // Live list of every tab in each connected spreadsheet, merged with what is saved. Saved names are refreshed from Google so an
   // id-style placeholder ("Worksheet 123") never lingers.
   const tabLists = await Promise.all(cards.map(async ({ cn, maps }) => {
     const all = await db.select().from(schema.worksheetMapping).where(eq(schema.worksheetMapping.connectionId, cn.id));
+    // Sheets saved before names were looked up are called "Google Sheet": show their real name instead.
+    // Looked up after the response, so a sheet whose name cannot be read (private, not shared yet) never slows the page down.
+    if (!cn.title || cn.title === "Google Sheet") {
+      after(async () => {
+        const t = await fetchSheetTitle(cn.spreadsheetId);
+        if (t) await db.update(schema.spreadsheetConnection).set({ title: t }).where(eq(schema.spreadsheetConnection.id, cn.id));
+      });
+    }
     try {
       const tabs = await fetchTabList(cn.spreadsheetId);
       for (const m of all) {
@@ -116,19 +119,6 @@ export default async function IntegrationsPage({ searchParams }: { searchParams:
     return { pill: <span className={`pill ${cls}`}>{text}</span>, why };
   };
   const TRIGGER: Record<string, string> = { initial: "First import", manual: "Sync now", cron: "Automatic", webhook: "Sheet edit" };
-  const pickerUntracked = picker && "tabs" in picker ? picker.tabs.filter((t) => !picker.have.has(t.gid)).map((t) => ({ gid: t.gid, title: visibleTabTitle(t.title) })) : [];
-
-  const connectForm = (
-    <>
-      <form method="get" className="gs-url">
-        <input type="url" name="sheet" aria-label="Google Sheets link" defaultValue={sheetParam} placeholder="Paste a Google Sheets link" required />
-        <button className="btn">Find tabs</button>
-      </form>
-      {picker && "error" in picker && <p className="err" role="alert">{picker.error}</p>}
-      {picker && "tabs" in picker && <AddTabs spreadsheetId={picker.spreadsheetId} tabs={pickerUntracked} preselect={picker.linked} />}
-    </>
-  );
-
   return (
     <>
       <Flasher />
@@ -165,6 +155,9 @@ export default async function IntegrationsPage({ searchParams }: { searchParams:
         const untracked = tabs.filter((t) => !tracked.has(t.gid)).map((t) => ({ gid: t.gid, title: visibleTabTitle(t.title) }));
         const writes = maps.some((m) => (m.valueMaps as { writeProgress?: boolean } | null)?.writeProgress === true);
         const last = jobs[0] ? jobView(jobs[0]) : null;
+        // The stored flag misses runs the host cut off; the newest run decides.
+        const lastBad = !!jobs[0] && (jobs[0].status === "failed" || (jobs[0].status === "running" && cutOff(jobs[0].startedAt)));
+        const healthy = cn.healthy && !lastBad && !err;
         const adding = sp.add === cn.id;
         // Runs in a row that failed the same way collapse into one row with a count.
         const groups: (typeof jobs)[] = [];
@@ -174,12 +167,12 @@ export default async function IntegrationsPage({ searchParams }: { searchParams:
           if (same) groups[groups.length - 1].push(j); else groups.push([j]);
         }
         return (
-          <section key={cn.id} className="panel glass gs-sheet">
+          <section key={cn.id} id={`sheet-${cn.id}`} className="panel glass gs-sheet">
             <div className="gs-head">
               <div className="gs-head-main">
                 <span className="gs-sheet-icon" aria-hidden="true"><Sheet size={18} /></span>
                 <div>
-                  <h2>{cn.title ?? "Google Sheet"} <span className={`gs-dot ${cn.healthy ? "ok" : "crit"}`} role="img" aria-label={cn.healthy ? "Healthy" : "Needs attention"} title={cn.healthy ? "Healthy" : "Needs attention"} /></h2>
+                  <h2>{cn.title ?? "Google Sheet"} <span className={`gs-dot ${healthy ? "ok" : "crit"}`} role="img" aria-label={healthy ? "Healthy" : "Needs attention"} title={healthy ? "Healthy" : "Needs attention"} /></h2>
                   <p className="gs-chips">
                     <span className="gs-chip">{cn.mode === "two_way" ? <ArrowLeftRight size={13} aria-hidden="true" /> : <ArrowDownToLine size={13} aria-hidden="true" />}{cn.mode === "two_way" ? "Two-way" : "Read-only"}</span>
                     <span className="gs-chip"><RefreshCw size={13} aria-hidden="true" />{cn.lastSuccessfulSyncAt ? fmt(cn.lastSuccessfulSyncAt, c.tz) : "Not synced yet"}</span>
@@ -187,9 +180,12 @@ export default async function IntegrationsPage({ searchParams }: { searchParams:
                   </p>
                 </div>
               </div>
-              {liveN > 0 && (
-                <ActionForm action={syncNowAction} className="gs-head-act"><input type="hidden" name="connectionId" value={cn.id} /><Submit className="btn ghost sm" pendingText="Syncing"><RefreshCw size={14} aria-hidden="true" /> Sync now</Submit></ActionForm>
-              )}
+              <div className="gs-head-act">
+                {leadsN === 0 && <RemoveSheet connectionId={cn.id} title={cn.title ?? "Google Sheet"} />}
+                {liveN > 0
+                  ? <ActionForm action={syncNowAction}><input type="hidden" name="connectionId" value={cn.id} /><Submit className="btn ghost sm" pendingText="Syncing"><RefreshCw size={14} aria-hidden="true" /> Sync now</Submit></ActionForm>
+                  : maps.length > 0 && <span className="btn ghost sm" aria-disabled="true" title="Import a tab first: open it below and press Import"><RefreshCw size={14} aria-hidden="true" /> Sync now</span>}
+              </div>
             </div>
 
             <dl className="gs-stats-row">
@@ -253,7 +249,7 @@ export default async function IntegrationsPage({ searchParams }: { searchParams:
                   <Tip>Ticked tabs are checked first. A tab whose headers differ from the usual ones is still added; pick its columns before importing.</Tip>
                   {maps.length > 0 && <span className="gs-detail-act"><Link href="/integrations" scroll={false} className="gs-icon gs-close" aria-label="Close" title="Close"><X size={16} aria-hidden="true" /></Link></span>}
                 </div>
-                <AddTabs spreadsheetId={cn.spreadsheetId} tabs={untracked} />
+                <AddTabs spreadsheetId={cn.spreadsheetId} tabs={untracked} preselect={adding ? gidParam : null} />
               </section>
             )}
 
@@ -263,7 +259,11 @@ export default async function IntegrationsPage({ searchParams }: { searchParams:
                 <input type="hidden" name="mode" value={cn.mode === "two_way" ? "read_only" : "two_way"} />
                 <span className="gs-setting-name"><ArrowLeftRight size={15} aria-hidden="true" />Two-way sync
                   <Tip>{saEmail ? "When on, CRM edits to name, phone, email, campaign and source are written to the sheet. If both sides change the same field, nothing is overwritten until you choose." : "Needs the Google service account, which the server admin adds. Until then the sheet is read only."}</Tip></span>
-                {saEmail ? <Switch on={cn.mode === "two_way"} label="Two-way sync" /> : <span className="gs-switch" aria-disabled="true" title="Not available yet"><span className="gs-knob" /></span>}
+                {saEmail
+                  ? <Switch on={cn.mode === "two_way"} label="Two-way sync" />
+                  : isPlatformAdmin(c)
+                    ? <Link href="/admin#cfg-h" className="gs-needs"><KeyRound size={14} aria-hidden="true" /> Needs Google access · Set up</Link>
+                    : <span className="gs-needs">Needs Google access from your admin</span>}
               </ActionForm>
               {saEmail && cn.mode === "two_way" && (
                 <ActionForm action={progressWritebackAction} className="gs-setting">
@@ -347,8 +347,9 @@ export default async function IntegrationsPage({ searchParams }: { searchParams:
 
       {/* One stable spot for the connect form, so its result message survives the page refresh after the first connection. */}
       <details className="glass gs-connect" open={conns.length === 0 || !!sheetParam || undefined}>
-        <summary><Plus size={15} aria-hidden="true" /> {conns.length === 0 ? "Connect a Google Sheet" : "Connect another spreadsheet"}</summary>
-        {connectForm}
+        <summary><Plus size={15} aria-hidden="true" /> {conns.length === 0 ? "Connect a Google Sheet" : "Add another spreadsheet"}</summary>
+        <ConnectSheet defaultValue={sheetParam} />
+        <p className="sub">Saved spreadsheets stay on this page. Add or remove their tabs any time.</p>
       </details>
     </>
   );

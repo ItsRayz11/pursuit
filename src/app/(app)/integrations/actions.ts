@@ -1,11 +1,13 @@
 "use server";
 import { revalidatePath } from "next/cache";
-import { and, eq, inArray, isNull, ne } from "drizzle-orm";
+import { and, eq, inArray, isNull, ne, sql } from "drizzle-orm";
 import { z } from "zod";
 import { db, schema } from "@/db";
+import { dbTx } from "@/db/tx";
 import { requireCtx } from "@/lib/session";
 import { DEFAULT_COLUMN_MAP, type ColumnMap } from "@/lib/sheetparse";
-import { PermanentSyncError, fetchTabList, syncConnection } from "@/lib/sheetsync";
+import { PermanentSyncError, fetchSheetTitle, fetchTabList, syncConnection } from "@/lib/sheetsync";
+import { parseSheetUrl } from "@/lib/sheetparse";
 import { linkAlias, previewWorksheet, resolveFieldConflict, saveMapping, setProgressWriteback, setSyncMode } from "@/lib/sheetops";
 import { pushConnection } from "@/lib/sheetwrite";
 import { checkTabs, enableTabs, tabNames as names } from "@/lib/tabsave";
@@ -112,6 +114,56 @@ export async function connectPickedAction(_p: R, fd: FormData): Promise<R> {
   if (!p.success) return { error: "Invalid request." };
   if (!gids.length) return { error: "Tick at least one tab." };
   try { return await connectTabs(await manager(), p.data.spreadsheetId, "pick", null, gids); } catch (e) { return fail(e); }
+}
+
+/**
+ * Saves a spreadsheet by its link, with no tabs yet. It then has its own card, where tabs can be added now or later,
+ * so a link once pasted is never lost. Pasting a sheet that is already saved just opens its card.
+ */
+export async function saveSheetAction(_p: R, fd: FormData): Promise<R> {
+  const parsed = parseSheetUrl(String(fd.get("url") ?? "").trim());
+  if (!parsed) return { error: "That does not look like a Google Sheets link. Copy the address from your browser (https://docs.google.com/spreadsheets/d/…)." };
+  try {
+    const c = await manager();
+    const gid = parsed.gid ? `&gid=${parsed.gid}` : "";
+    const [mine] = await db.select({ id: schema.spreadsheetConnection.id, title: schema.spreadsheetConnection.title }).from(schema.spreadsheetConnection)
+      .where(and(eq(schema.spreadsheetConnection.workspaceId, c.workspaceId), eq(schema.spreadsheetConnection.spreadsheetId, parsed.spreadsheetId)));
+    if (mine) return { ok: true, message: `“${mine.title ?? "This spreadsheet"}” is already saved. Pick its tabs below.`, link: `/integrations?add=${mine.id}${gid}#sheet-${mine.id}` };
+    await assertSheetAccessAllowed(c.workspaceId, parsed.spreadsheetId);
+    const title = await fetchSheetTitle(parsed.spreadsheetId);
+    const [conn] = await db.insert(schema.spreadsheetConnection).values({ workspaceId: c.workspaceId, spreadsheetId: parsed.spreadsheetId, title: title ?? "Google Sheet", mode: "read_only" })
+      .onConflictDoNothing().returning({ id: schema.spreadsheetConnection.id });
+    if (!conn) return { error: "This spreadsheet was saved a moment ago. Refresh the page." };
+    await db.insert(schema.auditLog).values({ workspaceId: c.workspaceId, actorId: c.userId, action: "sheet.save", entity: "spreadsheet_connection", entityId: conn.id, data: {} });
+    revalidatePath("/integrations");
+    return { ok: true, message: `Saved “${title ?? "Google Sheet"}”. Pick the tabs to import now, or come back to it any time.`, link: `/integrations?add=${conn.id}${gid}#sheet-${conn.id}` };
+  } catch (e) { return fail(e); }
+}
+
+/** Removes a saved spreadsheet that never imported a lead. One with leads stays, so no lead loses its link to the sheet. */
+export async function removeSheetAction(_p: R, fd: FormData): Promise<R> {
+  const p = z.object({ connectionId: z.string().uuid() }).safeParse(Object.fromEntries(fd));
+  if (!p.success) return { error: "Invalid request." };
+  try {
+    const c = await manager();
+    const [conn] = await db.select({ id: schema.spreadsheetConnection.id, title: schema.spreadsheetConnection.title }).from(schema.spreadsheetConnection)
+      .where(and(eq(schema.spreadsheetConnection.id, p.data.connectionId), eq(schema.spreadsheetConnection.workspaceId, c.workspaceId)));
+    if (!conn) return { error: "Spreadsheet not found." };
+    // Same lock a sync takes to start, so no import can begin between the checks and the delete.
+    const blocked = await dbTx.transaction(async (tx) => {
+      await tx.execute(sql`select pg_advisory_xact_lock(hashtext(${"sheetsync:" + conn.id}))`);
+      const [running] = await tx.select({ id: schema.syncJob.id }).from(schema.syncJob).where(and(eq(schema.syncJob.connectionId, conn.id), eq(schema.syncJob.status, "running"),
+        sql`${schema.syncJob.startedAt} > now() - interval '3 minutes'`)).limit(1);
+      if (running) return "An import is running. Try again when it finishes.";
+      const [any] = await tx.select({ id: schema.lead.id }).from(schema.lead).where(eq(schema.lead.connectionId, conn.id)).limit(1);
+      if (any) return "Leads were imported from this spreadsheet, so it stays. Remove its tabs to stop syncing.";
+      await tx.delete(schema.spreadsheetConnection).where(eq(schema.spreadsheetConnection.id, conn.id));
+      return null;
+    });
+    if (blocked) return { error: blocked };
+    await db.insert(schema.auditLog).values({ workspaceId: c.workspaceId, actorId: c.userId, action: "sheet.remove", entity: "spreadsheet_connection", entityId: conn.id, data: { title: conn.title } });
+    return ok(`Removed “${conn.title ?? "Google Sheet"}”.`);
+  } catch (e) { return fail(e); }
 }
 
 /** Stops tracking one tab. Leads already imported stay in the CRM; other tabs are untouched. */

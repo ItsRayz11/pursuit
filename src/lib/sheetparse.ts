@@ -106,7 +106,15 @@ export function indexesOf(headers: string[], name: string | undefined): number[]
  */
 export function resolveMap(headers: string[], map: ColumnMap): ColumnMap {
   if (!map.sheetStatus || indexesOf(headers, map.sheetStatus).length < 2) return map;
-  const ownerHasOwnColumn = !!map.owner && norm(map.owner) !== norm(map.sheetStatus) && indexesOf(headers, map.owner).length > 0;
+  const base = (n: string) => norm(n.replace(/#\d+$/, ""));
+  const statusCols = indexesOf(headers, map.sheetStatus);
+  const ownerCols = map.owner ? indexesOf(headers, map.owner) : [];
+  // An owner picked as one of the duplicates ("Status#1") leaves the other one as the status, never both.
+  if (ownerCols.length === 1 && statusCols.includes(ownerCols[0])) {
+    const rest = statusCols.filter((i) => i !== ownerCols[0]);
+    return { ...map, sheetStatus: `${map.sheetStatus}#${statusCols.indexOf(rest[0]) + 1}` };
+  }
+  const ownerHasOwnColumn = !!map.owner && base(map.owner) !== base(map.sheetStatus) && ownerCols.length > 0;
   return ownerHasOwnColumn ? map : { ...map, owner: `${map.sheetStatus}#1`, sheetStatus: `${map.sheetStatus}#2` };
 }
 
@@ -120,8 +128,11 @@ export function parseSheetDate(v: string, tz: string, toUtc: (local: string, tz:
   if (!t) return null;
   const time = String.raw`(?:[ T]+(\d{1,2}):(\d{2})(?::\d{2})?\s*([AaPp][Mm])?)?`;
   let y: number, mo: number, d: number, hh = 12, mm = 0, ap: string | undefined;
-  let m = t.match(new RegExp(String.raw`^(\d{1,2})/(\d{1,2})/(\d{4})` + time)); // M/D/YYYY (Google Sheets, US locale)
-  if (m) { mo = +m[1]; d = +m[2]; y = +m[3]; if (m[4]) { hh = +m[4]; mm = +m[5]; ap = m[6]; } }
+  // M/D/YYYY or M/D/YY (Google Sheets, US locale). A two-digit year is in this century: "12/11/26" is 11 December 2026.
+  // Lead dates are recent, so a two-digit year past next year is not trusted ("1/5/99" is not 2099).
+  let m = t.match(new RegExp(String.raw`^(\d{1,2})/(\d{1,2})/(\d{4}|\d{2})(?!\d)` + time));
+  if (m && m[3].length === 2 && 2000 + +m[3] > new Date().getUTCFullYear() + 1) return null;
+  if (m) { mo = +m[1]; d = +m[2]; y = m[3].length === 2 ? 2000 + +m[3] : +m[3]; if (m[4]) { hh = +m[4]; mm = +m[5]; ap = m[6]; } }
   else if ((m = t.match(new RegExp(String.raw`^(\d{4})-(\d{2})-(\d{2})` + time)))) { y = +m[1]; mo = +m[2]; d = +m[3]; if (m[4]) { hh = +m[4]; mm = +m[5]; ap = m[6]; } }
   else return null;
   if (ap) {
@@ -247,4 +258,17 @@ export function parseWorksheet(
   const counts = new Map<string, number>();
   for (const x of skippedRows) counts.set(x.reason, (counts.get(x.reason) ?? 0) + 1);
   return { rows, skipped: [...counts].map(([reason, count]) => ({ reason, count })), skippedRows, missingColumns: [], headers };
+}
+
+const NAMED: Record<string, string> = { quot: '"', apos: "'", lt: "<", gt: ">", nbsp: " " };
+/** Decodes HTML character references in one pass, so "&amp;quot;" stays "&quot;". */
+export function decodeEntities(s: string): string {
+  return s.replace(/&(#x[0-9a-f]+|#\d+|[a-z]+);/gi, (all, e: string) => {
+    if (e[0] === "#") {
+      const n = e[1] === "x" || e[1] === "X" ? parseInt(e.slice(2), 16) : parseInt(e.slice(1), 10);
+      return n > 0 && n <= 0x10ffff ? String.fromCodePoint(n) : all;
+    }
+    const k = e.toLowerCase();
+    return k === "amp" ? "&" : NAMED[k] ?? all;
+  });
 }

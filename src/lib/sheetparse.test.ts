@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { fromZonedTime } from "date-fns-tz";
-import { DEFAULT_COLUMN_MAP, cleanAlias, indexesOf, parseCsv, parseSheetDate, parseSheetUrl, parseTabList, parseWorksheet, resolveMap } from "./sheetparse";
+import { DEFAULT_COLUMN_MAP, cleanAlias, decodeEntities, indexesOf, parseCsv, parseSheetDate, parseSheetUrl, parseTabList, parseWorksheet, resolveMap } from "./sheetparse";
 
 const TZ = "Asia/Karachi";
 const csv = [
@@ -62,6 +62,13 @@ describe("dates with times", () => {
     expect(f("13/40/2026")).toBeNull();
     expect(f("garbage")).toBeNull();
   });
+  it("reads a two-digit year as this century", () => {
+    expect(f("12/11/26")).toBe("2026-12-11T07:00:00.000Z"); // noon PKT, 11 December 2026
+    expect(f("12/11/26 3:45 PM")).toBe("2026-12-11T10:45:00.000Z");
+    expect(f("12/11/2")).toBeNull();
+    expect(f("12/11/202")).toBeNull(); // a three-digit year is a typo, not 2020
+    expect(f("1/5/99")).toBeNull(); // not 2099
+  });
 });
 
 describe("worksheet parsing", () => {
@@ -121,6 +128,18 @@ describe("two columns with the same name", () => {
     const h = ["Contacted y", "Status", "id"];
     expect(resolveMap(h, DEFAULT_COLUMN_MAP)).toEqual(DEFAULT_COLUMN_MAP);
   });
+  it("keeps status off the owner when the owner is one of the duplicates and status is 'all columns'", () => {
+    const m = resolveMap(head, { ...DEFAULT_COLUMN_MAP, owner: "Status#1", sheetStatus: "Status" });
+    expect(indexesOf(head, m.owner)).toEqual([1]);
+    expect(indexesOf(head, m.sheetStatus)).toEqual([2]);
+    const m2 = resolveMap(head, { ...DEFAULT_COLUMN_MAP, owner: "Status#2", sheetStatus: "Status" });
+    expect(indexesOf(head, m2.sheetStatus)).toEqual([1]);
+  });
+  it("splits the duplicates when the owner points at a column that is not there", () => {
+    const m = resolveMap(head, { ...DEFAULT_COLUMN_MAP, owner: "Card Status" });
+    expect(indexesOf(head, m.owner)).toEqual([1]);
+    expect(indexesOf(head, m.sheetStatus)).toEqual([2]);
+  });
 });
 
 describe("rows without a usable id", () => {
@@ -142,5 +161,13 @@ describe("rows without a usable id", () => {
     const r = parse([["1.23E+17", "Ana", "ana@example.com", "03001234567", ""], ["777", "Ana", "ana@example.com", "", ""]]);
     expect(r.rows.map((x) => x.externalId)).toEqual(["777"]);
     expect(r.skippedRows).toEqual([{ row: 2, reason: "same person as another row" }]);
+  });
+});
+
+describe("decodeEntities", () => {
+  it("decodes named and numeric references once", () => {
+    expect(decodeEntities("Leads &#8211; Jos&#233;&#8217;s &amp; Co &lt;3&gt;")).toBe("Leads – José’s & Co <3>");
+    expect(decodeEntities("&amp;quot;")).toBe("&quot;");
+    expect(decodeEntities("&#x27;a&#39; &bogus;")).toBe("'a' &bogus;");
   });
 });

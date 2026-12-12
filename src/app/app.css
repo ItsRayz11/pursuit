@@ -315,6 +315,10 @@ details[open]>summary>.gs-chev{transform:rotate(90deg)}
 .gs-switch{position:relative;flex:none;width:42px;height:24px;border-radius:99px;border:0;padding:0;background:var(--edge);transition:background .2s ease;cursor:pointer}
 .gs-switch.on{background:var(--accent)}
 .gs-switch[aria-disabled=true]{opacity:.45;cursor:not-allowed}
+.gs-needs{display:inline-flex;align-items:center;gap:6px;min-height:32px;padding:0 12px;border-radius:999px;border:1px dashed var(--edge);color:var(--muted);font-size:12.5px;font-weight:600;text-decoration:none}
+a.gs-needs:hover{color:var(--fg);border-style:solid}
+.gs-head-act{display:flex;align-items:center;gap:8px;flex-wrap:wrap;justify-content:flex-end}
+.btn[aria-disabled=true]{opacity:.5;cursor:not-allowed}
 .gs-knob{position:absolute;top:3px;left:3px;width:18px;height:18px;border-radius:50%;background:#fff;box-shadow:0 1px 2px rgba(0,0,0,.25);transition:transform .2s cubic-bezier(.3,.7,.3,1)}
 .gs-switch.on .gs-knob{transform:translateX(18px)}
 
@@ -354,7 +358,11 @@ details[open]>summary>.gs-chev{transform:rotate(90deg)}
   .gs-tiles{grid-template-columns:minmax(0,1fr)}
   .gs-tile-link{min-height:0}
   .gs-tile-add .gs-tile-link{display:flex;justify-content:center;align-items:center;gap:8px;min-height:48px}
-  .gs-cols-head,.gs-col-row{grid-template-columns:minmax(0,1fr) minmax(0,1fr) 32px;gap:6px}
+  .gs-cols-head{display:none}
+  .gs-col-row{grid-template-columns:minmax(0,1fr) 32px;gap:4px 6px;padding:8px 0;border-bottom:1px solid var(--edge)}
+  .gs-col-row>:first-child{grid-column:1/-1}
+  .gs-col-row>select:nth-child(2){grid-column:1}
+  .gs-col-fixed{font-size:12.5px;color:var(--muted)}
   .gs-chip{font-size:11px;padding:2px 8px}
   .gs-steps{grid-template-columns:repeat(2,minmax(0,1fr))}
   .gs-job-n{margin-left:0}

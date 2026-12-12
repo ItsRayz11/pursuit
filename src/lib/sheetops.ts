@@ -5,7 +5,7 @@ import { db, schema } from "@/db";
 import { dbTx, type Tx } from "@/db/tx";
 import { cardDue, cardFlowOf } from "@/lib/journey-db";
 import { normalizePhone } from "@/lib/phone";
-import { parseWorksheet, type ColumnMap, type ParsedRow } from "@/lib/sheetparse";
+import { indexesOf, parseWorksheet, resolveMap, type ColumnMap, type ParsedRow } from "@/lib/sheetparse";
 import { parseSheetText } from "@/lib/sheetlabels";
 import { listTabsApi, serviceAccountConfigured } from "@/lib/sheetsapi";
 import { PermanentSyncError, SOURCE_FIELDS, applyProgress, fetchWorksheetCsv, type Base, type SourceField } from "@/lib/sheetsync";
@@ -161,17 +161,19 @@ export async function saveMapping(workspaceId: string, userId: string, mappingId
   const table = await fetchWorksheetCsv(row.c.spreadsheetId, row.m.sheetGid);
   const headerRow = Math.min(Math.max(input.headerRow ?? row.m.headerRow, 1), 20);
   const norm = (h: string) => h.replace(/\s+/g, " ").trim().toLowerCase();
-  const headers = (table[headerRow - 1] ?? []).map(norm);
+  const rawHeaders = (table[headerRow - 1] ?? []).map((h) => h ?? "");
+  // "Status#2" (the second column called Status) counts as present when that column exists.
+  const has = (h: string) => indexesOf(rawHeaders, h).length > 0;
   // Phone/email columns are optional hints (a tab may have only some of them); the others must exist.
   const bad = [input.externalId, input.name, input.acquiredAt, input.campaign, input.source, input.owner, input.sheetStatus]
-    .filter((h): h is string => !!h && !headers.includes(norm(h)));
+    .filter((h): h is string => !!h && !has(h));
   if (bad.length) throw new PermanentSyncError(`These columns are not in row ${headerRow} of the sheet: ${bad.join(", ")}`);
   const old = row.m.columnMap as Partial<ColumnMap>;
   if (old.externalId && norm(old.externalId) !== norm(input.externalId)) {
     const [{ n }] = await db.select({ n: sql<number>`count(*)::int` }).from(L).where(and(eq(L.connectionId, row.c.id), eq(L.sheetGid, row.m.sheetGid)));
     if (n > 0) throw new PermanentSyncError("Leads were already imported using the current id column. Changing it would duplicate them, so it is locked.");
   }
-  const contactPresent = input.contact.filter((h) => headers.includes(norm(h)));
+  const contactPresent = input.contact.filter(has);
   if (!contactPresent.length) throw new PermanentSyncError("Pick at least one phone or email column that exists in the sheet. Leaving none would blank every lead's contact details.");
   const columnMap: ColumnMap = {
     externalId: input.externalId, name: input.name, acquiredAt: input.acquiredAt || undefined, campaign: input.campaign || undefined,
@@ -186,7 +188,22 @@ export async function saveMapping(workspaceId: string, userId: string, mappingId
 /** Header list and a few parsed sample rows, so a manager can check the mapping before anything is imported. */
 export async function previewWorksheet(spreadsheetId: string, gid: string, map: ColumnMap, headerRow: number, tz: string) {
   const table = await fetchWorksheetCsv(spreadsheetId, gid);
-  const headers = (table[Math.max(0, headerRow - 1)] ?? []).map((h) => h.trim()).filter(Boolean);
-  const parsed = parseWorksheet(table, map, tz, fromZonedTime, Math.max(0, headerRow - 1));
-  return { headers: [...new Set(headers)], valid: parsed.rows.length, skipped: parsed.skipped, skippedRows: parsed.skippedRows, rows: parsed.rows, missing: parsed.missingColumns, sample: parsed.rows.slice(0, 3) };
+  const hr = Math.max(0, headerRow - 1);
+  const raw = (table[hr] ?? []).map((h) => h ?? "");
+  const parsed = parseWorksheet(table, map, tz, fromZonedTime, hr);
+  // A name used by several columns is offered as each column on its own ("Status#1", "Status#2") and as all of them together,
+  // so a tab whose first "Status" column holds the owner can still be mapped. Each choice carries a value from the sheet as a hint.
+  const headers: string[] = [];
+  const samples: Record<string, string> = {};
+  const firstValue = (ix: number[]) => {
+    for (const row of table.slice(hr + 1, hr + 200)) for (const i of ix) { const v = (row[i] ?? "").trim(); if (v) return v.slice(0, 40); }
+    return "";
+  };
+  for (const name of [...new Set(raw.map((h) => h.trim()).filter(Boolean))]) {
+    const ix = indexesOf(raw, name);
+    const choices = ix.length > 1 ? [...ix.map((_, n) => `${name}#${n + 1}`), name] : [name];
+    for (const c of choices) { headers.push(c); const v = firstValue(indexesOf(raw, c)); if (v) samples[c] = v; }
+  }
+  // The mapping as the importer really reads it (two "Status" columns become owner and status), so the editor shows the truth.
+  return { headers, samples, resolved: resolveMap(raw, map), valid: parsed.rows.length, skipped: parsed.skipped, skippedRows: parsed.skippedRows, rows: parsed.rows, missing: parsed.missingColumns, sample: parsed.rows.slice(0, 3) };
 }

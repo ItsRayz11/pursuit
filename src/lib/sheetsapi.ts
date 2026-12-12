@@ -109,6 +109,12 @@ export async function listTabsApi(spreadsheetId: string, deadline?: number, fres
   return tabs;
 }
 
+/** The spreadsheet's own name, as shown in Google Sheets. */
+export async function spreadsheetTitleApi(spreadsheetId: string, deadline?: number): Promise<string> {
+  const j = await call<{ properties?: { title?: string } }>(`/${enc(spreadsheetId)}?fields=properties.title`, { deadline });
+  return j.properties?.title?.trim() ?? "";
+}
+
 export async function tabTitle(spreadsheetId: string, gid: string, deadline?: number): Promise<string> {
   let t = (await listTabsApi(spreadsheetId, deadline)).find((x) => x.gid === gid);
   if (!t) t = (await listTabsApi(spreadsheetId, deadline, true)).find((x) => x.gid === gid); // a tab added in the last minute

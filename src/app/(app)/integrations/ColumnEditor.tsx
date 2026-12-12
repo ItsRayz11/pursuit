@@ -42,14 +42,29 @@ function toRows(map: EditableMap, headers: string[]): Row[] {
   return rows;
 }
 
+const ordinal = (n: number) => {
+  const t = n % 100, o = n % 10;
+  return `${n}${t >= 11 && t <= 13 ? "th" : o === 1 ? "st" : o === 2 ? "nd" : o === 3 ? "rd" : "th"}`;
+};
+/**
+ * "Status#2" → "Status · 2nd column"; a name shared by several columns, offered plain, means all of them.
+ * Only the choices the preview generates are relabelled (they always come with the plain name), never a real header like "Phone #2".
+ */
+function columnLabel(h: string, headers: string[], sample?: string) {
+  const nth = h.match(/^(.*)#(\d+)$/);
+  const generated = nth && headers.includes(nth[1]) && headers.includes(`${nth[1]}#1`);
+  const base = generated ? `${nth[1]} · ${ordinal(Number(nth[2]))} column` : headers.includes(`${h}#1`) && headers.includes(`${h}#2`) ? `${h} · all columns` : h;
+  return sample ? `${base}  (e.g. ${sample})` : base;
+}
+
 const serialize = (rows: Row[], headerRow: number) => JSON.stringify([rows.map((r) => [r.field, r.column]), headerRow]);
 
 /**
  * One row per field: "Name ← full_name". "Add column" adds a row for another field or another phone/email column; × removes it.
  * Saving is sent by hand (not as a form action) so React never resets the dropdowns behind the person's back.
  */
-export function ColumnEditor({ mappingId, headers, map, headerRow, confirmed, importable }: {
-  mappingId: string; headers: string[]; map: EditableMap; headerRow: number; confirmed: boolean; importable: number | null;
+export function ColumnEditor({ mappingId, headers, samples = {}, map, headerRow, confirmed, importable }: {
+  mappingId: string; headers: string[]; samples?: Record<string, string>; map: EditableMap; headerRow: number; confirmed: boolean; importable: number | null;
 }) {
   const start = useMemo(() => toRows(map, headers), [map, headers]);
   const [rows, setRows] = useState<Row[]>(start);
@@ -112,7 +127,7 @@ export function ColumnEditor({ mappingId, headers, map, headerRow, confirmed, im
               )}
             <select aria-label={`Sheet column for ${label(r.field)}`} value={r.column} onChange={(e) => set(r.id, { column: e.target.value })}>
               <option value="" disabled>Choose a column</option>
-              {headers.map((h) => <option key={h} value={h}>{h}</option>)}
+              {headers.map((h) => <option key={h} value={h}>{columnLabel(h, headers, samples[h])}</option>)}
             </select>
             {removable(r)
               ? <button type="button" className="gs-icon" aria-label={`Remove ${label(r.field)}`} title="Remove" onClick={() => setRows(rows.filter((x) => x.id !== r.id))}><X size={16} aria-hidden="true" /></button>
