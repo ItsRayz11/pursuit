@@ -9,6 +9,9 @@ import { loadPlatformConfig } from "@/lib/platform-config";
 
 export const dynamic = "force-dynamic";
 export const maxDuration = 120;
+// The scheduler (netlify/functions/worker-tick.mts) waits 28 s, and Netlify ends a request whose caller has gone, so a run must
+// finish inside that: sheets get 17 s and write-back 4 s, after the reminder sweep. A sheet not done carries on 2 minutes later.
+const SHEETS_MS = 17_000, WRITEBACK_MS = 4_000;
 
 /**
  * Pluggable worker entry point. Any scheduler can call it (GitHub Actions every 5 minutes, Vercel cron, cron-job.org).
@@ -23,8 +26,8 @@ async function handle(req: Request) {
   try {
     await loadPlatformConfig(); // webhook, feed keys and the Sheets service account may be saved on /admin
     const result = await sweep();
-    const sheets = await syncAllConnections(30_000).catch(() => ({ connections: 0, created: 0, failed: 1, skipped: 0 }));
-    const writeback = await pushAllTwoWay(15_000).catch(() => ({ updated: 0, adopted: 0, conflicts: 0, appended: 0, skipped: 0, errors: ["write-back failed"] }));
+    const sheets = await syncAllConnections(SHEETS_MS).catch(() => ({ connections: 0, created: 0, failed: 1, skipped: 0 }));
+    const writeback = await pushAllTwoWay(WRITEBACK_MS).catch(() => ({ updated: 0, adopted: 0, conflicts: 0, appended: 0, skipped: 0, errors: ["write-back failed"] }));
     const feed = await refreshSignals({ trigger: "cron" })
       .then((r) => (r.skipped ? { skipped: true } : { status: r.status, stored: r.stored }))
       .catch((e) => ({ error: e instanceof Error ? e.message : "feed refresh failed" }));
