@@ -4,6 +4,7 @@ import { db, schema } from "@/db";
 import { canManage, canWrite, requireCtx } from "@/lib/session";
 import { VIEWS, listCompleted, listFollowUps, ownerStats, viewCounts, type View } from "@/lib/followups";
 import { sweepSoon } from "@/lib/sweep";
+import { newPeopleToday } from "@/lib/followup/service";
 import { isCardFlow } from "@/lib/journey-db";
 import { workspaceSettings } from "@/lib/workspace-settings";
 import { DoneList, TaskList, type DoneRowDTO, type TaskRowDTO } from "@/components/TaskList";
@@ -45,11 +46,13 @@ export default async function FollowUps({ searchParams }: { searchParams: Promis
   }
 
   const href = (v: string, owner = ownerId) => `/followups?view=${v}${q ? `&q=${encodeURIComponent(q)}` : ""}${owner ? `&owner=${owner}` : ""}${sort ? `&sort=${sort}` : ""}`;
+  const today = card && c.kind === "client" && canWrite(c) ? await newPeopleToday(c) : null;
   const stats = view === "team" && mgr ? await ownerStats(c) : [];
 
   return (
     <>
-      <header className="top"><div><h1>Follow-ups</h1><p>Overdue tasks stay here until someone resolves them.</p></div></header>
+      <header className="top"><div><h1>Follow-ups</h1><p>Overdue tasks stay here until someone resolves them.</p>
+        {today && <p>New people you messaged today: {today.count} of {today.limit}.{today.count >= today.limit ? " Leave the rest for tomorrow to protect your WhatsApp number." : ""}</p>}</div></header>
       <section className="panel glass">
         <div className="seg" role="tablist" aria-label="Follow-up views">
           {views.map((v) => (

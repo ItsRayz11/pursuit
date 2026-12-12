@@ -1,6 +1,7 @@
 import "server-only";
 import { createHash } from "node:crypto";
-import { and, asc, desc, eq, isNull, ne, sql } from "drizzle-orm";
+import { and, asc, desc, eq, gt, gte, isNull, ne, or, sql } from "drizzle-orm";
+import { fromZonedTime } from "date-fns-tz";
 import { db, schema } from "@/db";
 import { dbTx } from "@/db/tx";
 import { generate, type GenerateErr } from "@/lib/ai";
@@ -8,7 +9,7 @@ import { EngineError, applyConversation } from "@/lib/engine";
 import { isCardFlow } from "@/lib/journey-db";
 import { NOW_LABEL, STAGE_LABEL, type Now, type Stage } from "@/lib/journey";
 import { scopeAny } from "@/lib/leads";
-import { dayKey } from "@/lib/schedule";
+import { dayKey, readSettings } from "@/lib/schedule";
 import { canManage, canWrite, type Ctx } from "@/lib/session";
 import { workspaceSettings } from "@/lib/workspace-settings";
 import { ANGLE_NUMBERS, pickAngle, type Angle } from "./angles";
@@ -17,6 +18,7 @@ import { checkDraft, tidy } from "./check";
 import { factLine, factsFor, type Fact } from "./facts";
 import { draftPrompt, parseDraft, parseReading, readPrompt, type ChatProfile, type Reading } from "./prompts";
 import { callName, redact, type People } from "./redact";
+import { COLD_STOP_AT, neverReplied } from "./timing";
 
 const L = schema.lead, C = schema.leadConversation, M = schema.leadMessage, F = schema.offerFact;
 type LeadRow = typeof L.$inferSelect;
@@ -146,6 +148,7 @@ export async function writeDraft(c: Ctx, leadId: string): Promise<{ ok: true } |
   const x = await contextOf(c, l, now);
   if (x.profile.handoff) throw new EngineError(`Answer this one yourself: ${x.profile.handoff}.`);
   const since = x.sent.filter((m) => !l.lastReplyAt || (m.sentAt && m.sentAt > l.lastReplyAt));
+  if (neverReplied(l) && since.length >= COLD_STOP_AT) throw new EngineError(`They have never answered your ${since.length} messages. Call them, or close the lead.`);
   const lastSent = x.sent.at(-1)?.sentAt ?? new Date(0);
   const tried = await db.select({ angle: M.angle }).from(M).where(and(eq(M.leadId, l.id), sql`${M.status} in ('draft', 'replaced')`, sql`${M.createdAt} > ${lastSent.toISOString()}::timestamptz`,
     l.lastReplyAt ? sql`${M.createdAt} > ${l.lastReplyAt.toISOString()}::timestamptz` : undefined)).orderBy(asc(M.createdAt));
@@ -188,19 +191,45 @@ export async function writeDraft(c: Ctx, leadId: string): Promise<{ ok: true } |
   return { ok: false, error: `No safe draft this time. ${fix?.join(" ") ?? ""} Try again, or write the message yourself.` };
 }
 
+/* ---------------- keeping the sender's number safe ---------------- */
+
+/** New people this person messaged today: the first message on record, and no contact before today. */
+export async function newPeopleToday(c: Ctx): Promise<{ count: number; limit: number }> {
+  const start = fromZonedTime(`${dayKey(new Date(), c.tz)}T00:00:00`, c.tz);
+  const [[r], settings] = await Promise.all([
+    db.select({ n: sql<number>`count(distinct ${M.leadId})::int` }).from(M).innerJoin(L, eq(L.id, M.leadId)).where(and(
+      eq(M.workspaceId, c.workspaceId), eq(M.createdBy, c.userId), eq(M.status, "sent"), gte(M.sentAt, start), or(isNull(L.firstContactedAt), gte(L.firstContactedAt, start)),
+      sql`not exists (select 1 from lead_message e where e.lead_id = ${M.leadId} and e.status = 'sent' and e.sent_at < ${start.toISOString()}::timestamptz)`)),
+    workspaceSettings(c.workspaceId),
+  ]);
+  return { count: r.n, limit: readSettings(settings).dailyNewLimit };
+}
+
+/** What this person sent to other leads in the last week, to warn before the same text goes out again. */
+const recentTexts = (c: Ctx, leadId: string) =>
+  db.select({ text: M.text, name: L.name }).from(M).innerJoin(L, eq(L.id, M.leadId))
+    .where(and(scopeAny(c), eq(M.createdBy, c.userId), eq(M.status, "sent"), ne(M.text, ""), ne(M.leadId, leadId), gt(M.sentAt, new Date(Date.now() - 7 * 86_400_000))))
+    .orderBy(desc(M.sentAt)).limit(40);
+
 /** Everything the lead page shows about conversations and the next message. Reads only. */
 export async function followUpPanel(c: Ctx, l: LeadRow) {
   const now = new Date();
-  const [convs, draft, names, task, facts] = await Promise.all([
+  const [convs, draft, names, task, facts, today, recent, sent] = await Promise.all([
     db.select().from(C).where(eq(C.leadId, l.id)).orderBy(desc(C.createdAt)).limit(20),
     openDraft(c, l),
     team(c),
     db.select({ dueAt: schema.followUpTask.dueAt, notes: schema.followUpTask.notes }).from(schema.followUpTask).where(and(eq(schema.followUpTask.leadId, l.id), eq(schema.followUpTask.status, "pending"), isNull(schema.followUpTask.completedAt))).limit(1),
     listFacts(c.workspaceId),
+    newPeopleToday(c), recentTexts(c, l.id),
+    db.$count(M, and(eq(M.leadId, l.id), eq(M.status, "sent"))),
   ]);
   const profile = (l.chatProfile ?? {}) as ChatProfile;
   return {
-    profile, draft, task: task[0] ?? null,
+    profile, draft, task: task[0] ?? null, recent,
+    /** Messages to someone who never answered, once there are enough to stop. */
+    stop: neverReplied(l) && sent >= COLD_STOP_AT ? sent : 0,
+    /** Set while nobody has written to this lead yet. */
+    today: sent === 0 && !l.firstContactedAt ? today : null,
     facts: { live: factsFor(facts as Fact[], profile.account ?? null, dayKey(now, c.tz)).length, total: facts.length },
     conversations: convs.map((v) => ({ ...v, reading: v.reading as Reading | null, lastFrom: v.status === "new" ? readText(l, names, v.text, c.tz, now).lastFrom : null })),
   };

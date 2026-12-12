@@ -27,8 +27,12 @@ export function NextMessage({ lead, panel, tz }: { lead: Lead; panel: Panel; tz:
       <p className="why">{when ? <><b>{when}</b>{task?.notes ? ` · ${task.notes}` : ""}</> : "Nothing is planned yet. Send a message or add a conversation, and the next one is planned for you."}</p>
       {decide && <p className="sub">To stop, set Now to “Said no” or “Not a fit” under Journey. To keep going, send one more message.</p>}
       {profile.handoff && <p className="jreview" role="note"><b>Answer this one yourself:</b> {profile.handoff}</p>}
-      <DraftBox key={draft?.id ?? "none"} leadId={lead.id} digits={normalizePhone(lead.phoneRaw)} canDraft={!profile.handoff}
-        draft={draft && { id: draft.id, text: draft.text, angle: draft.angle && ANGLE_LABEL[draft.angle as Angle], voice: draft.voice, needsAnswer: draft.needsAnswer }} />
+      {panel.today && (panel.today.count >= panel.today.limit
+        ? <p className="jreview" role="note"><b>You messaged {panel.today.count} new people today.</b> Your limit is {panel.today.limit}. Leave this one for tomorrow to protect your WhatsApp number.</p>
+        : <p className="sub">New people you messaged today: {panel.today.count} of {panel.today.limit}.</p>)}
+      {panel.stop > 0 ? <p className="jreview" role="note"><b>No more messages to this lead for now.</b> They never answered your {panel.stop} messages, and another one could get your number reported. Call them. If they answer, log the result. If they wrote to you, add it under Conversation. Otherwise close the lead.</p>
+      : <DraftBox key={draft?.id ?? "none"} leadId={lead.id} name={lead.name} recent={panel.recent} digits={normalizePhone(lead.phoneRaw)} canDraft={!profile.handoff}
+        draft={draft && { id: draft.id, text: draft.text, angle: draft.angle && ANGLE_LABEL[draft.angle as Angle], voice: draft.voice, needsAnswer: draft.needsAnswer }} />}
       {facts.live === 0 && <p className="sub">{facts.total ? "No confirmed offer fact fits this lead, so messages will not mention terms." : "There are no offer facts yet, so messages will not mention terms."} <Link href="/settings/offer">Open offer facts</Link></p>}
     </section>
   );

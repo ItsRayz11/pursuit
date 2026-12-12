@@ -8,6 +8,11 @@ const GAPS = [2, 3, 5, 11];
 const MONTH = 30;
 /** The first message, four follow-ups, then three monthly ones. */
 export const ASK_STOP_AT = 8;
+/** Someone who never answered at all gets two messages. More of them is what gets a number reported and banned. */
+export const COLD_STOP_AT = 2;
+export const COLD_WHY = `Never answered ${COLD_STOP_AT} messages. Call them, or close the lead`;
+/** Never heard from: no reply on record, and no stage that only a reply can reach. */
+export const neverReplied = (l: { lastReplyAt: Date | null; stage: string }) => !l.lastReplyAt && l.stage === "new";
 
 export type Plan = { at: Date; why: string };
 export type PlanInput = {
@@ -15,6 +20,8 @@ export type PlanInput = {
   /** Messages sent since the lead last replied, counting the one just sent. */
   unanswered: number;
   lastFrom: "lead" | "me" | null;
+  /** They have never answered (neverReplied). */
+  cold?: boolean;
   /** When we last wrote, or else last spoke. The days are counted from here; now when left out. */
   since?: Date | null;
   /** A day ("2026-12-15") or a moment the lead gave ("2026-12-15T18:00"), workspace time. */
@@ -53,6 +60,12 @@ const onDay = (day: string, i: PlanInput) => fit(fromZonedTime(`${day}T${hhmm(pr
 const inDays = (n: number, i: PlanInput, from = i.now) => onDay(formatInTimeZone(new Date(from.getTime() + n * DAY), i.tz, "yyyy-MM-dd"), i);
 const soon = (i: PlanInput) => fit(new Date(i.now.getTime() + 30 * MIN), i.tz, i.quiet);
 
+/** The usual writing hour, `n` days from today. Null when that has passed or is less than half an hour away. */
+export function slotOn(n: number, i: Pick<PlanInput, "now" | "tz" | "quiet" | "replyMin" | "seed">): Date | null {
+  const at = inDays(n, i as PlanInput);
+  return at.getTime() >= i.now.getTime() + 30 * MIN ? at : null;
+}
+
 /** The moment the lead gave, or null when there is none or it has passed. */
 export function promisedAt(i: Pick<PlanInput, "promised" | "now" | "tz" | "quiet" | "replyMin" | "seed">): Date | null {
   const p = i.promised?.trim();
@@ -73,7 +86,7 @@ export function planNext(i: PlanInput): Plan {
   const days = GAPS[n - 1] ?? MONTH;
   // An old chat added today: the next message may be due already.
   const at = inDays(days, i, i.since && i.since < i.now ? i.since : i.now);
-  const why = n >= ASK_STOP_AT ? "Three monthly messages without an answer. Decide whether to stop"
+  const why = i.cold && i.unanswered >= COLD_STOP_AT ? COLD_WHY : n >= ASK_STOP_AT ? "Three monthly messages without an answer. Decide whether to stop"
     : n > GAPS.length ? "Monthly check-in" : i.unanswered < 1 ? "To keep the conversation going" : n === 1 ? "No answer to the last message yet" : `No answer to the last ${n} messages`;
   return { at: at > i.now ? at : soon(i), why };
 }

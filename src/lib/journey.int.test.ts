@@ -319,6 +319,46 @@ d("the journey read from the sheet (database, Google stubbed)", () => {
     }
   });
 
+  it("a lead that moves forward in the sheet is followed up today or tomorrow, not weeks later", async () => {
+    const T = schema.followUpTask;
+    const tasks = async (n: number) => db.select().from(T).where(orm.and(orm.eq(T.leadId, (await lead(n)).id), orm.eq(T.status, "pending")));
+    const far = new Date(Date.now() + 20 * 86_400_000);
+    const ids = [30, 31, 32, 33];
+    await run(...ids.map((n) => row(n, "⭐ Interested")));
+    const [m] = await db.select().from(schema.workspaceMember).where(orm.eq(schema.workspaceMember.workspaceId, wsId));
+    const add = async (n: number, dueAt: Date) => db.insert(T).values({ workspaceId: wsId, leadId: (await lead(n)).id, step: "final", ownerId: m.id, dueAt, dedupeKey: crypto.randomUUID() });
+    const soon = new Date(Date.now() + 60_000);
+    await add(30, far); await add(31, soon); await add(33, far); // 32 has no task at all
+    const asked = new Date(Date.now() + 6 * 86_400_000).toISOString().slice(0, 10);
+    await db.update(schema.lead).set({ chatProfile: { promised: asked } }).where(orm.eq(schema.lead.id, (await lead(33)).id));
+    await run(...ids.map((n) => row(n, "⭐ Interested", "3.💳 Card Bought")));
+    for (const n of [30, 32]) {
+      const [t, ...more] = await tasks(n);
+      expect(more).toEqual([]);
+      expect(t.dueAt.getTime() - Date.now()).toBeLessThan(2 * 86_400_000);
+      expect(t.notes).toBe("Moved forward in the sheet: Card active");
+      expect((await lead(n)).nextFollowUpAt).toEqual(t.dueAt);
+      expect((await lead(n)).lastReplyAt).not.toBeNull();
+    }
+    expect((await tasks(31))[0].dueAt).toEqual(soon); // already sooner
+    expect((await tasks(33))[0].dueAt).toEqual(far); // they asked for a day
+    expect((await lead(33)).lastReplyAt).not.toBeNull();
+  });
+
+  it("spreads many leads that move forward at once, 15 a day", async () => {
+    const ids = Array.from({ length: 33 }, (_, i) => 40 + i);
+    await run(...ids.map((n) => row(n, "⭐ Interested")));
+    expect(await Promise.all(ids.map(async (n) => (await lead(n)).nextFollowUpAt))).toEqual(ids.map(() => null)); // the first reading makes nobody due
+    await run(...ids.map((n) => row(n, "⭐ Interested", "3.💳 Card Bought")));
+    const perDay = new Map<string, number>();
+    for (const n of ids) {
+      const day = formatInTimeZone((await lead(n)).nextFollowUpAt!, "Asia/Karachi", "yyyy-MM-dd");
+      perDay.set(day, (perDay.get(day) ?? 0) + 1);
+    }
+    expect(perDay.size).toBeGreaterThanOrEqual(3);
+    expect(Math.max(...perDay.values())).toBeLessThanOrEqual(15);
+  });
+
   it("keeps two weeks of sync runs", async () => {
     await db.insert(schema.syncJob).values({ connectionId: connId, trigger: "cron", status: "success", startedAt: new Date(Date.now() - 20 * 86_400_000) });
     await run(row(1, "📵 No Response"));

@@ -7,7 +7,8 @@ import { factsFor, factState, parseFactLines, type Fact } from "./facts";
 import { parseForm } from "./form";
 import { draftPrompt, parseDraft, parseReading } from "./prompts";
 import { callName, redact } from "./redact";
-import { fit, planNext, promisedAt } from "./timing";
+import { nearlySame } from "./similar";
+import { COLD_WHY, fit, planNext, promisedAt, slotOn } from "./timing";
 
 const tz = "Asia/Karachi";
 const quiet = { enabled: true, start: "22:00", end: "07:00" };
@@ -99,9 +100,28 @@ describe("timing", () => {
       expect(h).toBeGreaterThanOrEqual(14); expect(h).toBeLessThan(22);
     }
   });
+  it("stops after two messages to someone who never answered", () => {
+    expect(planNext({ ...base, cold: true, unanswered: 1 }).why).toBe("No answer to the last message yet");
+    expect(planNext({ ...base, cold: true, unanswered: 2 }).why).toBe(COLD_WHY);
+    expect(planNext({ ...base, unanswered: 2 }).why).toBe("No answer to the last 2 messages");
+  });
+  it("finds the next writing hour, and none once today's has passed", () => {
+    expect(local(slotOn(0, { ...base })!)).toBe("2026-12-08 18:00");
+    expect(slotOn(0, { ...base, now: new Date("2026-12-08T12:45:00Z") })).toBeNull();
+    expect(local(slotOn(1, { ...base })!)).toBe("2026-12-09 18:00");
+  });
   it("answers someone who wrote last soon", () => {
     expect(planNext({ ...base, lastFrom: "lead", unanswered: 0 }).at.getTime() - now.getTime()).toBe(30 * 60000);
   });
+});
+
+describe("the same text to two people", () => {
+  const a = { text: "Imran, aap apne ads ka payment kis card se karte hain?", name: "Imran Example" };
+  it.each([
+    ["Bilal, aap apne ads ka payment kis card se karte hain?", true], ["Bilal aap apne ads ka payment abhi kis card se karte hain", true],
+    ["Bilal, setup mein kis step par ruk gaye hain?", false], ["Salam Bilal", false],
+  ])("%s", (text, same) => expect(nearlySame(a, { text, name: "Bilal Sample" })).toBe(same));
+  it("does not compare greetings", () => expect(nearlySame({ text: "Salam", name: "A" }, { text: "Salam", name: "B" })).toBe(false));
 });
 
 describe("angles", () => {

@@ -116,6 +116,35 @@ test("the follow-up list says why, and said no removes the lead from it", async 
   await expect(page.getByRole("row", { name: /Imran Example/ })).toHaveCount(0);
 });
 
+test("protects the WhatsApp number: daily count, the same text, and two messages without an answer", async ({ page }) => {
+  const [{ id }] = await q<{ id: string }>(`insert into lead(workspace_id,owner_id,name,phone_raw,phone_norm,acquired_at) values($1,$2,'Bilal Sample','0300 7654322','923007654322',now()) returning id`, [ws, me]);
+  await page.goto("/settings");
+  await page.getByLabel(/Warn after messaging this many new people/).fill("1");
+  await page.getByRole("button", { name: "Save schedule" }).click();
+  await expect(page.getByText(/Settings saved/)).toBeVisible();
+  const n = page.locator("#next");
+  const write = async (text: string) => {
+    await n.getByRole("button", { name: "Write it myself" }).click();
+    await n.getByRole("textbox").fill(text);
+  };
+  await page.goto(`/leads/${id}`);
+  await expect(n.getByText(/You messaged \d+ new people today|New people you messaged today: 0 of 1/)).toBeVisible();
+  await write("Bilal, setup kis step par hai abhi?");
+  await expect(n.getByText(/almost the same message you sent to Imran Example/)).toBeVisible();
+  await n.getByRole("textbox").fill("Salam, aap ne card ka form bhara tha, koi sawal ho to batayen");
+  await expect(n.getByText(/almost the same message/)).toHaveCount(0);
+  const user = (await q<{ user_id: string }>(`select user_id from workspace_member where id = $1`, [me]))[0].user_id;
+  await q(`insert into lead_message(workspace_id,lead_id,status,text,created_by,sent_at) values($1,$2,'sent','Salam',$3,now()),($1,$2,'sent','Koi sawal?',$3,now())`, [ws, id, user]);
+  await page.reload();
+  await expect(n.getByText("No more messages to this lead for now.")).toBeVisible();
+  await expect(n.getByRole("link", { name: "Send in WhatsApp" })).toHaveCount(0);
+  await expect(n.getByRole("button", { name: "Write it myself" })).toHaveCount(0);
+  await page.goto("/followups");
+  await expect(page.getByText(/New people you messaged today: \d+ of 1\. Leave the rest for tomorrow/)).toBeVisible();
+  if (SHOTS) { await page.setViewportSize({ width: 375, height: 900 }); await page.goto(`/leads/${id}`); await expect(n.getByText("No more messages")).toBeVisible(); await page.screenshot({ path: `${SHOTS}/stop-phone.png`, fullPage: true }); }
+  await q(`update workspace set settings = settings || '{"dailyNewLimit":15}'::jsonb where id = $1`, [ws]);
+});
+
 for (const [name, width] of [["phone", 375], ["tablet", 768], ["desktop", 1440]] as const)
   test(`follow-up screens fit on a ${name}`, async ({ page }) => {
     await q(`update lead set closed_at = null, outcome = null, now_state = 'waiting', name = 'Imran Example' where id = $1`, [lead]);

@@ -9,7 +9,7 @@ import {
   dueFor, nextStep, readSettings, retryAt, type Settings, type Step,
 } from "@/lib/schedule";
 import { cardFlowOf, recordJourney } from "@/lib/journey-db";
-import { fit, planNext } from "@/lib/followup/timing";
+import { fit, neverReplied, planNext } from "@/lib/followup/timing";
 import type { ParsedChat } from "@/lib/followup/chat";
 import type { ChatProfile } from "@/lib/followup/prompts";
 import { NOW_LABEL, STAGE_LABEL, isStop, milestonesOf, rank, stageOfMilestone, type Now, type Stage } from "@/lib/journey";
@@ -108,12 +108,13 @@ async function unanswered(tx: Tx, leadId: string, since: Date | null): Promise<{
 }
 
 /** Plans the next contact of a card lead and makes it the lead's one open task. Every open lead gets one, so nobody is forgotten. */
-async function planCard(tx: Tx, ctx: Ctx, lead: LeadRow, i: { now: Date; s: Settings; nowState: Now; profile: ChatProfile; lastReplyAt: Date | null; anchor: Date | null; open?: TaskRow; why?: string }): Promise<LeadUpdate> {
+async function planCard(tx: Tx, ctx: Ctx, lead: LeadRow, i: { now: Date; s: Settings; nowState: Now; profile: ChatProfile; lastReplyAt: Date | null; anchor: Date | null; open?: TaskRow; why?: string; stage?: Stage }): Promise<LeadUpdate> {
   const { now, s, profile } = i;
   const silence = await unanswered(tx, lead.id, i.lastReplyAt);
   const plan = i.nowState === "call_first" ? { at: fit(new Date(now.getTime() + 30 * 60_000), ctx.tz, s.quiet), why: "They never wrote. Call them" }
     : planNext({
         now, tz: ctx.tz, quiet: s.quiet, unanswered: silence.n, since: silence.last ?? i.lastReplyAt, lastFrom: i.nowState === "your_turn" ? "lead" : "me",
+        cold: neverReplied({ lastReplyAt: i.lastReplyAt, stage: i.stage ?? lead.stage }),
         promised: profile.promised, wait: profile.wait, replyMin: profile.replyMin, seed: lead.id,
       });
   if (i.open) await tx.update(T).set({ status: "rescheduled", updatedAt: now }).where(eq(T.id, i.open.id));
@@ -625,7 +626,7 @@ export async function applyConversation(ctx: Ctx, i: {
       const open = await pendingTask(tx, lead.id);
       Object.assign(upd, await planCard(tx, ctx, lead, {
         now, s, nowState: i.now, profile, open, anchor: (upd.firstContactedAt as Date | undefined) ?? lead.firstContactedAt,
-        lastReplyAt: last,
+        lastReplyAt: last, stage: toStage,
       }));
     }
     await tx.update(C).set({ status: "confirmed", confirmedAt: now, confirmedBy: ctx.userId }).where(eq(C.id, conv.id));

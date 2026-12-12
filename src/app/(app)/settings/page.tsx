@@ -143,6 +143,8 @@ export default async function SettingsPage() {
               <N name="maxNoAnswer" label="Move on after this many unanswered attempts" value={s.maxNoAnswer} unit="attempts. Records are never closed automatically." />
               <N name="escalateAfterMin" label="Escalate to managers when overdue by" value={s.escalateAfterMin} unit="minutes" />
               <N name="advanceReminderMin" label="Advance reminder" value={s.advanceReminderMin} unit="minutes before due. 0 turns it off." />
+              {ws.milestones ? <N name="dailyNewLimit" label="Warn after messaging this many new people in a day" value={s.dailyNewLimit} unit="people, counted per team member. Protects your WhatsApp number." />
+                : <input type="hidden" name="dailyNewLimit" value={s.dailyNewLimit} />}
             </section>
             <section className="panel glass">
               <h2>Time and quiet hours</h2>

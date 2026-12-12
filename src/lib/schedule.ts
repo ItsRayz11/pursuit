@@ -26,13 +26,15 @@ export type Settings = {
   escalateAfterMin: number;
   /** Optional heads-up before the due time. 0 disables it. */
   advanceReminderMin: number;
+  /** Warn when this many new people were messaged on WhatsApp in one day. Protects the sender's number. */
+  dailyNewLimit: number;
   quiet: { enabled: boolean; start: string; end: string };
 };
 
 export const DEFAULT_SETTINGS: Settings = {
   h24: 24, h48: 48, hFinal: 72,
   minGapMin: 60, retryNoAnswerMin: 240, maxNoAnswer: 3, firstContactMin: 60,
-  escalateAfterMin: 120, advanceReminderMin: 0,
+  escalateAfterMin: 120, advanceReminderMin: 0, dailyNewLimit: 15,
   quiet: { enabled: true, start: "22:00", end: "07:00" },
 };
 
@@ -47,6 +49,7 @@ export function readSettings(raw: unknown): Settings {
     minGapMin: n(r.minGapMin, d.minGapMin), retryNoAnswerMin: n(r.retryNoAnswerMin, d.retryNoAnswerMin, 1),
     maxNoAnswer: n(r.maxNoAnswer, d.maxNoAnswer, 1), firstContactMin: n(r.firstContactMin, d.firstContactMin, 1),
     escalateAfterMin: n(r.escalateAfterMin, d.escalateAfterMin, 1), advanceReminderMin: n(r.advanceReminderMin, d.advanceReminderMin),
+    dailyNewLimit: n(r.dailyNewLimit, d.dailyNewLimit, 1),
     quiet: { enabled: q.enabled ?? d.quiet.enabled, start: hhmm(q.start, d.quiet.start), end: hhmm(q.end, d.quiet.end) },
   };
 }

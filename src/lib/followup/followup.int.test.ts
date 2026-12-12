@@ -267,6 +267,38 @@ d("follow-up messages (database)", () => {
     expect((await open(id))[0].notes).toBe("No answer to the last message yet");
   });
 
+  it("stops at two messages to someone who never answered, until they do", async () => {
+    const id = await mk();
+    const panel = async () => svc.followUpPanel(ctx, await get(id));
+    await send(id, "Salam, aap ne card ka form bhara tha");
+    expect((await panel()).stop).toBe(0);
+    await send(id, "Koi sawal ho to batayen");
+    expect((await panel()).stop).toBe(2);
+    expect((await open(id))[0].notes).toMatch(/^Never answered 2 messages/);
+    await expect(svc.writeDraft(ctx, id)).rejects.toThrow(/never answered your 2 messages/);
+    await eng.recordOutcome(ctx, { leadId: id, requestId: rid(), outcome: "no_answer", channel: "call" });
+    expect((await panel()).stop).toBe(2); // a missed call is not an answer
+    await eng.recordOutcome(ctx, { leadId: id, requestId: rid(), outcome: "reached", channel: "call" });
+    expect((await panel()).stop).toBe(0);
+    ai.answers = ['{"message":"Salam, setup kahan tak pohancha?"}'];
+    expect(await svc.writeDraft(ctx, id)).toEqual({ ok: true });
+  });
+
+  it("counts each new person once a day, for the one who wrote", async () => {
+    const before = (await svc.newPeopleToday(ctx)).count;
+    const a = await mk(), known = await mk({ firstContactedAt: new Date(Date.now() - 3 * DAY) });
+    expect((await svc.followUpPanel(ctx, await get(a))).today).toEqual({ count: before, limit: 15 });
+    await send(a, "Salam, aap ne card ka form bhara tha"); await send(a, "Ek aur baat"); await send(known, "Salam");
+    expect((await svc.newPeopleToday(ctx)).count).toBe(before + 1);
+    expect((await svc.newPeopleToday({ ...ctx, userId: "someone-else" })).count).toBe(0);
+    expect((await svc.followUpPanel(ctx, await get(a))).today).toBeNull();
+    // Written to two days ago and again today: not new.
+    const old = await mk();
+    await db.insert(schema.leadMessage).values([2, 0].map((n) => ({ workspaceId: ctx.workspaceId, leadId: old, status: "sent", text: "x", createdBy: ctx.userId, sentAt: new Date(Date.now() - n * DAY) })));
+    expect((await svc.newPeopleToday(ctx)).count).toBe(before + 1);
+    expect((await svc.followUpPanel(ctx, await get(known))).recent.map((r) => r.text)).toContain("Ek aur baat");
+  });
+
   it("is never due at night", async () => {
     const { localMinutes } = await import("@/lib/schedule");
     for (let i = 0; i < 4; i++) {

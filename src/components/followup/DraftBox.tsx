@@ -3,6 +3,7 @@ import { useState, useSyncExternalStore } from "react";
 import { MessageCircle, Mic, RefreshCw } from "lucide-react";
 import { ActionForm, Submit } from "@/components/ActionForm";
 import { CopyButton } from "@/components/CopyButton";
+import { nearlySame } from "@/lib/followup/similar";
 import { draftAction, sentAction } from "@/app/(app)/leads/followup-actions";
 
 /** The message that was opened in WhatsApp and not answered for yet. Kept for this tab, because a phone may reload the page on return. */
@@ -21,8 +22,10 @@ function useOpened(leadId: string) {
 }
 
 /** One message to check, change and send. Opening WhatsApp proves nothing, so the person is asked afterwards whether it went out. */
-export function DraftBox({ leadId, digits, draft, canDraft }: {
-  leadId: string; digits: string | null; canDraft: boolean;
+export function DraftBox({ leadId, name, recent, digits, draft, canDraft }: {
+  /** What this person sent to other leads lately. */
+  recent: { text: string; name: string }[];
+  leadId: string; name: string; digits: string | null; canDraft: boolean;
   draft: { id: string; text: string; angle: string | null; voice: string | null; needsAnswer: string | null } | null;
 }) {
   const [text, setText] = useState(draft?.text ?? "");
@@ -44,6 +47,7 @@ export function DraftBox({ leadId, digits, draft, canDraft }: {
   );
 
   const writing = Boolean(draft) || own;
+  const twin = writing && ready ? recent.find((r) => nearlySame({ text: ready, name }, r)) : undefined;
   return (
     <div className="panel-in">
       {draft?.needsAnswer && <p className="jreview" role="note"><b>They asked something the offer facts do not cover:</b> {draft.needsAnswer} Add the answer yourself.</p>}
@@ -51,6 +55,7 @@ export function DraftBox({ leadId, digits, draft, canDraft }: {
         <label className="field"><span>{draft?.angle ? `Message: ${draft.angle}` : "Message"}</span>
           <textarea rows={3} value={text} onChange={(e) => setText(e.target.value)} maxLength={2000} /></label>
       )}
+      {twin && <p className="jreview" role="status">This is almost the same message you sent to {twin.name}. Change the wording first: the same text to many people can get your number reported.</p>}
       <div className="acts">
         {writing && digits && (
           <a className="chip primary" aria-disabled={!ready} href={ready ? `https://wa.me/${digits}?text=${encodeURIComponent(ready)}` : undefined} target="_blank" rel="noopener noreferrer" onClick={() => { if (ready) setOpened(ready); }}>

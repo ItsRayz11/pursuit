@@ -1,16 +1,17 @@
 import "server-only";
 import { isPlaceholderTitle } from "@/lib/tabs";
 import { createHash, randomUUID } from "node:crypto";
-import { and, eq, inArray, isNull, or, sql } from "drizzle-orm";
+import { and, count, eq, gte, inArray, isNull, like, lt, or, sql } from "drizzle-orm";
 import { fromZonedTime } from "date-fns-tz";
 import { db, schema } from "@/db";
 import { dbTx, type Tx } from "@/db/tx";
 import { notify } from "@/lib/notify";
-import { dueFor, readSettings } from "@/lib/schedule";
-import { fit } from "@/lib/followup/timing";
+import { dayKey, dueFor, readSettings } from "@/lib/schedule";
+import type { ChatProfile } from "@/lib/followup/prompts";
+import { fit, promisedAt, slotOn } from "@/lib/followup/timing";
 import { clean, mayApplyProgress, planProgress, stateOf, type ProgressBase } from "@/lib/sheetprogress";
 import { cardDue, cardFlowOf, isCardFlow, recordJourney } from "@/lib/journey-db";
-import { STAGE_LABEL, journeyFromSheet, isStop, rank } from "@/lib/journey";
+import { STAGE_LABEL, journeyFromSheet, isStop, rank, type Stage } from "@/lib/journey";
 import { sheetText, type Seen } from "@/lib/sheetlabels";
 import { SheetsAccessError, SheetsTransientError, listTabsApi, readTableApi, serviceAccountConfigured } from "@/lib/sheetsapi";
 import { DEFAULT_COLUMN_MAP, parseCsv, parseTabList, parseWorksheet, weakKeys, type ColumnMap, type ParsedRow } from "@/lib/sheetparse";
@@ -219,6 +220,28 @@ export async function syncConnection(
   }
 }
 
+const MOVED = "Moved forward in the sheet";
+/** When many leads move forward at once, at most this many per person fall due on one day. */
+const MOVED_PER_DAY = 15;
+
+/** The next good moment to write to a lead the sheet just moved forward, on the first day that still has room. */
+async function movedSlot(tx: Tx, workspaceId: string, lead: typeof L.$inferSelect, ownerId: string, now: Date): Promise<Date | null> {
+  const [ws] = await tx.select({ settings: schema.workspace.settings, timezone: schema.workspace.timezone }).from(schema.workspace).where(eq(schema.workspace.id, workspaceId));
+  const profile = (lead.chatProfile ?? {}) as ChatProfile;
+  const i = { now, tz: ws.timezone, quiet: readSettings(ws.settings).quiet, replyMin: profile.replyMin, seed: lead.id };
+  if (promisedAt({ ...i, promised: profile.promised })) return null; // they asked for a time: that stays
+  const T = schema.followUpTask;
+  for (let n = 0; n < 60; n++) {
+    const at = slotOn(n, i);
+    if (!at) continue;
+    const day = fromZonedTime(`${dayKey(at, i.tz)}T00:00:00`, i.tz);
+    const [{ c }] = await tx.select({ c: count() }).from(T).where(and(eq(T.workspaceId, workspaceId), eq(T.ownerId, ownerId), eq(T.status, "pending"), like(T.notes, `${MOVED}%`),
+      gte(T.dueAt, day), lt(T.dueAt, new Date(day.getTime() + 86_400_000))));
+    if (c < MOVED_PER_DAY) return at;
+  }
+  return null;
+}
+
 const OPEN_STEPS = new Set(["contact_started", "h24", "h48", "final"]);
 const finalOf = (set: { followUpStep?: string }, lead: { followUpStep: string }) => set.followUpStep ?? lead.followUpStep;
 const STEP_LABEL: Record<string, string> = { contact_started: "Contact started", h24: "24H follow-up", h48: "48H follow-up", final: "Final follow-up", completed: "Completed" };
@@ -292,6 +315,7 @@ export async function applyProgress(tx: Tx, conn: typeof schema.spreadsheetConne
   const newSteps = cardFlow && was && !opts.forced ? plan.milestones.filter((m) => !wasSteps.includes(m)) : plan.milestones;
   for (const m of newSteps) if (!lead[m]) { set[m] = now; said.push(m.replace(/At$/, "").replace(/([A-Z])/g, " $1").toLowerCase()); }
 
+  let movedTo: Stage | null = null;
   if (cardFlow) {
     const closedHere = set.closedAt !== undefined ? set.closedAt !== null : !!lead.closedAt;
     // Paid according to the card column, even when the CRM status was changed by hand: a payment is a fact, not an opinion.
@@ -307,6 +331,8 @@ export async function applyProgress(tx: Tx, conn: typeof schema.spreadsheetConne
       const nowState = woke ? "your_turn" as const : canApply ? journey.now : null;
       Object.assign(set, await recordJourney(tx, lead, { stage, now: nowState, at: firstLook ? null : now, source: "sheet", actorId: null }));
       const late = closedHere && !firstLook && rose && rank(stage!) >= rank("card_active") ? `The sheet says they reached “${STAGE_LABEL[stage!]}”, but this lead is closed.` : null;
+      // A real change in the sheet, not the first reading of an old row: old customers must not all fall due at once.
+      if (rose && was && !firstLook && !closedHere && !isStop(journey.now)) movedTo = stage;
       const review = journey.review ?? late;
       if (review !== null || journeyMoved) set.reviewNote = review;
       // Filled the form but never wrote: someone has to phone them.
@@ -317,7 +343,22 @@ export async function applyProgress(tx: Tx, conn: typeof schema.spreadsheetConne
   // A follow-up stage with an owner needs an open task, or it never shows in the follow-up lists. Due later today, not overdue.
   const finalStep = finalOf(set, lead);
   const closedNow = set.closedAt !== undefined ? set.closedAt !== null : !!lead.closedAt;
-  if (stepSet && ownerId && !closedNow && OPEN_STEPS.has(finalStep)) {
+  if (movedTo) set.lastReplyAt = now; // they did something, so the messages before it no longer count as unanswered
+  const slot = movedTo && ownerId && !closedNow ? await movedSlot(tx, conn.workspaceId, lead, ownerId, now) : null;
+  if (movedTo && ownerId && slot) {
+    const notes = `${MOVED}: ${STAGE_LABEL[movedTo]}`;
+    const T = schema.followUpTask;
+    const [open] = await tx.select({ id: T.id, dueAt: T.dueAt }).from(T).where(and(eq(T.leadId, lead.id), eq(T.status, "pending"))).limit(1);
+    if (open) {
+      // Only ever sooner. A follow-up that is already due stays where it is.
+      if (open.dueAt > slot) { await tx.update(T).set({ dueAt: slot, notes, updatedAt: now }).where(eq(T.id, open.id)); set.nextFollowUpAt = slot; }
+    } else {
+      const step = OPEN_STEPS.has(finalStep) ? finalStep as "contact_started" | "h24" | "h48" | "final" : "final";
+      const [t] = await tx.insert(T).values({ workspaceId: conn.workspaceId, leadId: lead.id, step, dueAt: slot, ownerId, notes, priority: "normal", createdBy: "sheet-sync", dedupeKey: `${lead.id}:moved:${movedTo}:${lead.version}` })
+        .onConflictDoNothing().returning({ id: T.id });
+      if (t) { set.followUpStep = step; set.nextFollowUpAt = slot; }
+    }
+  } else if (stepSet && ownerId && !closedNow && OPEN_STEPS.has(finalStep)) {
     const [open] = await tx.select({ id: schema.followUpTask.id }).from(schema.followUpTask)
       .where(and(eq(schema.followUpTask.leadId, lead.id), eq(schema.followUpTask.status, "pending"))).limit(1);
     if (!open) {
