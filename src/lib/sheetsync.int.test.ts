@@ -79,6 +79,34 @@ d("sheet ingestion (database)", () => {
     expect(await leads()).toHaveLength(5);
   });
 
+  it("a run that runs out of time is partial, not failed, and keeps the rows it wrote", async () => {
+    body.push(...Array.from({ length: 30 }, (_, i) => `,,${id(100 + i)},11/5/2026,camp,fb,Batch ${i},,`));
+    const r = await sync.syncConnection(connId, "cron", undefined, Date.now() + 1);
+    expect(r.partial).toBe(true);
+    const [job] = await db.select().from(schema.syncJob).where(eq(schema.syncJob.connectionId, connId)).orderBy((await import("drizzle-orm")).desc(schema.syncJob.startedAt)).limit(1);
+    expect(job.status).toBe("partial");
+    const [conn] = await db.select().from(schema.spreadsheetConnection).where(eq(schema.spreadsheetConnection.id, connId));
+    expect(conn.healthy).toBe(true);
+    const done = await sync.syncConnection(connId, "cron");
+    expect(done.partial).toBe(false);
+    expect(await leads()).toHaveLength(35);
+    body.splice(-30);
+    await db.delete(schema.lead).where((await import("drizzle-orm")).like(schema.lead.externalId, `INT${tag}1__`));
+  });
+
+  it("many rows with the same unknown owner open one question, not one per row", async () => {
+    const ghost = "Ghost Person"; // owner names lose digits and emoji, so no tag here
+    body.push(...Array.from({ length: 20 }, (_, i) => `${ghost},,${id(200 + i)},11/6/2026,camp,fb,Ghosted ${i},,`));
+    try {
+      await sync.syncConnection(connId, "cron");
+      const open = await db.select().from(schema.syncConflict).where(eq(schema.syncConflict.connectionId, connId));
+      expect(open.filter((c) => c.sheetValue === ghost)).toHaveLength(1);
+    } finally {
+      body.splice(-20);
+      await db.delete(schema.lead).where((await import("drizzle-orm")).like(schema.lead.externalId, `INT${tag}2__`));
+    }
+  });
+
   it("row order and row numbers do not matter", async () => {
     body.reverse();
     const r = await sync.syncConnection(connId, "cron");

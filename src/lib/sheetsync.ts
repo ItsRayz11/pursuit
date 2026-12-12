@@ -19,7 +19,7 @@ import { DEFAULT_COLUMN_MAP, decodeEntities, parseCsv, parseTabList, parseWorksh
 const L = schema.lead;
 const CHUNK = 200;
 /** Rows written at the same time, each in its own transaction (see ingest). Stays under the connection pool size. */
-const PARALLEL = 6;
+const PARALLEL = 8; // under the WebSocket pool's 10 connections
 const MAX_BYTES = 15 * 1024 * 1024;
 const RECENT_LEAD_MS = 7 * 86_400_000; // only fresh leads get an immediate contact task on import
 /** Fields the sheet may update, and only while the CRM value is still the one the sheet last wrote. */
@@ -220,10 +220,12 @@ export async function syncConnection(
       status, finishedAt: new Date(), rowsSeen: total.seen, rowsCreated: total.created, rowsUpdated: total.updated, rowsSkipped: total.skipped,
       error: failed || budgetHit ? errors.join("\n").slice(0, 1500) : null,
     }).where(eq(schema.syncJob.id, job.id));
-    await db.update(schema.spreadsheetConnection).set(
-      failed ? { healthy: false, lastError: errors.join("\n").slice(0, 1500) }
-        : budgetHit ? {} : { healthy: true, lastError: null, lastSuccessfulSyncAt: new Date() },
-    ).where(eq(schema.spreadsheetConnection.id, conn.id));
+    // A run that only ran out of time leaves health as it was (an empty update would throw).
+    if (failed || !budgetHit) {
+      await db.update(schema.spreadsheetConnection).set(
+        failed ? { healthy: false, lastError: errors.join("\n").slice(0, 1500) } : { healthy: true, lastError: null, lastSuccessfulSyncAt: new Date() },
+      ).where(eq(schema.spreadsheetConnection.id, conn.id));
+    }
     if (trigger !== "cron" && actorUserId) {
       await db.insert(schema.auditLog).values({ workspaceId: conn.workspaceId, actorId: actorUserId, action: "sheet.sync", entity: "spreadsheet_connection", entityId: conn.id, data: { ...total } });
     }
@@ -498,18 +500,35 @@ async function ingest(
     // their own; before each round, the time the last round took is checked against what is left, so a run stops cleanly and the next
     // run carries on from the rows not yet written (their hash still differs, or they do not exist yet).
     const work = [
-      ...plan.map((p) => () => writeBatch(conn, gid, [p], [], have, resolve, now, cardFlow, out)),
-      ...changed.map((r) => () => writeBatch(conn, gid, [], [r], have, resolve, now, cardFlow, out)),
+      ...plan.map((p) => ({ run: () => writeBatch(conn, gid, [p], [], have, resolve, now, cardFlow, out), unknown: !p.memberId && p.r.ownerAlias && resolve(p.r.ownerAlias).unmapped ? { alias: p.r.ownerAlias, leadId: p.id } : null })),
+      ...changed.map((r) => ({ run: () => writeBatch(conn, gid, [], [r], have, resolve, now, cardFlow, out), unknown: null })),
     ];
     let lastMs = 0;
     for (let b = 0; b < work.length; b += PARALLEL) {
       if (deadline && Date.now() + Math.max(1_000, lastMs * 1.5) > deadline) throw new BudgetError("Out of time for this run; the rest is imported on the next run.");
       const t0 = Date.now();
-      const results = await Promise.allSettled(work.slice(b, b + PARALLEL).map((w) => w()));
+      const round = work.slice(b, b + PARALLEL);
+      const results = await Promise.allSettled(round.map((w) => w.run()));
+      // Owner names nobody is matched to yet: one open "match this name" question each, asked once per round, not inside every row's
+      // transaction (a whole sheet with the same unknown name would otherwise queue its parallel writes on one lock).
+      const unknown = new Map(round.flatMap((w, i) => (w.unknown && results[i].status === "fulfilled" ? [[w.unknown.alias, w.unknown.leadId] as const] : [])));
+      if (unknown.size) await askOwnerMatch(conn.id, unknown);
       const failed = results.find((x): x is PromiseRejectedResult => x.status === "rejected");
       if (failed) throw failed.reason;
       lastMs = Date.now() - t0;
     }
+  }
+}
+
+/** Opens one "match owner name" conflict per unknown name, unless one is already open. Locked per name, so parallel runs agree. */
+async function askOwnerMatch(connectionId: string, unknown: Map<string, string>) {
+  const C = schema.syncConflict;
+  for (const [alias, leadId] of unknown) {
+    await dbTx.transaction(async (tx) => {
+      await tx.execute(sql`select pg_advisory_xact_lock(hashtext(${`unmapped:${connectionId}:${alias}`}))`);
+      const [open] = await tx.select({ id: C.id }).from(C).where(and(eq(C.connectionId, connectionId), eq(C.field, "unmapped_owner"), eq(C.sheetValue, alias), isNull(C.resolvedAt))).limit(1);
+      if (!open) await tx.insert(C).values({ connectionId, leadId, field: "unmapped_owner", sheetValue: alias, crmValue: null });
+    });
   }
 }
 
@@ -562,13 +581,6 @@ async function writeBatch(
               priority: "normal", createdBy: "sheet-sync", dedupeKey: `${p.id}:contact_started:0`,
             }).onConflictDoNothing();
             await notify(tx, { workspaceId: conn.workspaceId, memberId: p.memberId, kind: "assignment", title: `New lead: ${p.r.name}`, leadId: p.id, dedupeKey: `assign:import:${p.id}` });
-          } else if (!p.memberId && p.r.ownerAlias && resolve(p.r.ownerAlias).unmapped) {
-            // Rows are written in parallel: lock on the name so only one open conflict is created per unknown owner.
-            await tx.execute(sql`select pg_advisory_xact_lock(hashtext(${`unmapped:${conn.id}:${p.r.ownerAlias}`}))`);
-            const [open] = await tx.select({ id: schema.syncConflict.id }).from(schema.syncConflict).where(and(
-              eq(schema.syncConflict.connectionId, conn.id), eq(schema.syncConflict.field, "unmapped_owner"),
-              eq(schema.syncConflict.sheetValue, p.r.ownerAlias), isNull(schema.syncConflict.resolvedAt))).limit(1);
-            if (!open) await tx.insert(schema.syncConflict).values({ connectionId: conn.id, leadId: p.id, field: "unmapped_owner", sheetValue: p.r.ownerAlias, crmValue: null });
           }
           await applyProgress(tx, conn, p.id, p.r, resolve, now, chunkOut, { cardFlow });
         }
