@@ -126,7 +126,17 @@ export function cleanAlias(v: string): string {
 export function parseSheetDate(v: string, tz: string, toUtc: (local: string, tz: string) => Date): Date | null {
   const t = v.trim();
   if (!t) return null;
-  const time = String.raw`(?:[ T]+(\d{1,2}):(\d{2})(?::\d{2})?\s*([AaPp][Mm])?)?`;
+  // An ISO time with its own offset ("2026-12-09T01:36:00+08:00", Facebook's created_time) is an exact instant:
+  // the workspace zone does not apply.
+  const iso = t.match(/^(\d{4})-(\d{2})-(\d{2})T(\d{2}):(\d{2})(?::(\d{2}))?(?:\.\d+)?\s*(Z|[+-]\d{2}:?\d{2})$/i);
+  if (iso) {
+    const [, Y, Mo, D, H, Mi, S = "00", off] = iso;
+    const o = off.toUpperCase() === "Z" ? 0 : (off[0] === "-" ? -1 : 1) * (+off.slice(1, 3) * 60 + +off.slice(-2));
+    if (+Mo < 1 || +Mo > 12 || +D < 1 || +D > 31 || +H > 23 || +Mi > 59 || +S > 59 || Math.abs(o) > 14 * 60) return null;
+    const ms = Date.UTC(+Y, +Mo - 1, +D, +H, +Mi, +S) - o * 60e3;
+    return Number.isNaN(ms) ? null : new Date(ms);
+  }
+  const time =String.raw`(?:[ T]+(\d{1,2}):(\d{2})(?::\d{2})?\s*([AaPp][Mm])?)?`;
   let y: number, mo: number, d: number, hh = 12, mm = 0, ap: string | undefined;
   // M/D/YYYY or M/D/YY (Google Sheets, US locale). A two-digit year is in this century: "12/11/26" is 11 December 2026.
   // Lead dates are recent, so a two-digit year past next year is not trusted ("1/5/99" is not 2099).

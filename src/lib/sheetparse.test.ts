@@ -62,6 +62,13 @@ describe("dates with times", () => {
     expect(f("13/40/2026")).toBeNull();
     expect(f("garbage")).toBeNull();
   });
+  it("uses the offset an ISO time carries (Facebook's created_time) instead of the workspace zone", () => {
+    expect(f("2026-12-09T01:36:00+08:00")).toBe("2026-12-08T17:36:00.000Z"); // 22:36 PKT on the 8th, not the 9th
+    expect(f("2026-12-09T11:07:07+0800")).toBe("2026-12-09T03:07:07.000Z");
+    expect(f("2026-12-09T03:07:07Z")).toBe("2026-12-09T03:07:07.000Z");
+    expect(f("2026-12-09T03:07:07-05:30")).toBe("2026-12-09T08:37:07.000Z");
+    expect(f("2026-12-09T03:07:07+25:00")).toBeNull();
+  });
   it("reads a two-digit year as this century", () => {
     expect(f("12/11/26")).toBe("2026-12-11T07:00:00.000Z"); // noon PKT, 11 December 2026
     expect(f("12/11/26 3:45 PM")).toBe("2026-12-11T10:45:00.000Z");
