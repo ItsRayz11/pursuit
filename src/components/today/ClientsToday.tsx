@@ -8,6 +8,7 @@ import { ConversionsPanel, FollowupsPanel, SourcesPanel, TabNav, TeamPanel, type
 import { Pipeline } from "@/components/Pipeline";
 import { RefreshButton } from "@/components/RefreshButton";
 import { sweepSoon } from "@/lib/sweep";
+import { SheetHealthBanner } from "./SheetHealthBanner";
 
 type Tone = "red" | "amber" | "blue" | "green" | "purple" | "teal";
 
@@ -68,6 +69,8 @@ export async function ClientsToday({ c, raw }: { c: Ctx; raw: string | string[] 
         <RefreshButton />
         <Link className="btn add" href="/leads/new"><Plus size={18} aria-hidden /> Add lead</Link>
       </TodayHeader>
+
+      {mgr && <SheetHealthBanner workspaceId={c.workspaceId} />}
 
       {empty && (
         <section className="panel glass">

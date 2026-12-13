@@ -191,12 +191,14 @@ export async function syncConnection(
   const total = emptySummary();
   const errors: string[] = [];
   let budgetHit = false;
+  let tabsRead = 0; // tabs whose rows this run fetched from Google
 
   try {
     const resolve = await ownerResolver(conn.workspaceId);
     for (const m of confirmed) {
       try {
         const table = await fetchWorksheetCsv(conn.spreadsheetId, m.sheetGid, deadline);
+        tabsRead++;
         const map = { ...DEFAULT_COLUMN_MAP, ...(m.columnMap as Partial<ColumnMap>) } as ColumnMap;
         const parsed = parseWorksheet(table, map, ws.timezone, fromZonedTime, Math.max(0, m.headerRow - 1));
         if (parsed.missingColumns.length) { errors.push(`“${m.sheetTitle}”: columns not found: ${parsed.missingColumns.join(", ")}`); continue; }
@@ -220,10 +222,15 @@ export async function syncConnection(
       status, finishedAt: new Date(), rowsSeen: total.seen, rowsCreated: total.created, rowsUpdated: total.updated, rowsSkipped: total.skipped,
       error: failed || budgetHit ? errors.join("\n").slice(0, 1500) : null,
     }).where(eq(schema.syncJob.id, job.id));
-    // A run that only ran out of time leaves health as it was (an empty update would throw).
-    if (failed || !budgetHit) {
+    // A run that ran out of time after reading every tab proved the sheet works: it clears an old error. One that stopped
+    // before reading them all (no time left, Google busy) proves nothing and leaves health as it was. Only a run that
+    // reaches the end counts as a finished sync.
+    const readAll = tabsRead === confirmed.length;
+    if (failed || !budgetHit || readAll) {
       await db.update(schema.spreadsheetConnection).set(
-        failed ? { healthy: false, lastError: errors.join("\n").slice(0, 1500) } : { healthy: true, lastError: null, lastSuccessfulSyncAt: new Date() },
+        failed ? { healthy: false, lastError: errors.join("\n").slice(0, 1500) }
+          : budgetHit ? { healthy: true, lastError: null }
+          : { healthy: true, lastError: null, lastSuccessfulSyncAt: new Date() },
       ).where(eq(schema.spreadsheetConnection.id, conn.id));
     }
     if (trigger !== "cron" && actorUserId) {
@@ -643,7 +650,8 @@ async function writeBatch(
 export async function syncAllConnections(budgetMs = 35_000): Promise<{ connections: number; created: number; failed: number; skipped: number }> {
   const deadline = Date.now() + budgetMs;
   const conns = await db.select({ id: schema.spreadsheetConnection.id }).from(schema.spreadsheetConnection)
-    .orderBy(sql`${schema.spreadsheetConnection.lastSuccessfulSyncAt} asc nulls first`); // least recently synced first, so none starves
+    // Least recently attempted first, so a big import that hits the time limit on every run never starves the others.
+    .orderBy(sql`(select max(j.started_at) from sync_job j where j.connection_id = "spreadsheet_connection"."id") asc nulls first`);
   const r = { connections: conns.length, created: 0, failed: 0, skipped: 0 };
   for (const c of conns) {
     if (Date.now() > deadline) { r.skipped++; continue; }

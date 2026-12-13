@@ -329,7 +329,7 @@ export default async function IntegrationsPage({ searchParams }: { searchParams:
       )}
 
       {aliases.length > 0 && (
-        <section className="panel glass">
+        <section className="panel glass" id="owners">
           <h2 className="gs-title">Match owner names <span className="pill warn">{aliases.length}</span><Tip>These names in the sheet match nobody, so their leads are unassigned. Link each to a person and future syncs assign them automatically.</Tip></h2>
           {aliases.map((alias) => (
             <ActionForm key={alias} action={aliasAction} className="gs-alias">

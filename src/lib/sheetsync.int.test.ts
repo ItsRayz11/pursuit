@@ -81,11 +81,30 @@ d("sheet ingestion (database)", () => {
 
   it("a run that runs out of time is partial, not failed, and keeps the rows it wrote", async () => {
     body.push(...Array.from({ length: 30 }, (_, i) => `,,${id(100 + i)},11/5/2026,camp,fb,Batch ${i},,`));
+    const { sheetHealth } = await import("@/lib/sheethealth");
+    const state = async () => (await sheetHealth([workspaceId])).find((h) => h.id === connId)?.state;
+    const health = async () => (await db.select().from(schema.spreadsheetConnection).where(eq(schema.spreadsheetConnection.id, connId)))[0];
+    await db.update(schema.spreadsheetConnection).set({ healthy: false, lastError: "old failure" }).where(eq(schema.spreadsheetConnection.id, connId));
+
+    // No time left to even read the sheet: proves nothing, so an old error stays.
     const r = await sync.syncConnection(connId, "cron", undefined, Date.now() + 1);
     expect(r.partial).toBe(true);
     const [job] = await db.select().from(schema.syncJob).where(eq(schema.syncJob.connectionId, connId)).orderBy((await import("drizzle-orm")).desc(schema.syncJob.startedAt)).limit(1);
     expect(job.status).toBe("partial");
-    const [conn] = await db.select().from(schema.spreadsheetConnection).where(eq(schema.spreadsheetConnection.id, connId));
+    expect((await health()).healthy).toBe(false);
+    expect(await state()).toBe("error");
+
+    // Read the sheet, then ran out of time before saving: the sheet works, so the old error clears, but nothing is "importing".
+    vi.stubGlobal("fetch", async () => { await new Promise((ok) => setTimeout(ok, 1_500)); return new Response(csv(), { status: 200, headers: { "content-type": "text/csv" } }); });
+    await sync.syncConnection(connId, "cron", undefined, Date.now() + 2_100);
+    vi.stubGlobal("fetch", async () => new Response(csv(), { status: 200, headers: { "content-type": "text/csv" } }));
+    expect(await health()).toMatchObject({ healthy: true, lastError: null });
+    expect(await state()).toBe("ok");
+
+    // Rows saved by a run that then stopped at the time limit: "importing".
+    await db.insert(schema.syncJob).values({ connectionId: connId, trigger: "cron", status: "partial", rowsCreated: 5, finishedAt: new Date() });
+    expect(await state()).toBe("importing");
+    const conn = await health();
     expect(conn.healthy).toBe(true);
     const done = await sync.syncConnection(connId, "cron");
     expect(done.partial).toBe(false);
@@ -244,6 +263,12 @@ d("sheet ingestion (database)", () => {
     expect(l.status).toBe("proposal_sent");
     const acts = await db.select().from(schema.leadActivity).where(eq(schema.leadActivity.leadId, l.id));
     expect(acts.some((a) => a.summary === "Note from the sheet: Note two")).toBe(true);
+  });
+
+  it("the worker runs every connection, least recently attempted first", async () => {
+    const r = await sync.syncAllConnections(30_000);
+    expect(r.connections).toBeGreaterThan(0);
+    expect(r.failed).toBe(0);
   });
 
   it("an unreadable (private) sheet is reported and marks the connection unhealthy", async () => {

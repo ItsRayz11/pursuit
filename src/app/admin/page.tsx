@@ -4,6 +4,7 @@ import { ArrowLeft, ChevronDown } from "lucide-react";
 import { requirePlatformAdmin, adminUsers, adminWorkspaces, aiUsageByDay, platformStats, recentAudit } from "@/lib/admin";
 import { lastIngestRuns, type SourceResult } from "@/lib/signals/refresh";
 import { platformDailyLimit } from "@/lib/ai";
+import { sheetHealth, type SheetHealth } from "@/lib/sheethealth";
 import { ActionForm, Submit } from "@/components/ActionForm";
 import { RunIngestButton } from "./RunIngestButton";
 import { SettingsPanel } from "./SettingsPanel";
@@ -18,6 +19,8 @@ export default async function AdminPage({ searchParams }: { searchParams: Promis
   const me = await requirePlatformAdmin();
   const q = String((await searchParams).q ?? "").slice(0, 100);
   const [stats, users, workspaces, usage, audit, runs] = await Promise.all([platformStats(), adminUsers(q), adminWorkspaces(), aiUsageByDay(), recentAudit(), lastIngestRuns(8)]);
+  const sheets = await sheetHealth(workspaces.map((w) => w.id));
+  const sheetsOf = (id: string) => sheets.filter((x) => x.workspaceId === id);
   const last = runs.find((r) => r.finishedAt);
   const results = (last?.results ?? []) as SourceResult[];
 
@@ -85,7 +88,7 @@ export default async function AdminPage({ searchParams }: { searchParams: Promis
         <section className="panel glass">
           <h2>Workspaces</h2>
           <div className="tblwrap"><table>
-            <thead><tr><th>Workspace</th><th>Owner</th><th>Members</th><th>Records</th><th>AI (7 d)</th><th>Sheet sync</th></tr></thead>
+            <thead><tr><th>Workspace</th><th>Owner</th><th>Members</th><th>Records</th><th>AI (7 d)</th><th>Sheet sync</th><th>Sheet health</th></tr></thead>
             <tbody>{workspaces.map((w) => {
               const on = Boolean((w.settings as { sheetsServiceAccount?: boolean } | null)?.sheetsServiceAccount);
               return (
@@ -93,6 +96,7 @@ export default async function AdminPage({ searchParams }: { searchParams: Promis
                   <td><b>{w.name}</b><div className="sub">{fmt(w.createdAt)}</div></td><td>{w.owner ?? "–"}</td>
                   <td className="num">{w.members}</td><td className="num">{w.leads}</td><td className="num">{w.ai7}</td>
                   <td><ActionForm action={setSheetSyncAction}><input type="hidden" name="workspaceId" value={w.id} /><input type="hidden" name="on" value={on ? "0" : "1"} /><Submit className={`chip ${on ? "saved" : ""}`} pendingText="...">{on ? "Allowed" : "Allow"}</Submit></ActionForm></td>
+                  <td><SheetCell list={sheetsOf(w.id)} /></td>
                 </tr>
               );
             })}</tbody>
@@ -114,5 +118,24 @@ export default async function AdminPage({ searchParams }: { searchParams: Promis
         </div>
       </main>
     </div>
+  );
+}
+
+const PILL: Record<SheetHealth["state"], [string, string]> = { ok: ["ok", "Healthy"], importing: ["acc", "Importing"], stalled: ["warn", "Not syncing"], error: ["crit", "Needs attention"] };
+
+function SheetCell({ list }: { list: SheetHealth[] }) {
+  if (!list.length) return <span className="sub">No sheets</span>;
+  return (
+    <ul className="list tight">
+      {list.map((x) => {
+        const [tone, text] = PILL[x.state];
+        return (
+          <li key={x.id} title={x.reason ?? undefined}>
+            <div>{x.title}{x.unmatchedOwners > 0 && <span className="sub">{x.unmatchedOwners} owner name{x.unmatchedOwners === 1 ? "" : "s"} unmatched</span>}{x.reason && <span className="sub">{x.reason}</span>}</div>
+            <span className={`pill ${tone}`}>{text}</span>
+          </li>
+        );
+      })}
+    </ul>
   );
 }

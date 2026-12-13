@@ -373,3 +373,18 @@ a.gs-needs:hover{color:var(--fg);border-style:solid}
   .gs-tile,.gs-detail,.gs-col-row,.tip-box,.gs-bar>span,.gs-tile-act .gs-confirm{animation:none}
   .gs-tile:hover{transform:none}
 }
+
+/* Today: Google Sheets status (managers only, shown only when a sheet needs a look) */
+.sheet-health{padding:12px 16px;border-left:3px solid var(--accent)}
+.sheet-health.bad{border-left-color:var(--crit)}
+.sheet-health ul{list-style:none;margin:0;padding:0;display:grid;gap:12px}
+.sheet-health li{display:flex;gap:12px;align-items:center}
+.sheet-health li+li{padding-top:12px;border-top:1px solid var(--edge)}
+.sheet-health .sh-ic{flex:none;color:var(--muted);display:inline-flex;align-self:flex-start;margin-top:2px}
+.sheet-health.bad .sh-ic{color:var(--crit)}
+.sheet-health .sh-body{flex:1;min-width:0;display:grid;gap:2px}
+.sheet-health .sh-body p{margin:0;overflow-wrap:anywhere}
+.sheet-health .sh-title{display:flex;flex-wrap:wrap;align-items:center;gap:8px}
+.sheet-health .chip{flex:none}
+@media (max-width:560px){.sheet-health li{flex-wrap:wrap}.sheet-health .sh-body{flex-basis:calc(100% - 28px)}.sheet-health .chip{margin-left:28px}}
+.list.tight li{padding:4px 0;min-width:220px}
