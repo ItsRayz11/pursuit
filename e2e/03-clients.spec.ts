@@ -126,6 +126,7 @@ test("leads table: choose columns (kept after reload) and assign several leads a
   await bar.getByRole("button", { name: "Close" }).click();
   await expect(bar).toBeHidden();
   await page.getByRole("link", { name: /^Unassigned/ }).click();
+  await expect(page).toHaveURL(/seg=unassigned/);
   await expect(page.locator("tbody tr")).toHaveCount(2);
 
   // Hand them back, so later specs find Olivia's leads where they left them.

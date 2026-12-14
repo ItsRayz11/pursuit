@@ -82,9 +82,11 @@ export async function LeadsList({ c, sp }: { c: Ctx; sp: Record<string, string |
           </form>
           {tabs.length > 0 && <TabFilter tabs={tabs} applied={tab.filter((k) => known.has(k))} seg={seg} q={q} addHref={mgr ? "/integrations" : undefined} />}
         </div>
+        {/* Not prefetched: each tab is a full server render, redone after every save, and a prefetch landing after a click
+            draws the list twice, which clears any boxes ticked in between. */}
         <div className="seg">
           {segs.map(([k, l]) => (
-            <Link key={k} href={`${base}?seg=${k}${tabQ}${q ? `&q=${encodeURIComponent(q)}` : ""}`} className={seg === k ? "on" : ""}>{(app && APP_SEG_LABEL[k]) || l} <span className="c">{counts[k]}</span></Link>
+            <Link key={k} prefetch={false} href={`${base}?seg=${k}${tabQ}${q ? `&q=${encodeURIComponent(q)}` : ""}`} className={seg === k ? "on" : ""}>{(app && APP_SEG_LABEL[k]) || l} <span className="c">{counts[k]}</span></Link>
           ))}
         </div>
 
