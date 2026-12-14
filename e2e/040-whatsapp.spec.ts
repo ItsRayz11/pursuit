@@ -32,7 +32,11 @@ test("an admin connects a number and a lead's WhatsApp reply shows on the lead",
   await page.goto("/settings#whatsapp");
   const s = page.locator("#whatsapp");
   await s.getByLabel("Phone number ID").fill(PID);
-  await s.getByLabel("Shown as").fill("+92 300 0000000");
+  // Meta must confirm the number: a wrong token is refused.
+  await s.getByLabel("Access token").fill("stolen-or-wrong");
+  await s.getByRole("button", { name: "Connect" }).click();
+  await expect(s.getByText("Meta did not confirm this number")).toBeVisible();
+  await s.getByLabel("Access token").fill("e2e-wa-token");
   await s.getByRole("button", { name: "Connect" }).click();
   await expect(s.getByText("+92 300 0000000")).toBeVisible();
   await expect(s.getByText("Connected", { exact: true })).toBeVisible();

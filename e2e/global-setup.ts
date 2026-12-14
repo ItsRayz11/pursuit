@@ -1,7 +1,24 @@
+import { createServer } from "node:http";
 import { q } from "./db";
+
+/**
+ * Stands in for Meta's Graph API (WHATSAPP_GRAPH_URL in playwright.config): a number is confirmed only for the test token.
+ * Returned as teardown so the port is freed after the run.
+ */
+function fakeMeta() {
+  const srv = createServer((req, res) => {
+    const id = (req.url ?? "").split("?")[0].replace(/^\//, "");
+    const ok = req.headers.authorization === "Bearer e2e-wa-token" && /^\d+$/.test(id);
+    res.writeHead(ok ? 200 : 400, { "content-type": "application/json" });
+    res.end(JSON.stringify(ok ? { id, display_phone_number: "+92 300 0000000" } : { error: { message: "Invalid OAuth access token" } }));
+  });
+  srv.listen(3199);
+  return () => new Promise<void>((r) => srv.close(() => r()));
+}
 
 /** Fresh accounts and a fixed job feed for every run. */
 export default async function setup() {
+  const stop = fakeMeta();
   await q(`TRUNCATE "user","session","account","verification","workspace","audit_log","ai_insight","notification","signal","ingest_run","rate_limit" RESTART IDENTITY CASCADE`);
   const now = Date.now();
   const day = 86400e3;
@@ -21,4 +38,5 @@ export default async function setup() {
         `https://example.com/jobs/${i}`, new Date(now - ago * day)],
     );
   }
+  return stop;
 }

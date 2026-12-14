@@ -46,9 +46,9 @@ export async function WhatsAppSection({ c }: { c: Ctx }) {
           <ActionForm action={connectWhatsAppAction} className="fbar fbar-lt" resetOnOk>
             <label className="field"><span>Phone number ID</span><input name="phoneNumberId" inputMode="numeric" required placeholder="From WhatsApp > API setup" /></label>
             <label className="field"><span>Business account ID</span><input name="wabaId" inputMode="numeric" placeholder="WABA ID, optional" /></label>
-            <label className="field"><span>Shown as</span><input name="display" maxLength={30} placeholder="+92 300 1234567" /></label>
+            <label className="field"><span>Shown as</span><input name="display" maxLength={30} placeholder="Taken from Meta if empty" /></label>
             <label className="field"><span>Whose phone</span><select name="memberId" defaultValue={c.memberId} required>{members.map((m) => <option key={m.id} value={m.id}>{m.name}</option>)}</select></label>
-            <label className="field"><span>Access token</span><input name="token" type="password" autoComplete="new-password" placeholder="Optional for now" data-1p-ignore data-lpignore="true" /></label>
+            <label className="field"><span>Access token</span><input name="token" type="password" autoComplete="new-password" placeholder="From WhatsApp > API setup" data-1p-ignore data-lpignore="true" /></label>
             <div className="fit"><Submit className="btn">Connect</Submit></div>
           </ActionForm>
         </details>

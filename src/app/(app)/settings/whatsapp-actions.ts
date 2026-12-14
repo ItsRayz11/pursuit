@@ -4,7 +4,8 @@ import { and, eq } from "drizzle-orm";
 import { z } from "zod";
 import { db, schema } from "@/db";
 import { requireCtx } from "@/lib/session";
-import { encryptSecret, encryptionReady } from "@/lib/crypto";
+import { decryptSecret, encryptSecret, encryptionReady } from "@/lib/crypto";
+import { checkNumber } from "@/lib/whatsapp/graph";
 import type { Res } from "./actions";
 
 const N = schema.waNumber;
@@ -12,7 +13,7 @@ const digits = (max: number) => z.string().trim().regex(/^\d{5,30}$/, "Use the n
 
 /**
  * Links a WhatsApp number from Meta (the Phone number ID on the app's WhatsApp > API setup page) to a teammate.
- * After this, Meta's webhook events for that number land on the matching leads. Admins only.
+ * Meta must confirm the number for the given access token first. After this, Meta's webhook events for that number land on the matching leads. Admins only.
  */
 export async function connectWhatsAppAction(_p: Res, fd: FormData): Promise<Res> {
   const c = await requireCtx();
@@ -26,15 +27,21 @@ export async function connectWhatsAppAction(_p: Res, fd: FormData): Promise<Res>
   const [m] = await db.select({ id: schema.workspaceMember.id }).from(schema.workspaceMember)
     .where(and(eq(schema.workspaceMember.id, p.data.memberId), eq(schema.workspaceMember.workspaceId, c.workspaceId)));
   if (!m) return { error: "Pick whose phone this is." };
-  const [taken] = await db.select({ ws: N.workspaceId }).from(N).where(eq(N.phoneNumberId, p.data.phoneNumberId));
+  const [taken] = await db.select({ ws: N.workspaceId, tokenEnc: N.tokenEnc }).from(N).where(eq(N.phoneNumberId, p.data.phoneNumberId));
   if (taken && taken.ws !== c.workspaceId) return { error: "This number is connected to another workspace." };
-  if (p.data.token && !encryptionReady()) return { error: "Token storage is not set up on this server (TOKEN_ENCRYPTION_KEY). Leave the token empty for now." };
+  if (!encryptionReady()) return { error: "Token storage is not set up on this server (TOKEN_ENCRYPTION_KEY)." };
+  // Proof of ownership: Meta must confirm the number for this token (a reconnect may reuse the token saved before).
+  let token = p.data.token || "";
+  if (!token && taken?.tokenEnc) { try { token = decryptSecret(taken.tokenEnc); } catch { token = ""; } }
+  if (!token) return { error: "Paste the access token from your Meta app, so Meta can confirm the number is yours." };
+  const check = await checkNumber(p.data.phoneNumberId, token);
+  if (!check.ok) return { error: check.error };
   const row = {
     workspaceId: c.workspaceId, memberId: m.id, phoneNumberId: p.data.phoneNumberId, wabaId: p.data.wabaId || null,
-    display: p.data.display || null, status: "connected", connectedAt: new Date(), disconnectedAt: null,
-    ...(p.data.token ? { tokenEnc: encryptSecret(p.data.token) } : {}),
+    display: p.data.display || check.display, status: "connected", connectedAt: new Date(), disconnectedAt: null, tokenEnc: encryptSecret(token),
   };
-  await db.insert(N).values(row).onConflictDoUpdate({ target: N.phoneNumberId, set: row });
+  // A conflict can only update this workspace's own row, never move a number between workspaces.
+  await db.insert(N).values(row).onConflictDoUpdate({ target: N.phoneNumberId, set: row, setWhere: eq(N.workspaceId, c.workspaceId) });
   await db.insert(schema.auditLog).values({ workspaceId: c.workspaceId, actorId: c.userId, action: "whatsapp.connect", entity: "wa_number", data: { phoneNumberId: p.data.phoneNumberId } });
   revalidatePath("/settings");
   return { ok: true, message: "Connected. New WhatsApp messages with leads will show up on their lead." };
