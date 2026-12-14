@@ -1,6 +1,8 @@
 "use client";
 import { useRouter } from "next/navigation";
+import Link from "next/link";
 import { useState } from "react";
+import { Plus } from "lucide-react";
 import { MultiSelect, type MSOption } from "@/components/MultiSelect";
 
 export type FilterTab = { key: string; title: string; n: number; state: "syncing" | "waiting" | "paused" | "off" };
@@ -11,7 +13,8 @@ const BADGE = { syncing: undefined, waiting: { text: "Waiting", tone: "warn" }, 
  * "Filter by Sheet Tab". Viewing only: it changes the address (?tab=…) and never touches what is synced from Google Sheets.
  * Empty selection means All tabs, including paused tabs and manually added leads.
  */
-export function TabFilter({ tabs, applied, seg, q }: { tabs: FilterTab[]; applied: string[]; seg: string; q: string }) {
+/** addHref: where a manager adds more tabs from the spreadsheet (shown in the menu footer). */
+export function TabFilter({ tabs, applied, seg, q, addHref }: { tabs: FilterTab[]; applied: string[]; seg: string; q: string; addHref?: string }) {
   const router = useRouter();
   const [sel, setSel] = useState(() => new Set(applied));
   const options: MSOption[] = tabs.map((t) => ({ value: t.key, label: t.title, meta: `${t.n} lead${t.n === 1 ? "" : "s"}`, badge: BADGE[t.state] as MSOption["badge"] }));
@@ -31,6 +34,7 @@ export function TabFilter({ tabs, applied, seg, q }: { tabs: FilterTab[]; applie
       label="Filter by Sheet Tab" options={options} selected={sel} onChange={setSel} summary={summary}
       onClose={() => setSel(new Set(applied))}
       footer={(close) => <>
+        {addHref && <Link className="btn ghost" href={addHref} onClick={close}><Plus size={16} aria-hidden />Add tabs</Link>}
         <button type="button" className="btn ghost" onClick={() => { setSel(new Set()); go([]); close(); }} disabled={applied.length === 0 && sel.size === 0}>Show all tabs</button>
         <button type="button" className="btn" onClick={() => { go([...sel]); close(); }} disabled={same}>Apply selection</button>
       </>}

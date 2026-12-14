@@ -149,7 +149,7 @@ export async function listLeads(c: Ctx, seg: Seg, q: string, tab: string | strin
       id: L.id, name: L.name, phone: L.phoneRaw, email: L.email, source: L.source, status: L.status, stage: L.stage, nowState: L.nowState, reviewNote: L.reviewNote, outcome: L.outcome,
       company: L.company, title: L.title, location: L.location, score: L.score, tier: L.tier, kind: L.kind,
       nextFollowUpAt: L.nextFollowUpAt, acquiredAt: L.acquiredAt, closedAt: L.closedAt,
-      owner: schema.workspaceMember.displayName, tabTitle: schema.worksheetMapping.sheetTitle,
+      ownerId: L.ownerId, owner: schema.workspaceMember.displayName, tabTitle: schema.worksheetMapping.sheetTitle,
       ms: sql<number>`(${L.appDownloadedAt} is not null)::int + (${L.referralSharedAt} is not null)::int + (${L.cardPurchasedAt} is not null)::int + (${L.spendingStartedAt} is not null)::int`,
     })
     .from(L)

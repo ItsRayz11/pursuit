@@ -77,3 +77,40 @@ test("each today tile opens a list with the same count", async ({ page }) => {
     if (label === "Contacted today") await expect(page.locator("tbody tr").filter({ hasText: "Sara Buyer" })).toHaveCount(1);
   }
 });
+
+test("leads table: choose columns (kept after reload) and assign several leads at once", async ({ page }) => {
+  await page.goto("/leads");
+  const phoneHead = page.locator("thead th[data-col=phone]");
+  await expect(phoneHead).toBeHidden();
+  await page.getByRole("button", { name: /Columns .*of \d+ columns/ }).click();
+  await page.getByRole("group", { name: "Columns" }).getByRole("checkbox", { name: "Phone" }).check();
+  await page.getByRole("group", { name: "Columns" }).getByRole("checkbox", { name: "Source" }).uncheck();
+  await expect(phoneHead).toBeVisible();
+  await expect(page.locator("thead th[data-col=source]")).toBeHidden();
+  await page.reload();
+  await expect(phoneHead).toBeVisible();
+  await expect(page.locator("thead th[data-col=source]")).toBeHidden();
+
+  const rows = page.locator("tbody tr").filter({ hasText: /Sara Buyer|Nebula Labs/ });
+  for (const name of ["Sara Buyer", "Nebula Labs"]) await page.getByRole("checkbox", { name: new RegExp(`^Select .*${name}`) }).first().check();
+  const bar = page.getByRole("region", { name: "Bulk actions" });
+  await expect(bar).toContainText("2 selected");
+  await bar.getByLabel("Assign selected to").selectOption({ label: "Unassigned" });
+  await bar.getByRole("button", { name: "Assign" }).click();
+  await expect(page.getByText("2 updated.").first()).toBeVisible();
+  for (const sel of await rows.getByLabel("Owner").all()) await expect(sel.locator("option:checked")).toHaveText("Unassigned");
+  await bar.getByRole("button", { name: "Close" }).click();
+  await expect(bar).toBeHidden();
+  await page.getByRole("link", { name: /^Unassigned/ }).click();
+  await expect(page.locator("tbody tr")).toHaveCount(2);
+
+  // Hand them back, so later specs find Olivia's leads where they left them.
+  await page.getByRole("checkbox", { name: "Select all shown" }).check();
+  await bar.getByLabel("Assign selected to").selectOption({ label: "Olivia Owner" });
+  await bar.getByRole("button", { name: "Assign" }).click();
+  await expect(bar.getByText("2 updated.")).toBeVisible();
+  await page.goto("/leads");
+  for (const sel of await rows.getByLabel("Owner").all()) await expect(sel.locator("option:checked")).toHaveText("Olivia Owner");
+  await page.getByRole("button", { name: /Columns .*of \d+ columns/ }).click();
+  await page.getByRole("group", { name: "Columns" }).getByRole("button", { name: "Reset" }).click();
+});

@@ -3,7 +3,11 @@ import { Download, Plus, Upload } from "lucide-react";
 import { LeadLink } from "@/components/LeadLink";
 import { LeadViewToggle } from "@/components/LeadViewToggle";
 import { TabFilter } from "@/components/TabFilter";
-import { canWrite, type Ctx } from "@/lib/session";
+import { and, eq, ne } from "drizzle-orm";
+import { db, schema } from "@/db";
+import { canManage, canWrite, type Ctx } from "@/lib/session";
+import { AssignControl } from "@/components/FollowUpActions";
+import { LeadsTable, type LeadColumn } from "@/components/LeadsTable";
 import { JOURNEY_SEGS, SEGS, TODAY_SEGS, listLeads, parseSeg, relTime, segCounts, trackedTabs, type Seg } from "@/lib/leads";
 import { parseTabKeys, visibleTabTitle } from "@/lib/tabs";
 import { Noun, listPath, outcomeLabel, statusLabel } from "@/lib/labels";
@@ -28,7 +32,15 @@ export async function LeadsList({ c, sp }: { c: Ctx; sp: Record<string, string |
   const tabs = app ? [] : await trackedTabs(c);
   const known = new Set(tabs.map((t) => t.key));
   const tab = app ? [] : parseTabKeys(sp.tab).filter((k) => known.has(k) || !k.includes(":"));
-  const [rows, counts, settings] = await Promise.all([listLeads(c, seg, q, tab), segCounts(c, tab), app ? null : workspaceSettings(c.workspaceId)]);
+  const mgr = !app && canManage(c);
+  const M = schema.workspaceMember;
+  const [rows, counts, settings, owners] = await Promise.all([
+    listLeads(c, seg, q, tab), segCounts(c, tab), app ? null : workspaceSettings(c.workspaceId),
+    mgr ? db.select({ id: M.id, name: M.displayName }).from(M).where(and(eq(M.workspaceId, c.workspaceId), eq(M.active, true), ne(M.role, "viewer"))).orderBy(M.displayName) : [],
+  ]);
+  const cols: LeadColumn[] = app ? ["stage", "due", "source", "added"]
+    : ["owner", "stage", "due", "score", "source", ...(tabs.length ? (["tab"] as const) : []), "phone", "email", "company", "added"];
+  const day = (d: Date) => d.toLocaleDateString("en-GB", { day: "numeric", month: "short", year: "numeric", timeZone: c.tz });
   const card = isCardFlow(settings);
   const stageText = (r: (typeof rows)[number]) => (card ? `${STAGE_LABEL[r.stage as Stage] ?? r.stage} · ${NOW_LABEL[r.nowState as Now] ?? r.nowState}` : statusLabel(kind, r.status));
   const tabQ = tab.length ? `&tab=${tab.join(",")}` : "";
@@ -62,7 +74,7 @@ export async function LeadsList({ c, sp }: { c: Ctx; sp: Record<string, string |
             {tab.length > 0 && <input type="hidden" name="tab" value={tab.join(",")} />}
             <label className="field"><span>{app ? "Search company or role" : "Search name, company, email or phone"}</span><input type="search" name="q" defaultValue={q} placeholder="Search" /></label>
           </form>
-          {tabs.length > 0 && <TabFilter tabs={tabs} applied={tab.filter((k) => known.has(k))} seg={seg} q={q} />}
+          {tabs.length > 0 && <TabFilter tabs={tabs} applied={tab.filter((k) => known.has(k))} seg={seg} q={q} addHref={mgr ? "/integrations" : undefined} />}
         </div>
         <div className="seg">
           {segs.map(([k, l]) => (
@@ -70,6 +82,7 @@ export async function LeadsList({ c, sp }: { c: Ctx; sp: Record<string, string |
           ))}
         </div>
 
+        <LeadsTable available={cols} owners={owners} canManage={mgr}>
         {rows.length === 0 ? (
           <div className="empty">
             {q || seg !== "all" || tab.length ? `No ${app ? "applications" : "leads"} match these filters.`
@@ -80,17 +93,22 @@ export async function LeadsList({ c, sp }: { c: Ctx; sp: Record<string, string |
           <>
             <div className="tbl"><div className="tblwrap"><table>
               <thead><tr>
-                <th>{app ? "Role" : "Name"}</th>{!app && <th>Owner</th>}<th>Stage</th><th>Next follow-up</th>{!app && <th>Score</th>}<th>Source</th>{tabs.length > 0 && <th>Sheet tab</th>}
+                {mgr && <th style={{ width: 36 }}><input className="chk" type="checkbox" aria-label="Select all shown" data-selall /></th>}
+                <th>{app ? "Role" : "Name"}</th>{!app && <th data-col="owner">Owner</th>}<th data-col="stage">Stage</th><th data-col="due">Next follow-up</th>{!app && <th data-col="score">Score</th>}<th data-col="source">Source</th>{!app && tabs.length > 0 && <th data-col="tab">Sheet tab</th>}
+                {!app && <><th data-col="phone">Phone</th><th data-col="email">Email</th><th data-col="company">Company</th></>}<th data-col="added">Date added</th>
               </tr></thead>
               <tbody>{rows.map((r) => (
                 <tr key={r.id}>
+                  {mgr && <td><input className="chk" type="checkbox" aria-label={`Select ${label(r)}`} value={r.id} data-sel /></td>}
                   <td><LeadLink id={r.id} style={{ color: "inherit", textDecoration: "none" }}><b>{label(r)}</b><div className="sub">{subline(r)}</div></LeadLink></td>
-                  {!app && <td>{r.owner ?? <span className="pill crit">Unassigned</span>}</td>}
-                  <td>{card ? <JourneyPills stage={r.stage} now={r.nowState} /> : <span className="pill acc">{statusLabel(kind, r.status)}</span>}{r.reviewNote && <div className="sub" title={r.reviewNote}>Needs a check</div>}</td>
-                  <td>{due(r)}</td>
-                  {!app && <td>{r.score != null ? <span className={`pill tier-${(r.tier ?? "").replace(/\W/g, "")}`}>{r.tier} <span className="num">{r.score}</span></span> : <span className="sub">–</span>}</td>}
-                  <td>{r.source}</td>
-                  {tabs.length > 0 && <td className="tabcell" title={r.tabTitle ? visibleTabTitle(r.tabTitle) : undefined}>{r.tabTitle ? visibleTabTitle(r.tabTitle) : "–"}</td>}
+                  {!app && <td data-col="owner">{mgr ? <AssignControl leadId={r.id} ownerId={r.ownerId} owners={owners} /> : r.owner ?? <span className="pill crit">Unassigned</span>}</td>}
+                  <td data-col="stage">{card ? <JourneyPills stage={r.stage} now={r.nowState} /> : <span className="pill acc">{statusLabel(kind, r.status)}</span>}{r.reviewNote && <div className="sub" title={r.reviewNote}>Needs a check</div>}</td>
+                  <td data-col="due">{due(r)}</td>
+                  {!app && <td data-col="score">{r.score != null ? <span className={`pill tier-${(r.tier ?? "").replace(/\W/g, "")}`}>{r.tier} <span className="num">{r.score}</span></span> : <span className="sub">–</span>}</td>}
+                  <td data-col="source">{r.source}</td>
+                  {!app && tabs.length > 0 && <td data-col="tab" className="tabcell" title={r.tabTitle ? visibleTabTitle(r.tabTitle) : undefined}>{r.tabTitle ? visibleTabTitle(r.tabTitle) : "–"}</td>}
+                  {!app && <><td data-col="phone" className="num">{r.phone ?? "–"}</td><td data-col="email">{r.email ?? "–"}</td><td data-col="company">{r.company ?? "–"}</td></>}
+                  <td data-col="added" className="num">{day(r.acquiredAt)}</td>
                 </tr>))}</tbody>
             </table></div></div>
             <div className="cards m">{rows.map((r) => (
@@ -99,6 +117,7 @@ export async function LeadsList({ c, sp }: { c: Ctx; sp: Record<string, string |
               </LeadLink>))}</div>
           </>
         )}
+        </LeadsTable>
       </section>
     </>
   );

@@ -386,3 +386,10 @@ a.chip.primary,a.btn{color:var(--accent-ink)}
 .jpills{display:inline-flex;flex-wrap:wrap;gap:4px}
 .jform{display:grid;gap:10px;grid-template-columns:repeat(auto-fit,minmax(min(100%,220px),1fr))}
 .jreview{margin:0;padding:10px 12px;border-radius:12px;background:var(--warn-soft);color:var(--warn);font-size:13px}
+
+/* Leads table: columns the person turned off (LeadsTable sets data-hide; header and body cells carry data-col). */
+.lt-tools{display:flex;justify-content:flex-end;margin:0 0 10px}
+.lt[data-hide~="owner"] [data-col="owner"],.lt[data-hide~="stage"] [data-col="stage"],.lt[data-hide~="due"] [data-col="due"],
+.lt[data-hide~="score"] [data-col="score"],.lt[data-hide~="source"] [data-col="source"],.lt[data-hide~="tab"] [data-col="tab"],
+.lt[data-hide~="phone"] [data-col="phone"],.lt[data-hide~="email"] [data-col="email"],.lt[data-hide~="company"] [data-col="company"],
+.lt[data-hide~="added"] [data-col="added"]{display:none}
