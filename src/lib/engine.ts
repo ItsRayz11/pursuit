@@ -1,5 +1,5 @@
 import "server-only";
-import { and, count, eq, gt, isNull, max } from "drizzle-orm";
+import { and, count, eq, gt, isNull, max, sql } from "drizzle-orm";
 import { formatInTimeZone } from "date-fns-tz";
 import { schema } from "@/db";
 import { dbTx, type Tx } from "@/db/tx";
@@ -645,6 +645,12 @@ export async function recordSent(ctx: Ctx, i: { leadId: string; requestId: strin
     const lead = await loadLead(tx, ctx, i.leadId);
     const key = `sent:${i.requestId}`;
     if (await seen(tx, lead.id, key)) return { duplicate: true as const };
+    // One message seen twice: by "Yes, sent" and by the WhatsApp connection (wa: request ids), in either order.
+    const recent = sql`now() - interval '2 hours'`;
+    const [same] = i.requestId.startsWith("wa:")
+      ? await tx.select({ id: M.id }).from(M).where(and(eq(M.leadId, lead.id), eq(M.status, "sent"), eq(M.text, text), sql`${M.sentAt} > ${recent}`)).limit(1)
+      : await tx.select({ id: schema.waMessage.id }).from(schema.waMessage).where(and(eq(schema.waMessage.leadId, lead.id), eq(schema.waMessage.direction, "out"), eq(schema.waMessage.text, text), sql`${schema.waMessage.at} > ${recent}`)).limit(1);
+    if (same) return { duplicate: true as const };
     if (lead.closedAt) throw new EngineError("This lead is closed. Reopen it first.");
     if (lead.kind !== "client" || !(await cardFlowOf(tx, ctx.workspaceId))) throw new EngineError("Turn on activation milestones in Settings to use follow-up messages.");
     const now = new Date();

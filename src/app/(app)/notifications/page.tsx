@@ -18,7 +18,7 @@ export default async function Alerts() {
   const ext = new Map<string, { status: string; attempts: number; err: string | null }[]>();
   for (const d of deliveries) if (d.channel !== "in_app") ext.set(d.notificationId, [...(ext.get(d.notificationId) ?? []), { status: d.status, attempts: d.attempts, err: d.lastError }]);
   const unread = rows.filter((r) => !r.readAt).length;
-  const kind: Record<string, string> = { due: "Due", overdue: "Overdue", escalation: "Escalation", assignment: "Assigned", advance: "Upcoming" };
+  const kind: Record<string, string> = { due: "Due", overdue: "Overdue", escalation: "Escalation", assignment: "Assigned", advance: "Upcoming", reply: "WhatsApp reply" };
 
   return (
     <>

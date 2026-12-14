@@ -17,6 +17,7 @@ import { FindContacts } from "@/components/FindContacts";
 import { JourneyPanel, JourneyPills } from "@/components/Journey";
 import { Conversations, NextMessage } from "@/components/followup/FollowUpPanels";
 import { followUpPanel } from "@/lib/followup/service";
+import { WaThread } from "@/components/followup/WaThread";
 
 const MS = [
   ["appDownloadedAt", "App downloaded"], ["referralSharedAt", "Referral shared"], ["cardPurchasedAt", "Card purchased"], ["spendingStartedAt", "Spending started"],
@@ -48,6 +49,9 @@ export async function LeadView({ id, modal = false }: { id: string; modal?: bool
   const showMilestones = !app && Boolean((ws?.s as { milestones?: boolean } | undefined)?.milestones);
   const write = canWrite(c) && (canManage(c) || l.ownerId === c.memberId);
   const followUp = showMilestones ? await followUpPanel(c, l) : null;
+  const wa = app ? [] : await db.select({ id: schema.waMessage.id, direction: schema.waMessage.direction, type: schema.waMessage.type, text: schema.waMessage.text,
+    status: schema.waMessage.status, error: schema.waMessage.error, at: schema.waMessage.at })
+    .from(schema.waMessage).where(eq(schema.waMessage.leadId, l.id)).orderBy(desc(schema.waMessage.at)).limit(50);
   const mgr = canManage(c);
   const fmt = (d: Date) => d.toLocaleString([], { timeZone: c.tz, month: "short", day: "numeric", hour: "numeric", minute: "2-digit" });
   const pending = tasks.find((t) => t.status === "pending");
@@ -99,6 +103,7 @@ export async function LeadView({ id, modal = false }: { id: string; modal?: bool
       </section>
 
       {followUp && write && !l.closedAt && <NextMessage lead={l} panel={followUp} tz={c.tz} />}
+      <WaThread rows={wa} tz={c.tz} />
       {followUp && <Conversations lead={l} panel={followUp} tz={c.tz} write={write} />}
 
       {showMilestones && (

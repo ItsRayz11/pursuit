@@ -55,3 +55,36 @@ export const offerFact = pgTable("offer_fact", {
   createdBy: text("created_by"),
   createdAt: ts("created_at").notNull().defaultNow(),
 }, (t) => [index("offer_fact_ws_idx").on(t.workspaceId, t.createdAt)]);
+
+/**
+ * A WhatsApp number connected through Meta's WhatsApp Business Platform (Cloud API, coexistence with the phone app).
+ * Meta's webhook names the number by `phoneNumberId`, which is how an event finds its workspace and teammate.
+ */
+export const waNumber = pgTable("wa_number", {
+  id: id(),
+  workspaceId: ws(),
+  memberId: uuid("member_id").notNull(), // the teammate whose phone this number is
+  phoneNumberId: text("phone_number_id").notNull(),
+  wabaId: text("waba_id"),
+  display: text("display"), // the number as people see it, for Settings only
+  tokenEnc: text("token_enc"), // encrypted access token (lib/crypto); only needed to send or to fetch media
+  status: text("status").notNull().default("connected"), // connected | disconnected
+  connectedAt: ts("connected_at").notNull().defaultNow(),
+  disconnectedAt: ts("disconnected_at"),
+}, (t) => [uniqueIndex("wa_number_phone_uq").on(t.phoneNumberId), index("wa_number_ws_idx").on(t.workspaceId)]);
+
+/** One WhatsApp message between a connected number and a lead. Messages with people who are not leads are not stored. */
+export const waMessage = pgTable("wa_message", {
+  id: id(),
+  workspaceId: ws(),
+  leadId: leadRef(),
+  numberId: uuid("number_id").notNull().references(() => waNumber.id, { onDelete: "cascade" }),
+  waId: text("wa_id").notNull(), // Meta's message id: a retried webhook is stored once
+  direction: text("direction").notNull(), // in (from the lead) | out (sent from the phone or Pursuit)
+  type: text("type").notNull(), // text | image | audio | ...
+  text: text("text"),
+  status: text("status"), // out only: sent | delivered | read | failed
+  error: text("error"),
+  at: ts("at").notNull(),
+  createdAt: ts("created_at").notNull().defaultNow(),
+}, (t) => [uniqueIndex("wa_message_wa_uq").on(t.waId), index("wa_message_lead_idx").on(t.leadId, t.at)]);

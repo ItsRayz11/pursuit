@@ -17,6 +17,7 @@ import { Fold } from "@/components/Fold";
 import { OpenFromHash } from "@/components/OpenFromHash";
 import { Tip } from "@/components/Tip";
 import { AiKeyRow, DataKeyRow } from "./KeyRows";
+import { WhatsAppSection } from "./WhatsAppSection";
 import type { WorkspaceSettings } from "@/lib/workspace-settings";
 import { workspaceProfileAction } from "./actions";
 import { DATA_PROVIDERS, DATA_PROVIDER_IDS } from "@/lib/datakeys";
@@ -112,6 +113,8 @@ export default async function SettingsPage() {
           })}
         </div>
       </Fold>
+
+      {c.kind === "client" && <WhatsAppSection c={c} />}
 
       <Fold id="account" title="Your account" meta={c.email}>
         <AccountSecurity email={c.email} hasPassword={Boolean(acct)} />
