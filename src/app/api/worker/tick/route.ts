@@ -9,8 +9,9 @@ import { loadPlatformConfig } from "@/lib/platform-config";
 
 export const dynamic = "force-dynamic";
 export const maxDuration = 120;
-// The scheduler (netlify/functions/worker-tick.mts) waits 28 s, and Netlify ends a request whose caller has gone, so a run must
-// finish inside that: sheets get 17 s and write-back 4 s, after the reminder sweep. A sheet not done carries on 2 minutes later.
+// The main caller is an outside timer (cron-job.org, every 5 minutes), which waits 30 s at most, so a run must finish inside
+// that: sheets get 17 s and write-back 4 s, after the reminder sweep. A sheet not done carries on at the next call.
+// Never schedule this on the app's own free host: a frequent job there uses up the account every project on it shares.
 const SHEETS_MS = 17_000, WRITEBACK_MS = 4_000;
 
 /**

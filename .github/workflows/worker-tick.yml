@@ -1,4 +1,4 @@
-# Backup caller for the worker. The main schedule is the Netlify scheduled function netlify/functions/worker-tick.mts (every 2 minutes);
+# Backup caller for the worker. The main schedule is an outside timer (cron-job.org, every 5 minutes);
 # GitHub runs scheduled workflows late or only a few times a day on a quiet repo, so this is a fallback only.
 # Required repository secrets: APP_URL (your Pursuit address) and CRON_SECRET.
 name: worker-tick
