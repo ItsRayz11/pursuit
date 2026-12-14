@@ -68,6 +68,8 @@ describe("dates with times", () => {
     expect(f("2026-12-09T03:07:07Z")).toBe("2026-12-09T03:07:07.000Z");
     expect(f("2026-12-09T03:07:07-05:30")).toBe("2026-12-09T08:37:07.000Z");
     expect(f("2026-12-09T03:07:07+25:00")).toBeNull();
+    expect(f("2026-12-09T01:36:00+08")).toBe("2026-12-08T17:36:00.000Z"); // hour-only offset
+    expect(f("2026-12-09T03:07:07+05:99")).toBeNull(); // offset minutes past 59
   });
   it("reads a two-digit year as this century", () => {
     expect(f("12/11/26")).toBe("2026-12-11T07:00:00.000Z"); // noon PKT, 11 December 2026

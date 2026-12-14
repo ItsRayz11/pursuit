@@ -1,5 +1,6 @@
 import { expect, test } from "@playwright/test";
 import { readFileSync } from "node:fs";
+import { q } from "./db";
 
 test.describe.configure({ mode: "serial" });
 test.use({ storageState: "e2e/.owner.json" });
@@ -78,6 +79,13 @@ test("each today tile opens a list with the same count", async ({ page }) => {
   }
 });
 
+// If the leads-table test stops halfway, hand its two leads back to Olivia so later specs find them where they expect.
+test.afterEach(async ({}, info) => {
+  if (!info.title.startsWith("leads table") || info.status === info.expectedStatus) return;
+  await q(`update lead l set owner_id = m.id from workspace_member m
+           where m.workspace_id = l.workspace_id and m.display_name = 'Olivia Owner' and l.name in ('Sara Buyer', 'Nebula Labs')`);
+});
+
 test("leads table: choose columns (kept after reload) and assign several leads at once", async ({ page }) => {
   await page.goto("/leads");
   const phoneHead = page.locator("thead th[data-col=phone]");
@@ -90,14 +98,30 @@ test("leads table: choose columns (kept after reload) and assign several leads a
   await page.reload();
   await expect(phoneHead).toBeVisible();
   await expect(page.locator("thead th[data-col=source]")).toBeHidden();
+  // The server draws the saved columns itself (cookie), so the page does not jump after loading.
+  const html = await (await page.request.get("/leads")).text();
+  expect(html).toMatch(/data-hide="[^"]*source[^"]*"/);
+  expect(html).not.toMatch(/data-hide="[^"]*phone[^"]*"/);
+
+  const bar = page.getByRole("region", { name: "Bulk actions" });
+  const all = page.getByRole("checkbox", { name: "Select all shown" });
+  // One of two ticked: "select all" shows a partial selection; moving to another list clears it.
+  await page.getByRole("checkbox", { name: /^Select .*Sara Buyer/ }).check();
+  await expect(all).not.toBeChecked();
+  expect(await all.evaluate((el) => (el as HTMLInputElement).indeterminate)).toBe(true);
+  await page.getByRole("link", { name: /^Active/ }).click();
+  await expect(page).toHaveURL(/seg=active/);
+  await expect(bar).toBeHidden();
+  await page.goto("/leads");
 
   const rows = page.locator("tbody tr").filter({ hasText: /Sara Buyer|Nebula Labs/ });
   for (const name of ["Sara Buyer", "Nebula Labs"]) await page.getByRole("checkbox", { name: new RegExp(`^Select .*${name}`) }).first().check();
-  const bar = page.getByRole("region", { name: "Bulk actions" });
+  await expect(all).toBeChecked();
   await expect(bar).toContainText("2 selected");
   await bar.getByLabel("Assign selected to").selectOption({ label: "Unassigned" });
   await bar.getByRole("button", { name: "Assign" }).click();
-  await expect(page.getByText("2 updated.").first()).toBeVisible();
+  await expect(bar.getByText("2 updated.")).toBeVisible();
+  await expect(bar.getByRole("button", { name: "Assign" })).toBeHidden(); // nothing left to assign until a new selection
   for (const sel of await rows.getByLabel("Owner").all()) await expect(sel.locator("option:checked")).toHaveText("Unassigned");
   await bar.getByRole("button", { name: "Close" }).click();
   await expect(bar).toBeHidden();
@@ -105,7 +129,7 @@ test("leads table: choose columns (kept after reload) and assign several leads a
   await expect(page.locator("tbody tr")).toHaveCount(2);
 
   // Hand them back, so later specs find Olivia's leads where they left them.
-  await page.getByRole("checkbox", { name: "Select all shown" }).check();
+  await all.check();
   await bar.getByLabel("Assign selected to").selectOption({ label: "Olivia Owner" });
   await bar.getByRole("button", { name: "Assign" }).click();
   await expect(bar.getByText("2 updated.")).toBeVisible();

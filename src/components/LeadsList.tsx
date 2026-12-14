@@ -7,7 +7,9 @@ import { and, eq, ne } from "drizzle-orm";
 import { db, schema } from "@/db";
 import { canManage, canWrite, type Ctx } from "@/lib/session";
 import { AssignControl } from "@/components/FollowUpActions";
-import { LeadsTable, type LeadColumn } from "@/components/LeadsTable";
+import { cookies } from "next/headers";
+import { LeadsTable } from "@/components/LeadsTable";
+import { LEAD_COLUMNS_COOKIE, shownColumns, type LeadColumn } from "@/lib/lead-columns";
 import { JOURNEY_SEGS, SEGS, TODAY_SEGS, listLeads, parseSeg, relTime, segCounts, trackedTabs, type Seg } from "@/lib/leads";
 import { parseTabKeys, visibleTabTitle } from "@/lib/tabs";
 import { Noun, listPath, outcomeLabel, statusLabel } from "@/lib/labels";
@@ -40,6 +42,10 @@ export async function LeadsList({ c, sp }: { c: Ctx; sp: Record<string, string |
   ]);
   const cols: LeadColumn[] = app ? ["stage", "due", "source", "added"]
     : ["owner", "stage", "due", "score", "source", ...(tabs.length ? (["tab"] as const) : []), "phone", "email", "company", "added"];
+  const initialCols = shownColumns((await cookies()).get(LEAD_COLUMNS_COOKIE)?.value);
+  // An owner who was deactivated or made read-only is not in the list; show them by name rather than as "Unassigned".
+  const ownersFor = (r: (typeof rows)[number]) =>
+    r.ownerId && !owners.some((o) => o.id === r.ownerId) ? [...owners, { id: r.ownerId, name: `${r.owner ?? "Former member"} (inactive)` }] : owners;
   const day = (d: Date) => d.toLocaleDateString("en-GB", { day: "numeric", month: "short", year: "numeric", timeZone: c.tz });
   const card = isCardFlow(settings);
   const stageText = (r: (typeof rows)[number]) => (card ? `${STAGE_LABEL[r.stage as Stage] ?? r.stage} · ${NOW_LABEL[r.nowState as Now] ?? r.nowState}` : statusLabel(kind, r.status));
@@ -82,7 +88,7 @@ export async function LeadsList({ c, sp }: { c: Ctx; sp: Record<string, string |
           ))}
         </div>
 
-        <LeadsTable available={cols} owners={owners} canManage={mgr}>
+        <LeadsTable key={`${seg}|${q}|${tab.join(",")}`} available={cols} initial={initialCols} owners={owners} canManage={mgr}>
         {rows.length === 0 ? (
           <div className="empty">
             {q || seg !== "all" || tab.length ? `No ${app ? "applications" : "leads"} match these filters.`
@@ -101,7 +107,7 @@ export async function LeadsList({ c, sp }: { c: Ctx; sp: Record<string, string |
                 <tr key={r.id}>
                   {mgr && <td><input className="chk" type="checkbox" aria-label={`Select ${label(r)}`} value={r.id} data-sel /></td>}
                   <td><LeadLink id={r.id} style={{ color: "inherit", textDecoration: "none" }}><b>{label(r)}</b><div className="sub">{subline(r)}</div></LeadLink></td>
-                  {!app && <td data-col="owner">{mgr ? <AssignControl leadId={r.id} ownerId={r.ownerId} owners={owners} /> : r.owner ?? <span className="pill crit">Unassigned</span>}</td>}
+                  {!app && <td data-col="owner">{mgr ? <AssignControl leadId={r.id} ownerId={r.ownerId} owners={ownersFor(r)} /> : r.owner ?? <span className="pill crit">Unassigned</span>}</td>}
                   <td data-col="stage">{card ? <JourneyPills stage={r.stage} now={r.nowState} /> : <span className="pill acc">{statusLabel(kind, r.status)}</span>}{r.reviewNote && <div className="sub" title={r.reviewNote}>Needs a check</div>}</td>
                   <td data-col="due">{due(r)}</td>
                   {!app && <td data-col="score">{r.score != null ? <span className={`pill tier-${(r.tier ?? "").replace(/\W/g, "")}`}>{r.tier} <span className="num">{r.score}</span></span> : <span className="sub">–</span>}</td>}

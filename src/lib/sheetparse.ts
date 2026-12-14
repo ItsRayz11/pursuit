@@ -128,10 +128,12 @@ export function parseSheetDate(v: string, tz: string, toUtc: (local: string, tz:
   if (!t) return null;
   // An ISO time with its own offset ("2026-12-09T01:36:00+08:00", Facebook's created_time) is an exact instant:
   // the workspace zone does not apply.
-  const iso = t.match(/^(\d{4})-(\d{2})-(\d{2})T(\d{2}):(\d{2})(?::(\d{2}))?(?:\.\d+)?\s*(Z|[+-]\d{2}:?\d{2})$/i);
+  const iso = t.match(/^(\d{4})-(\d{2})-(\d{2})T(\d{2}):(\d{2})(?::(\d{2}))?(?:\.\d+)?\s*(Z|[+-]\d{2}(?::?\d{2})?)$/i);
   if (iso) {
     const [, Y, Mo, D, H, Mi, S = "00", off] = iso;
-    const o = off.toUpperCase() === "Z" ? 0 : (off[0] === "-" ? -1 : 1) * (+off.slice(1, 3) * 60 + +off.slice(-2));
+    const oh = off.toUpperCase() === "Z" ? 0 : +off.slice(1, 3), om = off.length > 3 ? +off.slice(-2) : 0;
+    if (om > 59) return null;
+    const o = (off[0] === "-" ? -1 : 1) * (oh * 60 + om);
     if (+Mo < 1 || +Mo > 12 || +D < 1 || +D > 31 || +H > 23 || +Mi > 59 || +S > 59 || Math.abs(o) > 14 * 60) return null;
     const ms = Date.UTC(+Y, +Mo - 1, +D, +H, +Mi, +S) - o * 60e3;
     return Number.isNaN(ms) ? null : new Date(ms);

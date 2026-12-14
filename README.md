@@ -63,10 +63,16 @@ database at the start of every run and refuses to run against anything that is n
 1. Create a Postgres database (Neon) and run `DATABASE_URL=... npm run db:migrate`.
 2. Import the repository in Vercel and set the environment variables from `.env.example`. After the first deploy, sign up
    with `OWNER_EMAIL`. Without an email provider, open `/admin-claim` and enter `OWNER_CLAIM_SECRET` to become platform admin.
-3. Add GitHub repository secrets `APP_URL` and `CRON_SECRET` so `.github/workflows/worker-tick.yml` calls the worker
-   every 5 minutes (reminders, sheet sync, job feed). Vercel's daily cron in `vercel.json` is a backup.
-4. Optional: the Telegram worker (`workers/telegram`, see its `.env.example`) runs daily from
-   `.github/workflows/telegram-signals.yml` with `TG_*`, `APP_URL` and `INGEST_SECRET` secrets.
+   Keep the functions in the database's region (`vercel.json` sets `sin1` for a Neon database in Singapore).
+3. Call the worker from an outside timer, not from the host: on cron-job.org (free), make a job that sends
+   `POST <your address>/api/worker/tick` with the header `Authorization: Bearer <CRON_SECRET>`, every 15 minutes,
+   30 s timeout. It runs reminders, sheet sync and the job feed, and takes about 3 s when there is nothing to do.
+   Vercel's daily cron in `vercel.json` is the backup. Don't schedule it on a free host every few minutes: on Netlify
+   that used up the plan's credits with no users and paused the site.
+4. Optional, both off by default (disabled in GitHub > Actions): `.github/workflows/worker-tick.yml` (another worker
+   caller; GitHub runs schedules late) and `.github/workflows/telegram-signals.yml` (the Telegram worker in
+   `workers/telegram`). Before turning one on, set the repository secrets `APP_URL`, `CRON_SECRET`, `INGEST_SECRET` and
+   for Telegram `TG_*`.
 
 ## Security notes
 

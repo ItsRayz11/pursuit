@@ -1,5 +1,9 @@
 # Deploying Pursuit on Netlify
 
+> **Not in use.** Since 2026-12-14 Pursuit runs on Vercel (see the README's Deploy section); the Netlify site was deleted after
+> its free credits ran out. If you deploy here again, do not use a Netlify scheduled function for the worker: call
+> `/api/worker/tick` from cron-job.org instead, as the README describes.
+
 Netlify builds Next.js with its OpenNext adapter automatically. `netlify.toml` in the repo sets the build command, which runs the database migrations before `next build`.
 
 ## 1. Decide where the database lives (do this first)
