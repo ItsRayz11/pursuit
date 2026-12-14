@@ -1,4 +1,5 @@
 import Link from "next/link";
+import { CollapseButton } from "@/components/CollapseButton";
 import { ActionForm, Submit } from "@/components/ActionForm";
 import { RescheduleButton } from "@/components/FollowUpActions";
 import { addConversationAction, confirmConversationAction, deleteConversationAction } from "@/app/(app)/leads/followup-actions";
@@ -24,8 +25,8 @@ export function NextMessage({ lead, panel, tz }: { lead: Lead; panel: Panel; tz:
   const when = task?.dueAt.toLocaleString("en-GB", { timeZone: tz, weekday: "short", day: "numeric", month: "short", hour: "numeric", minute: "2-digit", hour12: true });
   const decide = task?.notes?.includes("Decide whether to stop");
   return (
-    <section className="panel glass" id="next">
-      <div className="panel-head"><h2>Next message</h2><RescheduleButton leadId={lead.id} name={lead.name} label="Snooze" /></div>
+    <section className="panel glass" id="next" data-collapsible>
+      <div className="panel-head" data-keep><h2>Next message</h2><div className="acts"><RescheduleButton leadId={lead.id} name={lead.name} label="Snooze" /><CollapseButton id="lead-next" label="next message" /></div></div>
       <p className="why">{when ? <><b>{when}</b>{task?.notes ? ` · ${task.notes}` : ""}</> : "Nothing is planned yet. Send a message or add a conversation, and the next one is planned for you."}</p>
       {decide && <p className="sub title-tip">Stop or send one more? <Tip>To stop, set Now to “Said no” or “Not a fit” under Journey. To keep going, send one more message.</Tip></p>}
       {profile.handoff && <p className="jreview" role="note"><b>Answer this one yourself:</b> {profile.handoff}</p>}
@@ -102,8 +103,8 @@ export function Conversations({ lead, panel, tz, write }: { lead: Lead; panel: P
   ] as const).filter(([, v]) => v);
   const fmt = (d: Date) => d.toLocaleDateString("en-GB", { timeZone: tz, day: "numeric", month: "short", year: "numeric" });
   return (
-    <section className="panel glass" id="conversations">
-      <h2>Conversation</h2>
+    <section className="panel glass" id="conversations" data-collapsible>
+      <div className="sec-head" data-keep><h2>Conversation</h2><CollapseButton id="lead-conversation" label="conversation" /></div>
       {p.summary && <p className="prose">{p.summary}</p>}
       {known.length > 0 && <dl className="kv">{known.map(([k, v]) => <div key={k} style={{ display: "contents" }}><dt>{k}</dt><dd>{v}</dd></div>)}</dl>}
       {write && open.map((c) => <div key={c.id} className="split"><Confirm lead={lead} conv={c} tz={tz} /><Remove leadId={lead.id} id={c.id} /></div>)}

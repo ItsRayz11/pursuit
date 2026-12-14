@@ -1,6 +1,6 @@
 import type { Metadata, Viewport } from "next";
 import { connection } from "next/server";
-import { Bricolage_Grotesque, Figtree, JetBrains_Mono } from "next/font/google";
+import { Bricolage_Grotesque, Figtree } from "next/font/google";
 import "./globals.css";
 import "./public.css";
 import "./app.css";
@@ -8,7 +8,6 @@ import "./motion.css";
 
 const display = Bricolage_Grotesque({ variable: "--font-display", subsets: ["latin"] });
 const body = Figtree({ variable: "--font-body", subsets: ["latin"] });
-const data = JetBrains_Mono({ variable: "--font-data", subsets: ["latin"], weight: "500" });
 
 export const metadata: Metadata = {
   title: { default: "Pursuit", template: "%s | Pursuit" },
@@ -23,7 +22,7 @@ export const viewport: Viewport = { viewportFit: "cover", themeColor: [{ media: 
 export default async function RootLayout({ children }: { children: React.ReactNode }) {
   await connection();
   return (
-    <html lang="en" className={`${display.variable} ${body.variable} ${data.variable}`}>
+    <html lang="en" className={`${display.variable} ${body.variable}`}>
       <body>{children}</body>
     </html>
   );

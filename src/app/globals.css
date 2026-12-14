@@ -5,7 +5,7 @@
   --glass:rgba(255,255,255,.62); --glass-strong:rgba(255,255,255,.86); --edge:rgba(20,50,45,.10);
   --fg:#10211e; --muted:#51655f; --accent:#0f766e; --accent-ink:#ffffff; --accent-soft:rgba(15,118,110,.12);
   --good:#15803d; --warn:#b45309; --crit:#b91c1c; --crit-soft:rgba(185,28,28,.10); --warn-soft:rgba(180,83,9,.12); --good-soft:rgba(21,128,61,.12);
-  --f-display:var(--font-display),system-ui,sans-serif; --f-body:var(--font-body),system-ui,sans-serif; --f-data:var(--font-data),ui-monospace,monospace;
+  --f-display:var(--font-display),system-ui,sans-serif; --f-body:var(--font-body),system-ui,sans-serif; --f-data:var(--font-body),system-ui,sans-serif;
   --shadow:0 1px 2px rgba(10,30,26,.06),0 8px 24px rgba(10,30,26,.06);
 }
 @media (prefers-color-scheme:dark){:root:not([data-theme="light"]){
@@ -393,3 +393,58 @@ a.chip.primary,a.btn{color:var(--accent-ink)}
 .lt[data-hide~="score"] [data-col="score"],.lt[data-hide~="source"] [data-col="source"],.lt[data-hide~="tab"] [data-col="tab"],
 .lt[data-hide~="phone"] [data-col="phone"],.lt[data-hide~="email"] [data-col="email"],.lt[data-hide~="company"] [data-col="company"],
 .lt[data-hide~="added"] [data-col="added"]{display:none}
+
+/* Density. The data font is the body font with tabular figures: the old mono font's dotted zero read as an 8.
+   Mouse screens get compact controls; touch screens keep 44px targets. Tabs wrap instead of scrolling sideways on wider screens. */
+.num,.seg a .c,.seg button .c,.prio .n,.bd dd,.ms-meta,.chart text{font-variant-numeric:tabular-nums lining-nums}
+.main{gap:12px}
+.panel{padding:14px;gap:10px}
+.top h1{font-size:24px}
+.top-title{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
+.top-title h1{margin-right:2px}
+@media(min-width:700px){.seg{flex-wrap:wrap;overflow-x:visible;padding-bottom:0}}
+@media not all and (pointer:coarse){
+  .chip,.btn,.mbtn,.opt span,.ms-btn,
+  input[type=text],input[type=password],input[type=email],input[type=tel],input[type=url],input[type=date],input[type=month],input[type=number],input[type=search],input[type=time],input[type=datetime-local],select{min-height:38px}
+  .btn.add{min-height:40px;padding:0 16px}
+  .seg a,.seg button{min-height:32px;padding:0 10px;font-size:12.5px}
+}
+.segtoggle{display:inline-flex;gap:2px;padding:3px;border-radius:12px;border:1px solid var(--edge);background:var(--glass-strong)}
+.segtoggle button{min-height:32px;padding:0 10px;border:0;border-radius:9px;background:transparent;font:inherit;font-weight:600;font-size:12.5px;color:var(--muted)}
+.segtoggle button.on{background:var(--accent);color:var(--accent-ink)}
+@media(pointer:coarse){.segtoggle button{min-height:40px}}
+.fbar.fbar-lt{display:flex;flex-wrap:wrap;gap:10px;align-items:end}
+.fbar-lt>*{flex:1 1 170px;min-width:0}
+.fbar-lt>.filters{flex:2 1 260px}
+.fbar-lt>.grow{flex:2 1 260px}
+.fbar-lt>.fit{flex:0 0 auto}
+.row-acts{flex-wrap:nowrap;gap:6px}
+.row-acts .chip{padding:0 10px}
+/* One row of filters: period buttons, then selects and Apply. Wraps on narrow screens. */
+.filterline{display:flex;flex-wrap:wrap;align-items:center;gap:8px 10px}
+.filterline-form{display:flex;flex-wrap:wrap;align-items:center;gap:8px;flex:1 1 360px}
+.filterline-form select{flex:1 1 150px;width:auto}
+.segtoggle a{display:inline-flex;align-items:center;min-height:32px;padding:0 10px;border-radius:9px;font-weight:600;font-size:12.5px;color:var(--muted);text-decoration:none;white-space:nowrap}
+.segtoggle a.on{background:var(--accent);color:var(--accent-ink)}
+@media(pointer:coarse){.segtoggle a{min-height:40px}}
+/* Alerts: one compact row each. */
+.alerts{list-style:none;margin:0;padding:0;display:grid;gap:6px}
+.alert-row{display:grid;grid-template-columns:minmax(0,1fr) auto auto;align-items:center;gap:6px 10px;padding:8px 10px;border-radius:12px;background:var(--glass-strong);border:1px solid var(--edge)}
+.alert-row.hot{background:var(--crit-soft);border-color:transparent}
+.alert-row.read{opacity:.65}
+.alert-main{display:flex;flex-wrap:wrap;align-items:baseline;gap:2px 10px;min-width:0}
+.alert-main b{white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:100%}
+.alert-done{min-width:70px;text-align:center}
+.chip.sm{min-height:32px;padding:0 10px;font-size:12.5px}
+@media(pointer:coarse){.chip.sm{min-height:40px}}
+/* Collapsible sections (CollapseButton): folded, only the header ([data-keep]) stays. */
+[data-collapsible][data-collapsed]>:not([data-keep]){display:none}
+.collapse-btn{flex:none;width:32px;height:32px;display:inline-grid;place-items:center;border-radius:10px;border:1px solid var(--edge);background:var(--glass-strong);color:var(--muted);padding:0}
+.collapse-btn:hover{color:var(--accent);border-color:var(--accent)}
+.collapse-btn svg{transition:rotate .18s ease}
+.collapse-btn[aria-expanded=false] svg{rotate:-90deg}
+@media(pointer:coarse){.collapse-btn{width:40px;height:40px}}
+@media(prefers-reduced-motion:reduce){.collapse-btn svg{transition:none}}
+.sec-head{display:flex;align-items:center;justify-content:space-between;gap:8px}
+@media not all and (pointer:coarse){.tblwrap td select,.tblwrap td .chip{min-height:34px}.tblwrap td{padding-top:6px;padding-bottom:6px}}
+@media(max-width:699px){.lt-cols{display:none}}

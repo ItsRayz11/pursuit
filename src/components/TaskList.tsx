@@ -60,7 +60,7 @@ export function TaskList({ rows, owners, canManage, canWrite, selfId, kind = "cl
             <td>{stepLabel(kind, r.step ?? r.leadStep, card)}{r.why && <div className="sub why-cell">{r.why}</div>}</td>
             <td><Due r={r} now={now} /></td>
             <td className="num">{r.attempts}</td>
-            <td>{canAct(r) ? <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}><QuickActions leadId={r.leadId} name={r.name} phone={r.phone} kind={kind} compact /><RescheduleButton leadId={r.leadId} name={r.name} /></div> : <span className="sub">View only</span>}</td>
+            <td>{canAct(r) ? <QuickActions leadId={r.leadId} name={r.name} phone={r.phone} kind={kind} compact><RescheduleButton leadId={r.leadId} name={r.name} iconOnly /></QuickActions> : <span className="sub">View only</span>}</td>
           </tr>))}</tbody>
       </table></div></div>
 

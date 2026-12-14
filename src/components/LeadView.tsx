@@ -1,4 +1,5 @@
 import Link from "next/link";
+import { CollapseButton } from "@/components/CollapseButton";
 import { notFound } from "next/navigation";
 import { and, desc, eq } from "drizzle-orm";
 import { ExternalLink, Sparkles } from "lucide-react";
@@ -108,8 +109,8 @@ export async function LeadView({ id, modal = false }: { id: string; modal?: bool
       {!app && write && <FindContacts leadId={l.id} current={l.email} />}
 
       {sc && (
-        <section className="panel glass">
-          <h2>Why this score</h2>
+        <section className="panel glass" data-collapsible>
+          <div className="sec-head" data-keep><h2>Why this score</h2><CollapseButton id="lead-score" label="score" /></div>
           <div className="dims">
             {(Object.keys(DIMENSION_LABELS) as Dimension[]).map((d) => sc.dimensions[d] === null ? null : (
               <div key={d} className="dim" title={DIMENSION_HINTS[d]}>
@@ -125,8 +126,8 @@ export async function LeadView({ id, modal = false }: { id: string; modal?: bool
       )}
 
       {showMilestones && (
-        <section className="panel glass">
-          <h2>Card steps</h2>
+        <section className="panel glass" data-collapsible>
+          <div className="sec-head" data-keep><h2>Card steps</h2><CollapseButton id="lead-card-steps" label="card-steps" /></div>
           <div className="acts">{MS.map(([k, label]) => {
             const on = Boolean(l[k]);
             return write ? (
@@ -140,8 +141,8 @@ export async function LeadView({ id, modal = false }: { id: string; modal?: bool
       )}
 
       {write && (
-        <section className="panel glass">
-          <h2>Details</h2>
+        <section className="panel glass" data-collapsible>
+          <div className="sec-head" data-keep><h2>Details</h2><CollapseButton id="lead-details" label="details" /></div>
           <ActionForm action={updateLeadAction} className="panel">
             {hid}
             <div className="grid2" style={{ gap: 10 }}>
@@ -174,8 +175,8 @@ export async function LeadView({ id, modal = false }: { id: string; modal?: bool
       )}
 
       {write && (
-        <section className="panel glass">
-          <h2>{l.closedAt ? "Reopen" : app ? "Close application" : "Close lead"}</h2>
+        <section className="panel glass" data-collapsible>
+          <div className="sec-head" data-keep><h2>{l.closedAt ? "Reopen" : app ? "Close application" : "Close lead"}</h2><CollapseButton id="lead-close" label="close section" /></div>
           {l.closedAt ? (
             <ActionForm action={reopenAction}>{hid}<Submit className="chip primary">Reopen</Submit></ActionForm>
           ) : (
@@ -189,8 +190,8 @@ export async function LeadView({ id, modal = false }: { id: string; modal?: bool
         </section>
       )}
 
-      <section className="panel glass">
-        <h2>Activity</h2>
+      <section className="panel glass" data-collapsible>
+        <div className="sec-head" data-keep><h2>Activity</h2><CollapseButton id="lead-activity" label="activity" /></div>
         {write && (
           <ActionForm action={noteAction} resetOnOk className="panel">
             {hid}

@@ -1,4 +1,5 @@
 import { ActionForm, Submit } from "@/components/ActionForm";
+import { CollapseButton } from "@/components/CollapseButton";
 import { journeyAction } from "@/app/(app)/actions";
 import { NOWS, NOW_LABEL, STAGES, STAGE_LABEL, isStop, moments, rank, type JourneyEvent, type Now, type Stage } from "@/lib/journey";
 
@@ -22,8 +23,8 @@ export function JourneyPanel({ leadId, stage, now, reviewNote, history, acquired
   const story = moments(history, acquiredAt);
   const fmt = (d: Date) => d.toLocaleDateString("en-GB", { timeZone: tz, day: "numeric", month: "short", year: "numeric" });
   return (
-    <section className="panel glass">
-      <h2>Journey</h2>
+    <section className="panel glass" data-collapsible>
+      <div className="sec-head" data-keep><h2>Journey</h2><CollapseButton id="lead-journey" label="journey" /></div>
       {reviewNote && <p className="jreview" role="note"><b>Please check:</b> {reviewNote}{write ? " Fix the stage or status below." : ""}</p>}
       <ol className="tl">{story.map((m, i) => (
         <li key={i}><div>{m.label}{m.manual && <span className="sub"> (corrected)</span>}

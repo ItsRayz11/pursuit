@@ -129,7 +129,8 @@ d("follow-up messages (database)", () => {
     expect((await messages(id)).map((m) => m.status)).toEqual(["sent", "sent"]);
     expect((await open(id))[0].notes).toBe("No answer to the last 2 messages");
     expect(days((await get(id)).nextFollowUpAt)).toBeLessThanOrEqual(1); // the third day after the last one has passed
-    expect(days((await get(id)).lastReplyAt)).toBe(-20);
+    // The reply was at 18:00 twenty calendar days ago, so before 18:00 today it is less than 20 full days back: either count is right.
+    expect([-20, -19]).toContain(days((await get(id)).lastReplyAt));
   });
 
   it("a lead who said no has no next step and gets no draft, until they write again", async () => {

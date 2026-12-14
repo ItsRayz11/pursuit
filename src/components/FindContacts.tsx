@@ -1,4 +1,5 @@
 "use client";
+import { CollapseButton } from "@/components/CollapseButton";
 import Link from "next/link";
 import { useState, useTransition } from "react";
 import { Check, UserSearch } from "lucide-react";
@@ -14,12 +15,15 @@ export function FindContacts({ leadId, current }: { leadId: string; current: str
   const [used, setUsed] = useState<string | null>(current?.toLowerCase() ?? null);
   const [err, setErr] = useState<string | null>(null);
   return (
-    <section className="panel glass" aria-live="polite">
-      <div className="panel-head">
+    <section className="panel glass" aria-live="polite" data-collapsible>
+      <div className="panel-head" data-keep>
         <h2>Contacts</h2>
+        <div className="acts">
         <button type="button" className="chip" disabled={pending} onClick={() => start(async () => { setErr(null); setRes(await findContactsAction(leadId)); })}>
           <UserSearch size={16} aria-hidden />{pending ? "Looking up" : res?.ok ? "Look up again" : "Find contacts"}
         </button>
+        <CollapseButton id="lead-contacts" label="contacts" />
+        </div>
       </div>
       {!res && <p className="sub title-tip">Founder and marketing emails at this company <Tip>Uses the contact providers connected in Settings. Each lookup may spend your credits with them.</Tip></p>}
       {res && !res.ok && <p className="err" role="alert">{res.error} {res.needsKey && <Link href="/settings#data-keys">Open Settings</Link>}</p>}

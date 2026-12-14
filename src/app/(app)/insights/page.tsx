@@ -61,25 +61,24 @@ export default async function Insights({ searchParams }: { searchParams: Promise
     <>
       <header className="top">
         <div><h1>Insights</h1><p>{c.role === "bd" ? "Your own leads only · " : ""}{c.tz.replace(/_/g, " ")}</p></div>
-        <div className="acts"><a className="btn ghost" href={`/insights/export?${qs(f, {})}`} style={{ display: "inline-flex", alignItems: "center" }}>Export CSV</a></div>
+        <div className="acts"><a className="chip" href={`/insights/export?${qs(f, {})}`}>Export CSV</a></div>
       </header>
 
-      <nav className="chips" aria-label="Period">
-        {PERIODS.map((p) => (
-          <Link key={p.key} className={`chip${f.period === p.key ? " primary" : ""}`} href={`/insights?${qs(f, { period: p.key })}`} aria-current={f.period === p.key ? "true" : undefined}>{p.label}</Link>
-        ))}
-      </nav>
-
-      <form method="get" className="grid2" style={{ alignItems: "end" }}>
-        <input type="hidden" name="period" value={f.period} />
-        {mgr && (
-          <label className="field"><span>Team member</span>
-            <select name="owner" defaultValue={f.ownerId ?? ""}><option value="">Everyone</option>{members.map((m) => <option key={m.id} value={m.id}>{m.name}</option>)}</select></label>
-        )}
-        <label className="field"><span>Source</span>
-          <select name="source" defaultValue={f.source ?? ""}><option value="">All sources</option>{srcOpts.map((s) => <option key={s}>{s}</option>)}</select></label>
-        <div><button className="btn ghost">Apply</button></div>
-      </form>
+      <div className="filterline">
+        <nav className="segtoggle" aria-label="Period">
+          {PERIODS.map((p) => (
+            <Link key={p.key} className={f.period === p.key ? "on" : ""} href={`/insights?${qs(f, { period: p.key })}`} aria-current={f.period === p.key ? "true" : undefined}>{p.label}</Link>
+          ))}
+        </nav>
+        <form method="get" className="filterline-form">
+          <input type="hidden" name="period" value={f.period} />
+          {mgr && (
+            <select name="owner" aria-label="Team member" defaultValue={f.ownerId ?? ""}><option value="">Everyone</option>{members.map((m) => <option key={m.id} value={m.id}>{m.name}</option>)}</select>
+          )}
+          <select name="source" aria-label="Source" defaultValue={f.source ?? ""}><option value="">All sources</option>{srcOpts.map((s) => <option key={s}>{s}</option>)}</select>
+          <button className="chip">Apply</button>
+        </form>
+      </div>
 
       {empty && (
         <section className="panel glass"><h2>Nothing to show yet</h2>

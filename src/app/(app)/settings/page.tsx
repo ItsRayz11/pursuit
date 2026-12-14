@@ -71,14 +71,15 @@ export default async function SettingsPage() {
       <Fold id="workspace" title="Workspace" meta={w.name}>
         <ActionForm action={workspaceProfileAction} className="panel">
           <fieldset disabled={!admin} style={{ border: 0, padding: 0, margin: 0, display: "grid", gap: 10 }}>
-            <div className="grid2" style={{ gap: 10 }}>
+            <div className="fbar fbar-lt">
               <label className="field"><span>Workspace name</span><input type="text" name="name" defaultValue={w.name} maxLength={80} required /></label>
               <div className="field"><span><label htmlFor="s-services">What you sell</label><Tip label="About what you sell">Comma separated. Discover uses these to score how well a hiring company fits you.</Tip></span>
                 <input id="s-services" type="text" name="services" defaultValue={(ws.services ?? []).join(", ")} placeholder="community management, KOL marketing, design" maxLength={1000} />
               </div>
+              {admin && <div className="fit"><Submit>Save workspace</Submit></div>}
             </div>
             <div className="set-row"><div>WhatsApp drafts and milestones<small>AI follow-up drafts, the WhatsApp send flow and activation milestones on each lead.</small></div><label className="sw"><input type="checkbox" name="milestones" defaultChecked={Boolean(ws.milestones)} /><i></i></label></div>
-            {admin ? <div><Submit>Save workspace</Submit></div> : <p className="sub">Only the workspace admin can change these.</p>}
+            {!admin && <p className="sub">Only the workspace admin can change these.</p>}
           </fieldset>
         </ActionForm>
         {ws.milestones && (

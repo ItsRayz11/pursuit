@@ -50,9 +50,8 @@ export default async function WebSearchPage({ searchParams }: { searchParams: Pr
   return (
     <>
       <header className="top">
-        <div><h1>Discover</h1><p className="title-tip">Search the web for possible clients · {Math.max(0, DAILY_RUNS - used)} of {DAILY_RUNS} searches left today <Tip>Searches Hacker News, Google Maps, Quora and the open web. The limit counts the last 24 hours.</Tip></p></div>
+        <div className="top-title"><h1>Discover</h1><DiscoverTabs on="search" /><span className="sub title-tip">{Math.max(0, DAILY_RUNS - used)} of {DAILY_RUNS} searches left today <Tip>Searches Hacker News, Google Maps, Quora and the open web for possible clients. The limit counts the last 24 hours.</Tip></span></div>
       </header>
-      <DiscoverTabs on="search" />
 
       <WebSearchForm sources={sources} defaults={{ keywords: run?.params.keywords.join(", ") ?? services.slice(0, 3).join(", "), location: run?.params.location ?? "" }} />
 

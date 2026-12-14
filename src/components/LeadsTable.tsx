@@ -11,8 +11,10 @@ import { LEAD_COLUMNS, LEAD_COLUMNS_COOKIE, defaultColumns, type LeadColumn } fr
  * cookie, so the server draws the right columns first time), and, for managers, tracks the row checkboxes (data-sel) for
  * "Assign selected". LeadsList keys it on the filters, so moving to another list starts with nothing selected.
  */
-export function LeadsTable({ available, initial, owners, canManage, children }: {
+export function LeadsTable({ available, initial, owners, canManage, toolbar, segs, children }: {
   available: LeadColumn[]; initial: LeadColumn[]; owners: { id: string; name: string }[]; canManage: boolean; children: React.ReactNode;
+  /** Search and tab filter, drawn on one row with the columns picker. */ toolbar?: React.ReactNode;
+  /** The list tabs, drawn under that row. */ segs?: React.ReactNode;
 }) {
   const [shown, setShown] = useState<Set<string>>(() => new Set(initial));
   const [sel, setSel] = useState<string[]>([]);
@@ -50,16 +52,18 @@ export function LeadsTable({ available, initial, owners, canManage, children }: 
 
   return (
     <>
-      <div className="lt-tools">
-        <MultiSelect
+      <div className="fbar fbar-lt">
+        {toolbar}
+        <div className="lt-cols"><MultiSelect
           label="Columns" options={options} selected={shown} onChange={choose} noun="column"
           summary={`${available.length - hidden.length} of ${available.length} columns`}
           footer={(close) => <>
             <button type="button" className="btn ghost" onClick={() => choose(new Set(defaultColumns()))}>Reset</button>
             <button type="button" className="btn" onClick={close}><Columns3 size={16} aria-hidden />Done</button>
           </>}
-        />
+        /></div>
       </div>
+      {segs}
       <div ref={root} className="lt" data-hide={hidden.join(" ")} onChange={onChange}>{children}</div>
       {canManage && (sel.length > 0 || kept) && (
         <div className="bulkbar glass" role="region" aria-label="Bulk actions">

@@ -68,7 +68,7 @@ export function QuickActions({ leadId, name, phone, disabled, compact, kind = "c
 
   return (
     <>
-      <div className="acts">
+      <div className={compact ? "acts row-acts" : "acts"}>
         {tel && !disabled && <a className="chip" href={tel} onClick={() => launch("call")} aria-label={`Call ${name}`}><Phone size={16} />{compact ? "" : "Call"}</a>}
         {digits && !disabled && <a className="chip" href={`https://wa.me/${digits}`} target="_blank" rel="noopener noreferrer" onClick={() => launch("whatsapp")} aria-label={`WhatsApp ${name}`}><MessageCircle size={16} />{compact ? "" : "WhatsApp"}</a>}
         {!disabled && <button type="button" className={`chip ${open && inline ? "" : "primary"}`} aria-expanded={inline ? open : undefined} onClick={() => (inline && open ? setOpen(false) : launch(channel))}><ClipboardCheck size={16} />Log result</button>}
@@ -92,13 +92,13 @@ export function QuickActions({ leadId, name, phone, disabled, compact, kind = "c
 
 const PRESETS = [["+4 h", 4], ["Tomorrow", 24], ["+48 h", 48]] as const;
 
-export function RescheduleButton({ leadId, name, disabled, label = "Reschedule" }: { leadId: string; name: string; disabled?: boolean; label?: string }) {
+export function RescheduleButton({ leadId, name, disabled, label = "Reschedule", iconOnly }: { leadId: string; name: string; disabled?: boolean; label?: string; iconOnly?: boolean }) {
   const [open, setOpen] = useState(false);
   const [iso, setIso] = useState("");
   if (disabled) return null;
   return (
     <>
-      <button type="button" className="chip" onClick={() => setOpen(true)} aria-label={`${label} ${name}`}><Clock size={16} />{label}</button>
+      <button type="button" className="chip" onClick={() => setOpen(true)} aria-label={`${label} ${name}`} title={iconOnly ? label : undefined}><Clock size={16} />{iconOnly ? null : label}</button>
       {open && (
         <Sheet title={`${label}: ${name}`} onClose={() => setOpen(false)}>
           <ActionForm action={scheduleAction} className="panel" onOk={() => setOpen(false)}>

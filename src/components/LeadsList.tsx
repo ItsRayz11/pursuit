@@ -65,24 +65,26 @@ export async function LeadsList({ c, sp }: { c: Ctx; sp: Record<string, string |
   return (
     <>
       <header className="top">
-        <div><h1>{Noun(kind, true)}</h1><p className="title-tip">{rows.length} shown{rows.length === 200 && <Tip>Only the first 200 are shown. Use search to narrow the list.</Tip>}</p></div>
+        <div className="top-title"><h1>{Noun(kind, true)}</h1><span className="sub title-tip">{rows.length} shown{rows.length === 200 && <Tip>Only the first 200 are shown. Use search to narrow the list.</Tip>}</span></div>
         <div className="acts">
+          <LeadViewToggle noun={app ? "applications" : "leads"} />
           <a className="chip" href={`/leads/export?kind=${kind}&seg=${seg}${q ? `&q=${encodeURIComponent(q)}` : ""}${tab.length ? `&tab=${tab.join(",")}` : ""}`}><Download size={16} aria-hidden />Export CSV</a>
           {canWrite(c) && <Link className="chip" href={`/import?kind=${kind}`}><Upload size={16} aria-hidden />Import</Link>}
           {canWrite(c) && <Link className="btn add" href={`${base}/new`}><Plus size={18} aria-hidden />{app ? "Add application" : "Add lead"}</Link>}
         </div>
       </header>
-      <LeadViewToggle noun={app ? "applications" : "leads"} />
 
       <section className="panel glass">
-        <div className="fbar">
+        <LeadsTable key={`${seg}|${q}|${tab.join(",")}`} available={cols} initial={initialCols} owners={owners} canManage={mgr}
+          toolbar={<>
           <form className="filters" action={base} role="search">
             <input type="hidden" name="seg" value={seg} />
             {tab.length > 0 && <input type="hidden" name="tab" value={tab.join(",")} />}
             <label className="field"><span>Search</span><input type="search" name="q" defaultValue={q} placeholder={app ? "Company or role" : "Name, company, email or phone"} /></label>
           </form>
           {tabs.length > 0 && <TabFilter tabs={tabs} applied={tab.filter((k) => known.has(k))} seg={seg} q={q} addHref={mgr ? "/integrations" : undefined} />}
-        </div>
+          </>}
+          segs={<>
         {/* Not prefetched: each tab is a full server render, redone after every save, and a prefetch landing after a click
             draws the list twice, which clears any boxes ticked in between. */}
         <div className="seg">
@@ -90,8 +92,7 @@ export async function LeadsList({ c, sp }: { c: Ctx; sp: Record<string, string |
             <Link key={k} prefetch={false} href={`${base}?seg=${k}${tabQ}${q ? `&q=${encodeURIComponent(q)}` : ""}`} className={seg === k ? "on" : ""}>{(app && APP_SEG_LABEL[k]) || l} <span className="c">{counts[k]}</span></Link>
           ))}
         </div>
-
-        <LeadsTable key={`${seg}|${q}|${tab.join(",")}`} available={cols} initial={initialCols} owners={owners} canManage={mgr}>
+          </>}>
         {rows.length === 0 ? (
           <div className="empty">
             {q || seg !== "all" || tab.length ? `No ${app ? "applications" : "leads"} match these filters.`

@@ -28,19 +28,21 @@ export default async function Alerts() {
       </header>
       <section className="panel glass">
         {rows.length === 0 ? <div className="empty">No alerts yet. Due and overdue follow-ups and new assignments show here.</div> : (
-          <div className="queue">{rows.map((n) => (
-            <article key={n.id} className={`lead ${n.kind === "overdue" || n.kind === "escalation" ? "overdue" : ""}`} style={{ opacity: n.readAt ? 0.7 : 1 }}>
-              <div className="lead-top">
-                <div>{n.leadId ? <LeadLink id={n.leadId} style={{ color: "inherit", textDecoration: "none" }}><b>{n.title}</b></LeadLink> : <b>{n.title}</b>}
-                  {n.body && <div className="sub">{n.body}</div>}
-                  <div className="sub">{n.createdAt.toLocaleString([], { timeZone: c.tz, month: "short", day: "numeric", hour: "numeric", minute: "2-digit" })}</div></div>
-                <span className={`pill ${n.kind === "overdue" || n.kind === "escalation" ? "crit" : "acc"}`}>{kind[n.kind] ?? n.kind}</span>
+          <ul className="alerts">{rows.map((n) => {
+            const hot = n.kind === "overdue" || n.kind === "escalation";
+            return (
+            <li key={n.id} className={`alert-row${hot ? " hot" : ""}${n.readAt ? " read" : ""}`}>
+              <div className="alert-main">
+                {n.leadId ? <LeadLink id={n.leadId} style={{ color: "inherit", textDecoration: "none" }}><b>{n.title}</b></LeadLink> : <b>{n.title}</b>}
+                <span className="sub">{[n.body, n.createdAt.toLocaleString([], { timeZone: c.tz, month: "short", day: "numeric", hour: "numeric", minute: "2-digit" })].filter(Boolean).join(" · ")}</span>
+                {ext.get(n.id)?.map((d, i) => (
+                  <span key={i} className="sub">External message: {d.status === "sent" ? "sent" : d.status === "failed" ? `failed after ${d.attempts} tries${d.err ? ` (${d.err})` : ""}` : "queued. Not sent yet."}</span>
+                ))}
               </div>
-              {ext.get(n.id)?.map((d, i) => (
-                <div key={i} className="sub">External message: {d.status === "sent" ? "sent" : d.status === "failed" ? `failed after ${d.attempts} tries${d.err ? ` (${d.err})` : ""}` : "queued. Not sent yet."}</div>
-              ))}
-              {!n.readAt && <ActionForm action={markReadAction}><input type="hidden" name="id" value={n.id} /><Submit className="chip" pendingText="Working">Mark read</Submit></ActionForm>}
-            </article>))}</div>
+              <span className={`pill ${hot ? "crit" : "acc"}`}>{kind[n.kind] ?? n.kind}</span>
+              {!n.readAt ? <ActionForm action={markReadAction}><input type="hidden" name="id" value={n.id} /><Submit className="chip sm" pendingText="Working">Mark read</Submit></ActionForm> : <span className="sub alert-done">Read</span>}
+            </li>);
+          })}</ul>
         )}
       </section>
     </>

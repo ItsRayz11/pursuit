@@ -44,13 +44,12 @@ export default async function DiscoverPage({ searchParams }: { searchParams: Pro
   return (
     <>
       <header className="top">
-        <div><h1>Discover</h1><p className="title-tip">{res.total.toLocaleString("en-US")} companies hiring · last {f.days} days <Tip>Hiring is a sign a company is growing and buying.</Tip></p></div>
+        <div className="top-title"><h1>Discover</h1><DiscoverTabs on="hiring" /><span className="sub title-tip">{res.total.toLocaleString("en-US")} companies hiring · {f.days} days <Tip>Hiring is a sign a company is growing and buying.</Tip></span></div>
         <RefreshFeedButton />
       </header>
-      <DiscoverTabs on="hiring" />
 
       {services.length === 0 && (
-        <p className="note-warn">Tell Pursuit what you sell in <Link href="/settings">Settings</Link> (for example: community management, design, recruiting) so scores include how well each company fits.</p>
+        <p className="sub">Add <Link href="/settings">what you sell</Link> so scores include how well each company fits.</p>
       )}
 
       <section className="panel glass">

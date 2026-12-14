@@ -1,4 +1,5 @@
 import Link from "next/link";
+import { Tip } from "@/components/Tip";
 import { and, eq } from "drizzle-orm";
 import { db, schema } from "@/db";
 import { canManage, canWrite, requireCtx } from "@/lib/session";
@@ -52,7 +53,7 @@ export default async function FollowUps({ searchParams }: { searchParams: Promis
 
   return (
     <>
-      <header className="top"><div><h1>Follow-ups</h1><p>Overdue tasks stay here until someone resolves them.</p>
+      <header className="top"><div><div className="top-title"><h1>Follow-ups</h1><Tip>Overdue tasks stay here until someone resolves them.</Tip></div>
         {today && (today.count >= today.limit
           ? <Warn why="Messaging many new people in one day can get your WhatsApp number reported.">Daily limit reached ({today.count} of {today.limit}). Continue tomorrow.</Warn>
           : <p>New people messaged today: {today.count} of {today.limit}</p>)}</div></header>
@@ -64,14 +65,12 @@ export default async function FollowUps({ searchParams }: { searchParams: Promis
             </Link>
           ))}
         </div>
-        <form className="filters" action="/followups">
+        <form className="fbar fbar-lt" action="/followups">
           <input type="hidden" name="view" value={view} />
-          <div className="row">
-            <label className="field"><span>Search name or phone</span><input type="search" name="q" defaultValue={q} placeholder="Search" /></label>
-            {mgr && <label className="field"><span>Owner</span><select name="owner" defaultValue={ownerId}><option value="">Everyone</option>{ownerOpts.map((o) => <option key={o.id} value={o.id}>{o.name}</option>)}</select></label>}
-            <label className="field"><span>Sort</span><select name="sort" defaultValue={sort}><option value="">Due soonest</option><option value="-due">Due latest</option><option value="name">Name</option>{mgr && <option value="owner">Owner</option>}</select></label>
-          </div>
-          <button className="chip" style={{ justifySelf: "start" }}>Apply</button>
+          <label className="field grow"><span>Search name or phone</span><input type="search" name="q" defaultValue={q} placeholder="Search" /></label>
+          {mgr && <label className="field"><span>Owner</span><select name="owner" defaultValue={ownerId}><option value="">Everyone</option>{ownerOpts.map((o) => <option key={o.id} value={o.id}>{o.name}</option>)}</select></label>}
+          <label className="field"><span>Sort</span><select name="sort" defaultValue={sort}><option value="">Due soonest</option><option value="-due">Due latest</option><option value="name">Name</option>{mgr && <option value="owner">Owner</option>}</select></label>
+          <button className="chip fit">Apply</button>
         </form>
 
         {stats.length > 0 && (

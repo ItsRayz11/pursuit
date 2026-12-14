@@ -1,4 +1,5 @@
 import Link from "next/link";
+import { CollapseButton } from "@/components/CollapseButton";
 import { and, desc, eq, inArray, isNull, ne, sql } from "drizzle-orm";
 import { notFound, redirect } from "next/navigation";
 import { after } from "next/server";
@@ -167,8 +168,8 @@ export default async function IntegrationsPage({ searchParams }: { searchParams:
           if (same) groups[groups.length - 1].push(j); else groups.push([j]);
         }
         return (
-          <section key={cn.id} id={`sheet-${cn.id}`} className="panel glass gs-sheet">
-            <div className="gs-head">
+          <section key={cn.id} id={`sheet-${cn.id}`} className="panel glass gs-sheet" data-collapsible>
+            <div className="gs-head" data-keep>
               <div className="gs-head-main">
                 <span className="gs-sheet-icon" aria-hidden="true"><Sheet size={18} /></span>
                 <div>
@@ -185,6 +186,7 @@ export default async function IntegrationsPage({ searchParams }: { searchParams:
                 {liveN > 0
                   ? <ActionForm action={syncNowAction}><input type="hidden" name="connectionId" value={cn.id} /><Submit className="btn ghost sm" pendingText="Syncing"><RefreshCw size={14} aria-hidden="true" /> Sync now</Submit></ActionForm>
                   : maps.length > 0 && <span className="btn ghost sm" aria-disabled="true" title="Import a tab first: open it below and press Import"><RefreshCw size={14} aria-hidden="true" /> Sync now</span>}
+                <CollapseButton id={`sheet-${cn.id}`} label={cn.title ?? "Google Sheet"} />
               </div>
             </div>
 
