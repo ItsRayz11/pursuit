@@ -71,6 +71,7 @@ export async function saveModelAction(_p: Res, fd: FormData): Promise<Res> {
   const t = await testKey(provider, key, model);
   if (!t.ok) return { error: `That model did not work with your key. ${t.error}` };
   await db.update(schema.providerKey).set({ model, lastTestStatus: "ok", lastTestedAt: new Date() }).where(eq(schema.providerKey.id, row.id));
+  await db.insert(schema.auditLog).values({ workspaceId: c.workspaceId, actorId: c.userId, action: "key.model", entity: "provider_key", data: { provider, model } });
   revalidatePath("/settings");
   return { ok: true, message: "Model saved." };
 }

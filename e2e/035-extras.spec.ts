@@ -71,6 +71,13 @@ test.describe("clients mode extras", () => {
     await row.getByRole("button", { name: "Save" }).click();
     await expect(row.locator("code")).toHaveText("hunter••••5678");
     await expect(page.locator("body")).not.toContainText("hunter-test-key-12345678");
+    // Delete asks first; keeping it changes nothing.
+    await row.getByRole("button", { name: "Delete" }).click();
+    await row.getByRole("button", { name: "Keep it" }).click();
+    await expect(row.locator("code")).toHaveText("hunter••••5678");
+    await row.getByRole("button", { name: "Delete" }).click();
+    await row.getByRole("button", { name: "Yes, delete" }).click();
+    await expect(row.getByLabel("Hunter key")).toBeVisible();
   });
 
   test("find contacts asks for the company website first", async ({ page }) => {

@@ -63,19 +63,28 @@ function Card({ title, pill, children }: { title: string; pill: [string, string]
   );
 }
 
+type Group = (typeof SETTING_GROUPS)[number];
+
+/** A group's pill: what its card shows, and what the "services on" count in the header uses. */
+function groupState(g: Group): [string, string] {
+  // Platform AI keys: count the keys only (models and the limit are optional extras).
+  const counted = (g.keys as readonly SettingKey[]).filter((k) => g.id !== "ai" || settingDef(k).secret);
+  const set = counted.filter((k) => settingSource(k)).length;
+  if (set === 0) return ["mute", "Off"];
+  if (g.id === "feeds" || g.id === "ai") return ["ok", `${set} of ${counted.length} on`];
+  return set === counted.length ? ["ok", "On"] : ["warn", "Incomplete"];
+}
+
 export function SettingsPanel() {
   const ready = encryptionReady();
-  const on = SETTING_GROUPS.filter((g) => g.keys.some((k) => settingDef(k).secret && settingSource(k)) || g.keys.every((k) => settingSource(k))).length;
+  const on = SETTING_GROUPS.filter((g) => groupState(g)[0] === "ok").length;
   return (
     <Fold id="config" title="Configuration" meta={`${on} of ${SETTING_GROUPS.length} services on`} open>
       <p className="sub">Values are encrypted in the database. A variable set on the host (Vercel) always wins.</p>
       {!ready && <p className="note-warn">TOKEN_ENCRYPTION_KEY is not set on the server, so settings cannot be saved here. Set it in the host&apos;s environment first.</p>}
       <div className="cfg-grid">
         {SETTING_GROUPS.map((g) => {
-          // Platform AI keys: count the keys only (models and the limit are optional extras).
-          const counted = (g.keys as readonly SettingKey[]).filter((k) => g.id !== "ai" || settingDef(k).secret);
-          const set = counted.filter((k) => settingSource(k)).length;
-          const state: [string, string] = set === 0 ? ["mute", "Off"] : g.id === "feeds" || g.id === "ai" ? ["ok", `${set} of ${counted.length} on`] : set === counted.length ? ["ok", "On"] : ["warn", "Incomplete"];
+          const state = groupState(g);
           return (
             <Card key={g.id} title={g.title} pill={state}>
               <p className="cfg-what">{g.what}</p>

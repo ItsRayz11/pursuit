@@ -57,7 +57,7 @@ export function QuickActions({ leadId, name, phone, disabled, compact, kind = "c
           <input type="datetime-local" required min={cb.min} defaultValue={cb.def} onChange={(e) => setWhen(toIso(e.target.value))} />
           <input type="hidden" name="nextAt" value={when || toIso(cb.def)} /></label>
       )}
-      <textarea name="notes" maxLength={2000} rows={2} placeholder="Notes (optional)" aria-label="Notes (optional)" />
+      <label className="log-row"><span className="label">Notes (optional)</span><textarea name="notes" maxLength={2000} rows={2} /></label>
       <div className="log-foot">
         <span className="sub">{outcome === "no_answer" ? `Stays open; a retry is scheduled.` : outcome === "converted" || outcome === "not_interested" || outcome === "dropped" ? `This closes the ${noun(kind)}.` : "The next follow-up is scheduled for you."}</span>
         {inline && <button type="button" className="chip" onClick={() => setOpen(false)}>Cancel</button>}

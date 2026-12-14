@@ -6,16 +6,27 @@ import { ModelPicker } from "@/components/ModelPicker";
 import { Tip } from "@/components/Tip";
 import { deleteDataKeyAction, deleteKeyAction, saveDataKeyAction, saveKeyAction, saveModelAction } from "./actions";
 
+/** Delete asks once more: the key exists only in encrypted form here, so it cannot be brought back. */
+function DeleteKey({ provider, del, label }: { provider: string; del: typeof deleteKeyAction; label: string }) {
+  const [asking, setAsking] = useState(false);
+  if (!asking) return <button type="button" className="chip danger" onClick={() => setAsking(true)}><Trash2 size={15} aria-hidden />Delete</button>;
+  return (
+    <ActionForm action={del} className="key-del">
+      <input type="hidden" name="provider" value={provider} />
+      <span className="sub">Delete the {label} key?</span>
+      <Submit className="chip danger" pendingText="Deleting">Yes, delete</Submit>
+      <button type="button" className="chip" onClick={() => setAsking(false)}>Keep it</button>
+    </ActionForm>
+  );
+}
+
 /** A saved key, shown as its first and last characters, with a delete button. */
 function SavedKey({ masked, provider, del, label }: { masked: string; provider: string; del: typeof deleteKeyAction; label: string }) {
   return (
     <div className="key-saved">
       <KeyRound size={16} aria-hidden />
       <code className="num" aria-label={`${label} key, partly hidden`}>{masked}</code>
-      <ActionForm action={del} className="key-del">
-        <input type="hidden" name="provider" value={provider} />
-        <Submit className="chip danger" pendingText="Deleting"><Trash2 size={15} aria-hidden />Delete</Submit>
-      </ActionForm>
+      <DeleteKey provider={provider} del={del} label={label} />
     </div>
   );
 }
@@ -59,7 +70,7 @@ export function AiKeyRow({ provider, label, masked, model, defaultModel, keyUrl,
         )}
 
         {!canEdit && <p className="sub">Only admins and managers can change keys.</p>}
-        <a className="key-link" href={keyUrl} target="_blank" rel="noopener noreferrer">Get a {label.replace(/ \(.*\)/, "")} key<ExternalLink size={13} aria-hidden /></a>
+        <a className="key-link" href={keyUrl} target="_blank" rel="noopener noreferrer" title={`Opens the ${label} key page`}>Get an API key<ExternalLink size={13} aria-hidden /></a>
       </div>
     </details>
   );
@@ -82,12 +93,7 @@ export function DataKeyRow({ provider, label, use, hint, url, masked, canEdit }:
         <div className="data-act">
           <code className="num">{masked}</code>
           {canEdit && <button type="button" className="chip" onClick={() => setReplacing(true)}>Replace</button>}
-          {canEdit && (
-            <ActionForm action={deleteDataKeyAction} className="key-del">
-              <input type="hidden" name="provider" value={provider} />
-              <Submit className="chip danger" pendingText="Deleting"><Trash2 size={15} aria-hidden />Delete</Submit>
-            </ActionForm>
-          )}
+          {canEdit && <DeleteKey provider={provider} del={deleteDataKeyAction} label={label} />}
         </div>
       ) : canEdit ? (
         <ActionForm action={saveDataKeyAction} className="data-act" onOk={() => setReplacing(false)}>

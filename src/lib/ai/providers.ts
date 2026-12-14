@@ -49,7 +49,7 @@ export async function listModels(provider: Provider, apiKey: string): Promise<st
       .map((m: { name: string }) => m.name.replace(/^models\//, ""));
   } else {
     const base = provider === "openai" ? "https://api.openai.com/v1" : provider === "openrouter" ? "https://openrouter.ai/api/v1" : "https://agentrouter.org/v1";
-    const d = await get(`${base}/models`, { Authorization: `Bearer ${apiKey}` });
+    const d = await get(`${base}/models`, apiKey ? { Authorization: `Bearer ${apiKey}` } : {});
     ids = (d.data ?? []).map((m: { id: string }) => m.id);
     // OpenAI also lists embedding, image, audio and moderation models that cannot write a message.
     if (provider === "openai") ids = ids.filter((id) => !/embedding|whisper|tts|dall-e|image|moderation|audio|realtime|transcribe|search|davinci|babbage/i.test(id));
