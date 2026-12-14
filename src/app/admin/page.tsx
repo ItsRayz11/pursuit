@@ -8,6 +8,7 @@ import { sheetHealth, type SheetHealth } from "@/lib/sheethealth";
 import { ActionForm, Submit } from "@/components/ActionForm";
 import { RunIngestButton } from "./RunIngestButton";
 import { SettingsPanel } from "./SettingsPanel";
+import { Fold } from "@/components/Fold";
 import { setPlatformRoleAction, setSheetSyncAction, setUserDisabledAction } from "./actions";
 
 export const dynamic = "force-dynamic";
@@ -62,10 +63,8 @@ export default async function AdminPage({ searchParams }: { searchParams: Promis
           </table></div>
         </details>
 
-        <section className="panel glass">
-          <div className="panel-head"><h2>Users</h2>
-            <form action="/admin" role="search"><input type="search" name="q" defaultValue={q} placeholder="Search email or name" aria-label="Search users" style={{ minHeight: 40 }} /></form>
-          </div>
+        <Fold id="users" title="Users" meta={`${users.length}${q ? ` matching “${q}”` : ""} · ${users.filter((u) => u.role === "admin").length} admin`} open={Boolean(q)}>
+          <form action="/admin#users" role="search"><input type="search" name="q" defaultValue={q} placeholder="Search email or name" aria-label="Search users" style={{ minHeight: 40, maxWidth: 320 }} /></form>
           <div className="tblwrap"><table>
             <thead><tr><th>User</th><th>Joined</th><th>Last active</th><th>Workspaces</th><th>Role</th><th>Status</th><th></th></tr></thead>
             <tbody>{users.map((u) => (
@@ -83,10 +82,9 @@ export default async function AdminPage({ searchParams }: { searchParams: Promis
               </tr>
             ))}</tbody>
           </table></div>
-        </section>
+        </Fold>
 
-        <section className="panel glass">
-          <h2>Workspaces</h2>
+        <Fold id="workspaces" title="Workspaces" meta={`${workspaces.length} · ${workspaces.reduce((n, w) => n + Number(w.leads), 0).toLocaleString("en-US")} records`}>
           <div className="tblwrap"><table>
             <thead><tr><th>Workspace</th><th>Owner</th><th>Members</th><th>Records</th><th>AI (7 d)</th><th>Sheet sync</th><th>Sheet health</th></tr></thead>
             <tbody>{workspaces.map((w) => {
@@ -101,25 +99,35 @@ export default async function AdminPage({ searchParams }: { searchParams: Promis
               );
             })}</tbody>
           </table></div>
-        </section>
+        </Fold>
 
         <div className="grid2">
-          <section className="panel glass">
-            <h2>AI usage, last 14 days</h2>
+          <Fold id="ai-usage" title="AI usage, last 14 days" meta={usage.length ? `${usage.reduce((n, u) => n + u.platform + u.byok, 0)} requests` : "None yet"}>
             {usage.length === 0 ? <p className="sub">No AI requests yet.</p> : (
               <table><thead><tr><th>Day</th><th>Platform</th><th>Own keys</th><th>Failed</th></tr></thead>
-                <tbody>{usage.map((u) => <tr key={u.day}><td>{u.day}</td><td className="num">{u.platform}</td><td className="num">{u.byok}</td><td className="num">{u.failed}</td></tr>)}</tbody></table>
+                <tbody>{usage.slice(0, SHOW).map(usageRow)}</tbody></table>
             )}
-          </section>
-          <section className="panel glass">
-            <h2>Recent activity</h2>
-            <ul className="list">{audit.map((a, i) => <li key={i}><div>{a.action}<span className="sub">{a.actor ?? "system"} · {a.ws ?? ""}</span></div><span className="sub">{fmt(a.at)}</span></li>)}</ul>
-          </section>
+            {usage.length > SHOW && (
+              <details className="more"><summary>See all {usage.length} days</summary><table><tbody>{usage.slice(SHOW).map(usageRow)}</tbody></table></details>
+            )}
+          </Fold>
+          <Fold id="activity" title="Recent activity" meta={audit[0] ? `Latest ${fmt(audit[0].at)}` : "None yet"}>
+            <ul className="list">{audit.slice(0, SHOW).map(auditRow)}</ul>
+            {audit.length > SHOW && (
+              <details className="more"><summary>See all {audit.length}</summary><ul className="list">{audit.slice(SHOW).map(auditRow)}</ul></details>
+            )}
+          </Fold>
         </div>
       </main>
     </div>
   );
 }
+
+const SHOW = 10;
+type Usage = Awaited<ReturnType<typeof aiUsageByDay>>[number];
+type Audit = Awaited<ReturnType<typeof recentAudit>>[number];
+const usageRow = (u: Usage) => <tr key={u.day}><td>{u.day}</td><td className="num">{u.platform}</td><td className="num">{u.byok}</td><td className="num">{u.failed}</td></tr>;
+const auditRow = (a: Audit, i: number) => <li key={`${a.at.toISOString()}-${i}`}><div>{a.action}<span className="sub">{a.actor ?? "system"} · {a.ws ?? ""}</span></div><span className="sub">{fmt(a.at)}</span></li>;
 
 const PILL: Record<SheetHealth["state"], [string, string]> = { ok: ["ok", "Healthy"], importing: ["acc", "Importing"], stalled: ["warn", "Not syncing"], error: ["crit", "Needs attention"] };
 

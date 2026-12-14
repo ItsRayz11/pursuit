@@ -28,8 +28,11 @@ function Sheet({ title, onClose, children }: { title: string; onClose: () => voi
 const toIso = (local: string) => (local ? new Date(local).toISOString() : "");
 const localInput = (d: Date) => new Date(d.getTime() - d.getTimezoneOffset() * 60000).toISOString().slice(0, 16);
 
-/** Call / WhatsApp shortcuts plus the result sheet. Opening a link is never treated as proof of contact. */
-export function QuickActions({ leadId, name, phone, disabled, compact, kind = "client" }: { leadId: string; name: string; phone: string | null; disabled?: boolean; compact?: boolean; kind?: Kind }) {
+/** Call / WhatsApp shortcuts plus the result form. Opening a link is never treated as proof of contact.
+ * In lists the form opens as a sheet; on the lead itself (`inline`) it opens in place, under the buttons. */
+export function QuickActions({ leadId, name, phone, disabled, compact, kind = "client", inline, children }: {
+  leadId: string; name: string; phone: string | null; disabled?: boolean; compact?: boolean; kind?: Kind; inline?: boolean; children?: React.ReactNode;
+}) {
   const [open, setOpen] = useState(false);
   const [channel, setChannel] = useState<string>("call");
   const [outcome, setOutcome] = useState<string>("");
@@ -42,31 +45,45 @@ export function QuickActions({ leadId, name, phone, disabled, compact, kind = "c
     setChannel(c); setOpen(true);
   };
 
+  const form = (
+    <ActionForm action={logOutcomeAction} className={inline ? "log-form" : "panel"} onOk={() => { setOpen(false); setOutcome(""); }}>
+      <input type="hidden" name="leadId" value={leadId} />
+      <div className="log-row"><span className="label">Channel</span>
+        <div className="opt sm" role="radiogroup" aria-label="Channel">{CHANNELS.map(([v, l]) => <label key={v}><input type="radio" name="channel" value={v} checked={channel === v} onChange={() => setChannel(v)} /><span>{l}</span></label>)}</div></div>
+      <div className="log-row"><span className="label">Result</span>
+        <div className="opt sm" role="radiogroup" aria-label="Result">{resultOptions(kind).map(([v, l]) => <label key={v}><input type="radio" name="outcome" value={v} required checked={outcome === v} onChange={() => setOutcome(v)} /><span>{l}</span></label>)}</div></div>
+      {outcome === "callback_requested" && (
+        <label className="field"><span>Call back at</span>
+          <input type="datetime-local" required min={cb.min} defaultValue={cb.def} onChange={(e) => setWhen(toIso(e.target.value))} />
+          <input type="hidden" name="nextAt" value={when || toIso(cb.def)} /></label>
+      )}
+      <textarea name="notes" maxLength={2000} rows={2} placeholder="Notes (optional)" aria-label="Notes (optional)" />
+      <div className="log-foot">
+        <span className="sub">{outcome === "no_answer" ? `Stays open; a retry is scheduled.` : outcome === "converted" || outcome === "not_interested" || outcome === "dropped" ? `This closes the ${noun(kind)}.` : "The next follow-up is scheduled for you."}</span>
+        {inline && <button type="button" className="chip" onClick={() => setOpen(false)}>Cancel</button>}
+        <Submit className="chip primary">Save result</Submit>
+      </div>
+    </ActionForm>
+  );
+
   return (
     <>
       <div className="acts">
         {tel && !disabled && <a className="chip" href={tel} onClick={() => launch("call")} aria-label={`Call ${name}`}><Phone size={16} />{compact ? "" : "Call"}</a>}
         {digits && !disabled && <a className="chip" href={`https://wa.me/${digits}`} target="_blank" rel="noopener noreferrer" onClick={() => launch("whatsapp")} aria-label={`WhatsApp ${name}`}><MessageCircle size={16} />{compact ? "" : "WhatsApp"}</a>}
-        {!disabled && <button type="button" className="chip primary" onClick={() => launch(channel)}><ClipboardCheck size={16} />Log result</button>}
+        {!disabled && <button type="button" className={`chip ${open && inline ? "" : "primary"}`} aria-expanded={inline ? open : undefined} onClick={() => (inline && open ? setOpen(false) : launch(channel))}><ClipboardCheck size={16} />Log result</button>}
+        {children}
       </div>
-      {open && (
+      {open && inline && (
+        <div className="log-inline" role="region" aria-label={`Log result for ${name}`}>
+          <p className="sub">Opening a call or chat does not prove it happened. Record what actually happened.</p>
+          {form}
+        </div>
+      )}
+      {open && !inline && (
         <Sheet title={`Log result: ${name}`} onClose={() => setOpen(false)}>
           <p className="sub">Opening a call or chat link does not prove it happened. Record what actually happened.</p>
-          <ActionForm action={logOutcomeAction} className="panel" onOk={() => { setOpen(false); setOutcome(""); }}>
-            <input type="hidden" name="leadId" value={leadId} />
-            <fieldset style={{ border: 0, padding: 0, margin: 0 }}><legend className="label">Channel</legend>
-              <div className="opt">{CHANNELS.map(([v, l]) => <label key={v}><input type="radio" name="channel" value={v} checked={channel === v} onChange={() => setChannel(v)} /><span>{l}</span></label>)}</div></fieldset>
-            <fieldset style={{ border: 0, padding: 0, margin: 0 }}><legend className="label">Result</legend>
-              <div className="opt">{resultOptions(kind).map(([v, l]) => <label key={v}><input type="radio" name="outcome" value={v} required checked={outcome === v} onChange={() => setOutcome(v)} /><span>{l}</span></label>)}</div></fieldset>
-            {outcome === "callback_requested" && (
-              <label className="field"><span>Call back at</span>
-                <input type="datetime-local" required min={cb.min} defaultValue={cb.def} onChange={(e) => setWhen(toIso(e.target.value))} />
-                <input type="hidden" name="nextAt" value={when || toIso(cb.def)} /></label>
-            )}
-            <label className="field"><span>Notes (optional)</span><textarea name="notes" maxLength={2000} /></label>
-            <p className="sub">{outcome === "no_answer" ? `The ${noun(kind)} stays open and a retry is scheduled.` : outcome === "converted" || outcome === "not_interested" || outcome === "dropped" ? `This closes the ${noun(kind)}.` : "The next follow-up is scheduled for you."}</p>
-            <Submit>Save result</Submit>
-          </ActionForm>
+          {form}
         </Sheet>
       )}
     </>

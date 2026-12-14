@@ -388,3 +388,71 @@ a.gs-needs:hover{color:var(--fg);border-style:solid}
 .sheet-health .chip{flex:none}
 @media (max-width:560px){.sheet-health li{flex-wrap:wrap}.sheet-health .sh-body{flex-basis:calc(100% - 28px)}.sheet-health .chip{margin-left:28px}}
 .list.tight li{padding:4px 0;min-width:220px}
+/* Collapsible page sections (Fold). */
+.fold-body{display:grid;gap:12px;min-width:0}
+.fold:not([open])>.fold-body{display:none}
+.fold>summary .fold-meta{max-width:55%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.fold-stack{display:grid;gap:16px}
+@media(max-width:640px){.fold>summary .fold-meta{display:none}}
+/* Number fields with the unit inside the box, laid out in an even grid. */
+.num-grid{display:grid;gap:12px;grid-template-columns:repeat(auto-fill,minmax(min(100%,200px),1fr));align-items:end}
+.field>span .tip{margin-left:2px}
+.unit{position:relative;display:block}
+.unit input{width:100%;padding-right:58px}
+.unit em{position:absolute;right:12px;top:50%;translate:0 -50%;font-style:normal;font-size:12.5px;color:var(--muted);pointer-events:none}
+/* AI keys: one collapsible card per provider. */
+.key-list{display:grid;gap:8px}
+.key-card>summary{flex-wrap:wrap;padding:8px 14px}
+.key-sum{display:inline-flex;align-items:center;gap:10px;min-width:0;font-size:12.5px}
+.key-sum code,.key-saved code,.data-act code{font-size:12.5px;padding:3px 8px;border-radius:7px;background:var(--accent-soft);color:var(--ink,inherit);white-space:nowrap}
+.key-saved{display:flex;align-items:center;gap:10px;flex-wrap:wrap}
+.key-saved svg{color:var(--muted)}
+.key-del{display:contents}
+.key-del .err,.key-del .ok-msg{flex-basis:100%}
+.key-form{display:flex;flex-wrap:wrap;gap:8px;align-items:flex-start}
+.key-form>input[type=password]{flex:1 1 220px;min-height:40px}
+.key-form .err,.key-form .ok-msg{flex-basis:100%;margin:0}
+.model-pick{display:grid;gap:3px;flex:1 1 200px;min-width:0}
+.model-pick input{min-height:40px}
+.model-pick small:empty{display:none}
+.key-link{display:inline-flex;align-items:center;gap:5px;font-size:12.5px;color:var(--muted);width:max-content}
+.key-link:hover{color:var(--accent)}
+.chip.danger{color:var(--crit)}
+.chip.danger:hover{background:var(--crit-soft)}
+/* Data keys: one compact row each, details behind an (i). */
+.data-list{display:grid}
+.data-row{display:grid;gap:8px;padding:10px 0;border-top:1px solid var(--edge);align-items:center}
+.data-row:first-child{border-top:0}
+@media(min-width:900px){.data-row{grid-template-columns:280px minmax(0,1fr)}}
+.data-name{display:flex;align-items:center;gap:4px;flex-wrap:wrap}
+.data-name b{margin-right:2px}
+.icon-link{width:24px;height:24px;display:inline-grid;place-items:center;border-radius:50%;color:var(--muted)}
+.icon-link:hover{color:var(--accent);background:var(--accent-soft)}
+.tag{font-size:11.5px;color:var(--muted);border:1px solid var(--edge);border-radius:999px;padding:1px 8px;margin-left:4px}
+.data-act{display:flex;flex-wrap:wrap;gap:8px;align-items:center}
+.data-act input[type=password]{flex:1 1 220px;min-height:40px}
+.data-act .err,.data-act .ok-msg{flex-basis:100%;margin:0}
+.acct{display:grid;gap:10px}
+/* "See all" under a short list. */
+.more>summary{cursor:pointer;list-style:none;font-size:13px;font-weight:600;color:var(--accent);padding:8px 0;width:max-content}
+.more>summary::-webkit-details-marker{display:none}
+.more[open]>summary{color:var(--muted)}
+/* Lead panel: facts as a compact grid, and the result form opening in place. */
+.facts{display:grid;gap:10px 16px;grid-template-columns:repeat(auto-fill,minmax(min(100%,150px),1fr));margin:0;padding-top:12px;border-top:1px solid var(--edge)}
+.facts>div{min-width:0}
+.facts .wide{grid-column:1/-1}
+.facts dt{font-size:11.5px;color:var(--muted);margin-bottom:2px}
+.facts dd{margin:0;font-size:13.5px;font-weight:600;overflow-wrap:anywhere}
+.facts .wide select{max-width:280px}
+.log-inline{display:grid;gap:10px;padding:14px;border-radius:14px;border:1px solid var(--edge);background:var(--glass-strong)}
+.log-inline>.sub{margin:0}
+.log-form{display:grid;gap:10px}
+.log-row{display:grid;gap:6px}
+.log-row>.label{font-size:11.5px;color:var(--muted)}
+.opt.sm{gap:6px}
+.opt.sm span{min-height:36px;padding:0 12px;border-radius:10px;font-size:12.5px}
+.log-form textarea{min-height:60px}
+.log-foot{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
+.log-foot .sub{margin-right:auto;font-size:12.5px}
+.log-form .err,.log-form .ok-msg{margin:0}
+.field>span .tip-btn{width:18px;height:18px}

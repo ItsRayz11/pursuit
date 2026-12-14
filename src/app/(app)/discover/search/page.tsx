@@ -5,6 +5,7 @@ import { db, schema } from "@/db";
 import { requireCtx } from "@/lib/session";
 import { connectedDataProviders } from "@/lib/datakeys";
 import { platformKeys } from "@/lib/ai/providers";
+import { loadPlatformConfig } from "@/lib/platform-config";
 import { WEB_SEARCH_PROVIDERS } from "@/lib/ai/websearch";
 import { DAILY_RUNS, WEB_SOURCES, WEB_SOURCE_IDS, getRun, recentRuns, runsToday } from "@/lib/discovery/run";
 import { workspaceServices } from "@/lib/workspace-settings";
@@ -30,6 +31,7 @@ export default async function WebSearchPage({ searchParams }: { searchParams: Pr
     db.select({ p: schema.providerKey.provider }).from(schema.providerKey)
       .where(and(eq(schema.providerKey.workspaceId, c.workspaceId), eq(schema.providerKey.enabled, true), inArray(schema.providerKey.provider, WEB_SEARCH_PROVIDERS))),
   ]);
+  if (!aiKeys.length) await loadPlatformConfig();
   const aiReady = aiKeys.length > 0 || platformKeys().some((k) => WEB_SEARCH_PROVIDERS.includes(k.provider));
   const sources: SourceOption[] = WEB_SOURCE_IDS.map((id) => {
     const s = WEB_SOURCES[id];

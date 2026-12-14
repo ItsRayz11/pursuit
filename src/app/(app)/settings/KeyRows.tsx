@@ -1,0 +1,103 @@
+"use client";
+import { useRef, useState } from "react";
+import { ChevronDown, ExternalLink, KeyRound, Trash2 } from "lucide-react";
+import { ActionForm, Submit } from "@/components/ActionForm";
+import { ModelPicker } from "@/components/ModelPicker";
+import { Tip } from "@/components/Tip";
+import { deleteDataKeyAction, deleteKeyAction, saveDataKeyAction, saveKeyAction, saveModelAction } from "./actions";
+
+/** A saved key, shown as its first and last characters, with a delete button. */
+function SavedKey({ masked, provider, del, label }: { masked: string; provider: string; del: typeof deleteKeyAction; label: string }) {
+  return (
+    <div className="key-saved">
+      <KeyRound size={16} aria-hidden />
+      <code className="num" aria-label={`${label} key, partly hidden`}>{masked}</code>
+      <ActionForm action={del} className="key-del">
+        <input type="hidden" name="provider" value={provider} />
+        <Submit className="chip danger" pendingText="Deleting"><Trash2 size={15} aria-hidden />Delete</Submit>
+      </ActionForm>
+    </div>
+  );
+}
+
+/** One AI provider: collapsed to its name and state; open, it shows the key, the model picker and replace/delete. */
+export function AiKeyRow({ provider, label, masked, model, defaultModel, keyUrl, canEdit }: {
+  provider: string; label: string; masked: string | null; model: string | null; defaultModel: string; keyUrl: string; canEdit: boolean;
+}) {
+  const [replacing, setReplacing] = useState(false);
+  const keyRef = useRef<HTMLInputElement>(null);
+  const showKeyForm = canEdit && (!masked || replacing);
+  return (
+    <details className="cfg-card key-card">
+      <summary>
+        <h3>{label}</h3>
+        {masked ? <span className="key-sum"><code className="num">{masked}</code><span className="sub">{model || defaultModel}</span></span> : null}
+        <span className={`pill ${masked ? "ok" : "mute"}`}>{masked ? "Connected" : "Not set"}</span>
+        <ChevronDown size={18} className="chev" aria-hidden />
+      </summary>
+      <div className="cfg-body">
+        {masked && canEdit && <SavedKey masked={masked} provider={provider} del={deleteKeyAction} label={label} />}
+
+        {masked && canEdit && !replacing && (
+          <ActionForm action={saveModelAction} className="key-form">
+            <input type="hidden" name="provider" value={provider} />
+            <ModelPicker provider={provider} defaultValue={model} placeholder={defaultModel} label={`${label} model`} />
+            <Submit className="chip primary" pendingText="Testing">Save model</Submit>
+            <button type="button" className="chip" onClick={() => setReplacing(true)}>Replace key</button>
+          </ActionForm>
+        )}
+
+        {showKeyForm && (
+          <ActionForm action={saveKeyAction} className="key-form" onOk={() => setReplacing(false)}>
+            <input type="hidden" name="provider" value={provider} />
+            <input ref={keyRef} type="password" name="key" placeholder={masked ? "Paste the new key" : "Paste key"} autoComplete="new-password"
+              aria-label={`${label} key`} required data-1p-ignore data-lpignore="true" />
+            <ModelPicker provider={provider} defaultValue={model} placeholder={defaultModel} label={`${label} model`} keyInputRef={keyRef} />
+            <Submit className="chip primary" pendingText="Testing">{masked ? "Test and replace" : "Test and save"}</Submit>
+            {replacing && <button type="button" className="chip" onClick={() => setReplacing(false)}>Cancel</button>}
+          </ActionForm>
+        )}
+
+        {!canEdit && <p className="sub">Only admins and managers can change keys.</p>}
+        <a className="key-link" href={keyUrl} target="_blank" rel="noopener noreferrer">Get a {label.replace(/ \(.*\)/, "")} key<ExternalLink size={13} aria-hidden /></a>
+      </div>
+    </details>
+  );
+}
+
+/** One paid data source: name, what it is for, a tip and a link to the provider, then the key. */
+export function DataKeyRow({ provider, label, use, hint, url, masked, canEdit }: {
+  provider: string; label: string; use: string; hint: string; url: string; masked: string | null; canEdit: boolean;
+}) {
+  const [replacing, setReplacing] = useState(false);
+  return (
+    <div className="data-row">
+      <div className="data-name">
+        <b>{label}</b>
+        <Tip label={`About ${label}`}>{hint}</Tip>
+        <a className="icon-link" href={url} target="_blank" rel="noopener noreferrer" aria-label={`Open ${label} website`} title={`Open ${label}`}><ExternalLink size={14} aria-hidden /></a>
+        <span className="tag">{use}</span>
+      </div>
+      {masked && !replacing ? (
+        <div className="data-act">
+          <code className="num">{masked}</code>
+          {canEdit && <button type="button" className="chip" onClick={() => setReplacing(true)}>Replace</button>}
+          {canEdit && (
+            <ActionForm action={deleteDataKeyAction} className="key-del">
+              <input type="hidden" name="provider" value={provider} />
+              <Submit className="chip danger" pendingText="Deleting"><Trash2 size={15} aria-hidden />Delete</Submit>
+            </ActionForm>
+          )}
+        </div>
+      ) : canEdit ? (
+        <ActionForm action={saveDataKeyAction} className="data-act" onOk={() => setReplacing(false)}>
+          <input type="hidden" name="provider" value={provider} />
+          <input type="password" name="key" placeholder={provider === "decodo" ? "username:password" : "Paste key"} autoComplete="new-password"
+            aria-label={`${label} key`} required data-1p-ignore data-lpignore="true" />
+          <Submit className="chip primary" pendingText="Saving">Save</Submit>
+          {replacing && <button type="button" className="chip" onClick={() => setReplacing(false)}>Cancel</button>}
+        </ActionForm>
+      ) : <span className="sub">Not set</span>}
+    </div>
+  );
+}

@@ -64,5 +64,5 @@ export async function aiUsageByDay() {
 
 export async function recentAudit() {
   return db.select({ at: schema.auditLog.createdAt, action: schema.auditLog.action, entity: schema.auditLog.entity, actor: sql<string | null>`(select u.email from "user" u where u.id = "audit_log"."actor_id")`, ws: sql<string | null>`(select w.name from workspace w where w.id = "audit_log"."workspace_id")` })
-    .from(schema.auditLog).orderBy(desc(schema.auditLog.createdAt)).limit(40);
+    .from(schema.auditLog).orderBy(desc(schema.auditLog.createdAt)).limit(100);
 }

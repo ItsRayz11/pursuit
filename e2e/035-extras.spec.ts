@@ -63,13 +63,13 @@ test.describe("clients mode extras", () => {
     await expect(page.getByRole("checkbox", { name: /AI web search/ })).toBeDisabled();
   });
 
-  test("a data key is saved encrypted and shown only by its last characters", async ({ page }) => {
+  test("a data key is saved encrypted and shown only by its first and last characters", async ({ page }) => {
     await page.goto("/settings#data-keys");
-    const row = page.locator(".keyrow").filter({ hasText: "Hunter" });
+    await expect(page.locator("#data-keys")).toHaveAttribute("open", ""); // the link opens its section
+    const row = page.locator(".data-row").filter({ hasText: "Hunter" });
     await row.getByLabel("Hunter key").fill("hunter-test-key-12345678");
     await row.getByRole("button", { name: "Save" }).click();
-    await expect(row).toContainText("ending in");
-    await expect(row).toContainText("5678");
+    await expect(row.locator("code")).toHaveText("hunter••••5678");
     await expect(page.locator("body")).not.toContainText("hunter-test-key-12345678");
   });
 

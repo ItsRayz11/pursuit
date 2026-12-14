@@ -77,19 +77,22 @@ export async function LeadView({ id, modal = false }: { id: string; modal?: bool
           {pending?.firstMissedAt && <span className="pill mute" style={{ marginLeft: 4 }}>deadline missed</span>}
           {l.tier && <span className={`pill tier-${l.tier.replace(/\W/g, "")}`} style={{ marginLeft: 4 }}>{l.tier} · {l.score}</span>}
         </div>
-        {write && !l.closedAt && <QuickActions leadId={l.id} name={l.name} phone={l.phoneRaw} kind={kind} />}
-        {write && !l.closedAt && <div className="acts"><RescheduleButton leadId={l.id} name={l.name} /></div>}
-        <dl className="kv">
-          {!app && <><dt>Owner</dt><dd>{mgr ? <AssignControl leadId={l.id} ownerId={l.ownerId} owners={owners} /> : owner?.n ?? "Unassigned"}</dd></>}
-          {app && l.name && l.name !== l.company && <><dt>Contact</dt><dd>{l.name}</dd></>}
-          <dt>{app ? "Saved" : "Acquired"}</dt><dd>{fmt(l.acquiredAt)}</dd>
-          <dt>Attempts</dt><dd>{l.followUpAttempts}</dd>
-          <dt>{app ? "First contact" : "First contact"}</dt><dd>{l.firstContactedAt ? fmt(l.firstContactedAt) : "Not yet"}</dd>
-          <dt>Last contact</dt><dd>{l.lastContactedAt ? fmt(l.lastContactedAt) : "Not yet"}</dd>
-          <dt>Last result</dt><dd>{l.lastResult?.replace(/_/g, " ") ?? "None"}</dd>
-          <dt>Email</dt><dd>{l.email ?? "None"}</dd>
-          <dt>Source</dt><dd>{l.source ?? "None"}</dd>
-          {l.closureReason && <><dt>Closure reason</dt><dd>{l.closureReason}</dd></>}
+        {write && !l.closedAt && (
+          <QuickActions leadId={l.id} name={l.name} phone={l.phoneRaw} kind={kind} inline>
+            <RescheduleButton leadId={l.id} name={l.name} />
+          </QuickActions>
+        )}
+        <dl className="facts">
+          {!app && <div className="wide"><dt>Owner</dt><dd>{mgr ? <AssignControl leadId={l.id} ownerId={l.ownerId} owners={owners} /> : owner?.n ?? "Unassigned"}</dd></div>}
+          {app && l.name && l.name !== l.company && <div><dt>Contact</dt><dd>{l.name}</dd></div>}
+          <div><dt>{app ? "Saved" : "Acquired"}</dt><dd>{fmt(l.acquiredAt)}</dd></div>
+          <div><dt>Attempts</dt><dd className="num">{l.followUpAttempts}</dd></div>
+          <div><dt>First contact</dt><dd>{l.firstContactedAt ? fmt(l.firstContactedAt) : "Not yet"}</dd></div>
+          <div><dt>Last contact</dt><dd>{l.lastContactedAt ? fmt(l.lastContactedAt) : "Not yet"}</dd></div>
+          <div><dt>Last result</dt><dd>{l.lastResult?.replace(/_/g, " ") ?? "None"}</dd></div>
+          <div><dt>Source</dt><dd>{l.source ?? "None"}</dd></div>
+          {l.email && !subhead.includes(l.email) && <div className="wide"><dt>Email</dt><dd>{l.email}</dd></div>}
+          {l.closureReason && <div className="wide"><dt>Closure reason</dt><dd>{l.closureReason}</dd></div>}
         </dl>
         {l.notes && <p className="prose notes">{l.notes}</p>}
       </section>

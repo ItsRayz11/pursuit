@@ -29,3 +29,5 @@ export function decryptSecret(stored: string): string {
 }
 
 export const last4 = (s: string) => s.slice(-4);
+/** A saved key as people can recognise it: the first and last few characters only. Short values show only the end. */
+export const maskKey = (s: string) => (s.length < 16 ? `••••${s.slice(-4)}` : `${s.slice(0, 6)}••••${s.slice(-4)}`);

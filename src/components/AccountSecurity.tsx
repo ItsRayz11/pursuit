@@ -10,9 +10,8 @@ export function AccountSecurity({ email, hasPassword }: { email: string; hasPass
   // Remounting clears the controlled password fields after a successful change.
   const [round, setRound] = useState(0);
   return (
-    <section className="panel glass">
-      <h2>Your account</h2>
-      <p className="sub">Signed in as <b>{email}</b>.</p>
+    <div className="acct">
+      <p className="sub">Signed in as <b>{email}</b>. Changing the password signs out your other devices.</p>
       {hasPassword ? (
         <form key={round} style={{ display: "grid", gap: 10, maxWidth: 420 }} onSubmit={async (e) => {
           e.preventDefault();
@@ -37,6 +36,6 @@ export function AccountSecurity({ email, hasPassword }: { email: string; hasPass
           {msg && <p className={msg.ok ? "ok-msg" : "err"} role="status">{msg.text}</p>}
         </form>
       ) : <p className="sub">You sign in with Google, so there is no Pursuit password to change.</p>}
-    </section>
+    </div>
   );
 }

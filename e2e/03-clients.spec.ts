@@ -6,8 +6,8 @@ test.describe.configure({ mode: "serial" });
 test.use({ storageState: "e2e/.owner.json" });
 
 test("settings: what we sell feeds the fit score", async ({ page }) => {
-  await page.goto("/settings");
-  await page.getByLabel("What you sell, comma separated").fill("community, marketing");
+  await page.goto("/settings#workspace");
+  await page.getByLabel(/^What you sell/).fill("community, marketing");
   await page.getByRole("button", { name: "Save workspace" }).click();
   await expect(page.getByText("Saved.").first()).toBeVisible();
 });

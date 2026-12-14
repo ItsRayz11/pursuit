@@ -3,6 +3,7 @@ import { and, eq, inArray, sql } from "drizzle-orm";
 import { db, schema } from "@/db";
 import { dbTx } from "@/db/tx";
 import { decryptSecret } from "@/lib/crypto";
+import { loadPlatformConfig } from "@/lib/platform-config";
 import { AI_PROVIDERS, DEFAULT_MODEL, PROVIDER_LABEL, callProvider, platformKeys, type Provider } from "./providers";
 
 export type UseCase = "cv" | "cover_letter" | "ats" | "apply_kit" | "outreach" | "qualify" | "insight" | "ai_check" | "linkedin" | "chat" | "web_search" | "chat_read" | "follow_up";
@@ -60,6 +61,7 @@ export async function runWithKey<T>(args: RunArgs, call: (k: KeyPick) => Promise
     workspaceId: args.workspaceId, userId: args.userId, day: today(), useCase: args.useCase, provider: p.provider, model: p.model, keySource: p.source, ok,
   });
   if (!pick) {
+    await loadPlatformConfig(); // platform keys may be saved on /admin rather than set on the host
     const plat = platformKeys().find((k) => allowed.includes(k.provider));
     if (!plat) {
       const which = allowed.length < AI_PROVIDERS.length ? ` from ${allowed.map((p) => PROVIDER_LABEL[p]).join(", ")}` : "";
@@ -127,6 +129,7 @@ export async function aiAllowanceText(workspaceId: string): Promise<string> {
     platformUsedToday(workspaceId),
   ]);
   if (own.length) return "Using your own key: no daily limit.";
+  await loadPlatformConfig();
   if (platformKeys().length) return `${Math.max(0, platformDailyLimit() - used)} of ${platformDailyLimit()} free AI requests left today.`;
   return "No AI key is set up. Add one in Settings.";
 }

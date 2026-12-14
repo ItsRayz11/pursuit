@@ -50,7 +50,8 @@ test("once the sheet recovers, only the owner-name note stays", async ({ page, c
 test("the admin panel shows each workspace's sheet health", async ({ page }) => {
   await q(`insert into sync_job (connection_id, trigger, status, error, finished_at) values ($1, 'cron', 'failed', 'Rate limited by Google', now() + interval '1 second')`, [connId]);
   await page.goto("/admin");
-  const table = page.locator("section").filter({ has: page.getByRole("heading", { name: "Workspaces" }) });
+  await page.locator("#workspaces > summary").click();
+  const table = page.locator("#workspaces");
   await expect(table.getByRole("columnheader", { name: "Sheet health" })).toBeVisible();
   await expect(table).toContainText("Card leads");
   await expect(table).toContainText("Needs attention");

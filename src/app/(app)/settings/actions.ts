@@ -4,9 +4,12 @@ import { and, eq, sql } from "drizzle-orm";
 import { z } from "zod";
 import { db, schema } from "@/db";
 import { canManage, requireCtx } from "@/lib/session";
-import { encryptSecret, encryptionReady, last4 } from "@/lib/crypto";
+import { decryptSecret, encryptSecret, encryptionReady, last4 } from "@/lib/crypto";
 import { testKey } from "@/lib/ai";
-import { AI_PROVIDERS, type Provider } from "@/lib/ai/providers";
+import { AI_PROVIDERS, PLATFORM_KEY_ENV, listModels, type Provider } from "@/lib/ai/providers";
+import { assertPlatformAdmin } from "@/lib/admin";
+import { friendlyAiError } from "@/lib/ai";
+import { loadPlatformConfig } from "@/lib/platform-config";
 import { DATA_PROVIDER_IDS, type DataProvider } from "@/lib/datakeys";
 
 export type Res = { ok?: boolean; message?: string; error?: string } | undefined;
@@ -52,6 +55,53 @@ export async function saveKeyAction(_p: Res, fd: FormData): Promise<Res> {
   await db.insert(schema.auditLog).values({ workspaceId: c.workspaceId, actorId: c.userId, action: "key.saved", entity: "provider_key", data: { provider } });
   revalidatePath("/settings");
   return { ok: true, message: "Key tested and saved." };
+}
+
+/** Changes the model of a saved key. The saved key is tested with the new model first, so a wrong name never sticks. */
+export async function saveModelAction(_p: Res, fd: FormData): Promise<Res> {
+  const c = await requireCtx();
+  if (!canManage(c)) return { error: "Only admins and managers can manage keys." };
+  const provider = String(fd.get("provider") ?? "") as Provider;
+  if (!AI_PROVIDERS.includes(provider)) return { error: "Unknown provider." };
+  const model = String(fd.get("model") ?? "").trim().slice(0, 100) || null;
+  const [row] = await db.select().from(schema.providerKey).where(and(eq(schema.providerKey.workspaceId, c.workspaceId), eq(schema.providerKey.provider, provider)));
+  if (!row) return { error: "Save a key first." };
+  let key: string;
+  try { key = decryptSecret(row.encryptedKey); } catch { return { error: "The saved key cannot be read on this server. Replace it." }; }
+  const t = await testKey(provider, key, model);
+  if (!t.ok) return { error: `That model did not work with your key. ${t.error}` };
+  await db.update(schema.providerKey).set({ model, lastTestStatus: "ok", lastTestedAt: new Date() }).where(eq(schema.providerKey.id, row.id));
+  revalidatePath("/settings");
+  return { ok: true, message: "Model saved." };
+}
+
+/**
+ * The models a key can use, for the model picker. Uses the key typed into the form if there is one, otherwise the saved key,
+ * otherwise (platform admins only, from /admin) the platform key. Keys never leave the server.
+ */
+export async function listModelsAction(provider: string, typedKey?: string, scope: "workspace" | "platform" = "workspace"): Promise<{ models?: string[]; error?: string }> {
+  if (!AI_PROVIDERS.includes(provider as Provider)) return { error: "Unknown provider." };
+  const p = provider as Provider;
+  let key = (typedKey ?? "").trim().slice(0, 400);
+  if (scope === "platform") {
+    if (!(await assertPlatformAdmin())) return { error: "Not allowed." };
+    if (!key) {
+      await loadPlatformConfig();
+      const env = PLATFORM_KEY_ENV[p];
+      key = (env && process.env[env]?.trim()) || "";
+    }
+  } else {
+    const c = await requireCtx();
+    if (!canManage(c)) return { error: "Only admins and managers can manage keys." };
+    if (!key) {
+      const [row] = await db.select({ enc: schema.providerKey.encryptedKey }).from(schema.providerKey)
+        .where(and(eq(schema.providerKey.workspaceId, c.workspaceId), eq(schema.providerKey.provider, p)));
+      if (row) try { key = decryptSecret(row.enc); } catch { /* unreadable: fall through */ }
+    }
+  }
+  if (!key && p !== "openrouter") return { error: "Paste a key to load its models." };
+  try { return { models: await listModels(p, key) }; }
+  catch (e) { return { error: friendlyAiError(e instanceof Error ? e.message : "") }; }
 }
 
 export async function deleteKeyAction(_p: Res, fd: FormData): Promise<Res> {

@@ -9,13 +9,13 @@ import { decryptSecret } from "@/lib/crypto";
  * every lookup spends the workspace owner's own credits.
  */
 export const DATA_PROVIDERS = {
-  hunter: { label: "Hunter", use: "Find contacts", hint: "API key from hunter.io, under API." },
-  prospeo: { label: "Prospeo", use: "Find contacts", hint: "API key from prospeo.io." },
-  pdl: { label: "People Data Labs", use: "Find contacts", hint: "API key from peopledatalabs.com." },
-  apollo: { label: "Apollo", use: "Find contacts", hint: "API key from apollo.io. Each revealed email spends a credit." },
-  serper: { label: "Serper", use: "Google Maps search", hint: "API key from serper.dev." },
-  decodo: { label: "Decodo", use: "Google Maps search", hint: "Scraper API username and password, written as username:password." },
-  firecrawl: { label: "Firecrawl", use: "Quora search", hint: "API key from firecrawl.dev." },
+  hunter: { label: "Hunter", use: "Find contacts", hint: "API key from hunter.io, under API.", url: "https://hunter.io" },
+  prospeo: { label: "Prospeo", use: "Find contacts", hint: "API key from prospeo.io.", url: "https://prospeo.io" },
+  pdl: { label: "People Data Labs", use: "Find contacts", hint: "API key from peopledatalabs.com.", url: "https://www.peopledatalabs.com" },
+  apollo: { label: "Apollo", use: "Find contacts", hint: "API key from apollo.io. Each revealed email spends a credit.", url: "https://www.apollo.io" },
+  serper: { label: "Serper", use: "Google Maps search", hint: "API key from serper.dev.", url: "https://serper.dev" },
+  decodo: { label: "Decodo", use: "Google Maps search", hint: "Scraper API username and password, written as username:password.", url: "https://decodo.com" },
+  firecrawl: { label: "Firecrawl", use: "Quora search", hint: "API key from firecrawl.dev.", url: "https://www.firecrawl.dev" },
 } as const;
 export type DataProvider = keyof typeof DATA_PROVIDERS;
 export const DATA_PROVIDER_IDS = Object.keys(DATA_PROVIDERS) as DataProvider[];

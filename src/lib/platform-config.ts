@@ -10,7 +10,7 @@ import { decryptSecret, encryptionReady } from "@/lib/crypto";
  */
 
 export type SettingKey = (typeof SETTINGS)[number]["key"];
-type Def = { key: string; label: string; secret: boolean; multiline?: boolean; placeholder?: string };
+type Def = { key: string; label: string; secret: boolean; multiline?: boolean; placeholder?: string; modelOf?: string };
 
 export const SETTINGS = [
   { key: "RESEND_API_KEY", label: "Resend API key", secret: true, placeholder: "re_..." },
@@ -23,6 +23,15 @@ export const SETTINGS = [
   { key: "JOOBLE_API_KEY", label: "Jooble API key", secret: true },
   { key: "WEBHOOK_URL", label: "Reminder webhook URL", secret: false, placeholder: "https://..." },
   { key: "WEBHOOK_SECRET", label: "Webhook signing secret", secret: true },
+  { key: "ANTHROPIC_API_KEY", label: "Anthropic (Claude) key", secret: true, placeholder: "sk-ant-..." },
+  { key: "ANTHROPIC_MODEL", label: "Anthropic model", secret: false, modelOf: "anthropic", placeholder: "claude-opus-5-5" },
+  { key: "OPENAI_API_KEY", label: "OpenAI key", secret: true, placeholder: "sk-..." },
+  { key: "OPENAI_MODEL", label: "OpenAI model", secret: false, modelOf: "openai", placeholder: "gpt-4o-mini" },
+  { key: "GOOGLE_AI_API_KEY", label: "Google (Gemini) key", secret: true },
+  { key: "GOOGLE_AI_MODEL", label: "Google model", secret: false, modelOf: "google", placeholder: "gemini-3.6-flash" },
+  { key: "OPENROUTER_API_KEY", label: "OpenRouter key", secret: true, placeholder: "sk-or-..." },
+  { key: "OPENROUTER_MODEL", label: "OpenRouter model", secret: false, modelOf: "openrouter", placeholder: "openai/gpt-4o-mini" },
+  { key: "PLATFORM_AI_DAILY_LIMIT", label: "Shared requests per workspace per day", secret: false, placeholder: "20" },
 ] as const satisfies readonly Def[];
 
 export const SETTING_KEYS = SETTINGS.map((s) => s.key) as SettingKey[];
@@ -33,6 +42,8 @@ export const SETTING_GROUPS = [
   { id: "sheets", title: "Google Sheets service account", what: "Reads private sheets and writes back to them (two-way sync).", keys: ["GOOGLE_SERVICE_ACCOUNT_EMAIL", "GOOGLE_PRIVATE_KEY"] },
   { id: "feeds", title: "Job feeds", what: "Extra job sources for Discover. Each one is optional.", keys: ["TWITTERAPI_IO_KEY", "JOOBLE_API_KEY"] },
   { id: "webhook", title: "Reminder webhook", what: "Forwards reminders to your own endpoint (WhatsApp, email or push relay).", keys: ["WEBHOOK_URL", "WEBHOOK_SECRET"] },
+  { id: "ai", title: "Platform AI keys", what: "Used when a workspace has no key of its own, up to the daily limit per workspace. Each provider is optional; they are tried in this order.",
+    keys: ["ANTHROPIC_API_KEY", "ANTHROPIC_MODEL", "OPENAI_API_KEY", "OPENAI_MODEL", "GOOGLE_AI_API_KEY", "GOOGLE_AI_MODEL", "OPENROUTER_API_KEY", "OPENROUTER_MODEL", "PLATFORM_AI_DAILY_LIMIT"] },
 ] as const satisfies readonly { id: string; title: string; what: string; keys: readonly SettingKey[] }[];
 export type GroupId = (typeof SETTING_GROUPS)[number]["id"];
 

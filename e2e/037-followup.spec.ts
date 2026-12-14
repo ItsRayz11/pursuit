@@ -118,9 +118,9 @@ test("the follow-up list says why, and said no removes the lead from it", async 
 
 test("protects the WhatsApp number: daily count, the same text, and two messages without an answer", async ({ page }) => {
   const [{ id }] = await q<{ id: string }>(`insert into lead(workspace_id,owner_id,name,phone_raw,phone_norm,acquired_at) values($1,$2,'Bilal Sample','0300 7654322','923007654322',now()) returning id`, [ws, me]);
-  await page.goto("/settings");
-  await page.getByLabel(/Warn after messaging this many new people/).fill("1");
-  await page.getByRole("button", { name: "Save schedule" }).click();
+  await page.goto("/settings#escalation");
+  await page.getByLabel(/^Daily new-contact warning/).fill("1");
+  await page.locator("#escalation").getByRole("button", { name: "Save schedule" }).click();
   await expect(page.getByText(/Settings saved/)).toBeVisible();
   const n = page.locator("#next");
   const write = async (text: string) => {

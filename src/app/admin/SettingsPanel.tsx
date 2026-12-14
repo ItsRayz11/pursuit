@@ -1,5 +1,6 @@
 import { ActionForm, Submit } from "@/components/ActionForm";
-import { platformKeys } from "@/lib/ai/providers";
+import { ModelPicker } from "@/components/ModelPicker";
+import { Fold } from "@/components/Fold";
 import { encryptionReady, last4 } from "@/lib/crypto";
 import { SETTING_GROUPS, settingDef, settingSource, type SettingKey } from "@/lib/platform-config";
 import { ChevronDown } from "lucide-react";
@@ -19,6 +20,9 @@ function Help({ id }: { id: string }) {
   if (id === "sheets") return (
     <p className="sub">In <a href="https://console.cloud.google.com/iam-admin/serviceaccounts" target="_blank" rel="noreferrer">Google Cloud service accounts</a>, create one, add a JSON key, and enable the Google Sheets API. You can paste the whole JSON file into the key box. Then share each sheet with the service account email.</p>
   );
+  if (id === "ai") return (
+    <p className="sub">Get keys at <a href="https://console.anthropic.com/settings/keys" target="_blank" rel="noreferrer">Anthropic</a>, <a href="https://platform.openai.com/api-keys" target="_blank" rel="noreferrer">OpenAI</a>, <a href="https://aistudio.google.com/apikey" target="_blank" rel="noreferrer">Google AI Studio</a> or <a href="https://openrouter.ai/keys" target="_blank" rel="noreferrer">OpenRouter</a>. Saving tests each changed key with its model first. Leave a model blank for the default. These keys are spent by every workspace without its own key, so keep the daily limit low.</p>
+  );
   if (id === "webhook") return <p className="sub">Each reminder is POSTed as JSON. With a secret, the body is signed with HMAC-SHA256 in the <code>x-leadflow-signature</code> header.</p>;
   return <p className="sub">Without a key, that source is skipped. Telegram channels come in through the separate worker, not a key here.</p>;
 }
@@ -36,7 +40,10 @@ function Field({ k }: { k: SettingKey }) {
   return (
     <div className="field">
       <label htmlFor={`f-${k}`}>{d.label} {src === "admin" && <span className="pill ok">Saved</span>}</label>
-      {d.secret
+      {"modelOf" in d && d.modelOf
+        ? <ModelPicker id={`f-${k}`} provider={d.modelOf} name={k} defaultValue={v} placeholder={d.placeholder} label={d.label} scope="platform"
+            keyInputId={`f-${k.replace("_MODEL", "_API_KEY")}`} />
+        : d.secret
         ? <SecretField id={`f-${k}`} name={k} label={d.label} saved={src === "admin"} multiline={"multiline" in d && d.multiline}
             placeholder={src ? `Saved, ends in ${last4(v)}. Leave blank to keep.` : ("placeholder" in d ? d.placeholder : undefined)} />
         : <input id={`f-${k}`} name={k} type="text" autoComplete="off" spellCheck={false} data-1p-ignore data-lpignore="true"
@@ -58,15 +65,17 @@ function Card({ title, pill, children }: { title: string; pill: [string, string]
 
 export function SettingsPanel() {
   const ready = encryptionReady();
+  const on = SETTING_GROUPS.filter((g) => g.keys.some((k) => settingDef(k).secret && settingSource(k)) || g.keys.every((k) => settingSource(k))).length;
   return (
-    <section className="panel glass" aria-labelledby="cfg-h">
-      <div className="panel-head"><h2 id="cfg-h">Configuration</h2>
-        <span className="sub">Values are encrypted in the database. A variable set on the host (Netlify) always wins.</span></div>
+    <Fold id="config" title="Configuration" meta={`${on} of ${SETTING_GROUPS.length} services on`} open>
+      <p className="sub">Values are encrypted in the database. A variable set on the host (Vercel) always wins.</p>
       {!ready && <p className="note-warn">TOKEN_ENCRYPTION_KEY is not set on the server, so settings cannot be saved here. Set it in the host&apos;s environment first.</p>}
       <div className="cfg-grid">
         {SETTING_GROUPS.map((g) => {
-          const set = g.keys.filter((k) => settingSource(k)).length;
-          const state: [string, string] = set === g.keys.length ? ["ok", "On"] : set === 0 ? ["mute", "Off"] : g.id === "feeds" ? ["ok", `${set} of ${g.keys.length} on`] : ["warn", "Incomplete"];
+          // Platform AI keys: count the keys only (models and the limit are optional extras).
+          const counted = (g.keys as readonly SettingKey[]).filter((k) => g.id !== "ai" || settingDef(k).secret);
+          const set = counted.filter((k) => settingSource(k)).length;
+          const state: [string, string] = set === 0 ? ["mute", "Off"] : g.id === "feeds" || g.id === "ai" ? ["ok", `${set} of ${counted.length} on`] : set === counted.length ? ["ok", "On"] : ["warn", "Incomplete"];
           return (
             <Card key={g.id} title={g.title} pill={state}>
               <p className="cfg-what">{g.what}</p>
@@ -79,14 +88,7 @@ export function SettingsPanel() {
             </Card>
           );
         })}
-        <Card title="Platform AI keys" pill={platformKeys().length ? ["ok", "On"] : ["warn", "Off"]}>
-          <p className="cfg-what">Used when a workspace has no key of its own.</p>
-          <div className="chips">{platformKeys().length
-            ? platformKeys().map((k) => <span key={k.provider} className="pill ok">{k.provider}: {k.model}</span>)
-            : <span className="pill warn">None: users need their own keys</span>}</div>
-          <p className="sub">Set on the host (ANTHROPIC_API_KEY, OPENAI_API_KEY, OPENROUTER_API_KEY and others).</p>
-        </Card>
       </div>
-    </section>
+    </Fold>
   );
 }

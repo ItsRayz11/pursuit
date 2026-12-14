@@ -8,7 +8,9 @@ import { refreshSignals } from "@/lib/signals/refresh";
 import { decryptSecret, encryptSecret, encryptionReady } from "@/lib/crypto";
 import { actionEmail, sendEmail } from "@/lib/email";
 import { testServiceAccount } from "@/lib/sheetsapi";
-import { SETTING_GROUPS, loadPlatformConfig, settingDef, settingSource, type SettingKey } from "@/lib/platform-config";
+import { SETTING_GROUPS, SETTING_KEYS, loadPlatformConfig, settingDef, settingSource, type SettingKey } from "@/lib/platform-config";
+import { PLATFORM_KEY_ENV, PLATFORM_MODEL_ENV, PROVIDER_LABEL } from "@/lib/ai/providers";
+import { testKey } from "@/lib/ai";
 
 type Res = { ok?: boolean; message?: string; error?: string } | undefined;
 const deny: Res = { error: "Not allowed." };
@@ -90,7 +92,8 @@ export async function saveSettingsAction(_p: Res, fd: FormData): Promise<Res> {
     } catch { return { error: "That looks like JSON but could not be read. Paste the whole key file, or only the private_key value." }; }
   }
 
-  const err = await validateGroup(group.id, value, me.userId);
+  const changed = new Set([...next].filter(([k, v]) => v !== (process.env[k]?.trim() || null)).map(([k]) => k));
+  const err = await validateGroup(group.id, value, me.userId, changed);
   if (err) return { error: err };
 
   for (const [key, v] of next) {
@@ -103,10 +106,23 @@ export async function saveSettingsAction(_p: Res, fd: FormData): Promise<Res> {
   return { ok: true, message: group.id === "email" && value("RESEND_API_KEY") && value("EMAIL_FROM") ? "Saved. A test email was sent to you." : "Saved." };
 }
 
-async function validateGroup(id: string, value: (k: SettingKey) => string | null, adminId: string): Promise<string | null> {
-  const tooLong = (["RESEND_API_KEY", "EMAIL_FROM", "GOOGLE_CLIENT_ID", "GOOGLE_CLIENT_SECRET", "TWITTERAPI_IO_KEY", "JOOBLE_API_KEY", "WEBHOOK_URL", "WEBHOOK_SECRET", "GOOGLE_SERVICE_ACCOUNT_EMAIL"] as SettingKey[])
-    .find((k) => (value(k)?.length ?? 0) > 500);
+async function validateGroup(id: string, value: (k: SettingKey) => string | null, adminId: string, changed: Set<SettingKey>): Promise<string | null> {
+  const tooLong = SETTING_KEYS.filter((k) => k !== "GOOGLE_PRIVATE_KEY").find((k) => (value(k)?.length ?? 0) > 500);
   if (tooLong) return `${settingDef(tooLong).label} is too long.`;
+  if (id === "ai") {
+    const lim = value("PLATFORM_AI_DAILY_LIMIT");
+    if (lim && !/^\d{1,5}$/.test(lim)) return "The daily limit must be a whole number, such as 20.";
+    // Test each provider whose key or model this save changes, so a wrong key or model name is never stored.
+    for (const p of ["anthropic", "openai", "google", "openrouter"] as const) {
+      const kName = PLATFORM_KEY_ENV[p] as SettingKey, mName = PLATFORM_MODEL_ENV[p] as SettingKey;
+      if (!changed.has(kName) && !changed.has(mName)) continue;
+      const key = value(kName);
+      if (!key) { if (value(mName) && changed.has(mName)) return `${settingDef(mName).label} needs a key next to it.`; continue; }
+      const t = await testKey(p, key, value(mName));
+      if (!t.ok) return `Not saved: the ${PROVIDER_LABEL[p]} key did not work. ${t.error ?? ""}`.trim();
+    }
+    return null;
+  }
   if (id === "email") {
     const key = value("RESEND_API_KEY"), from = value("EMAIL_FROM");
     if (!key && !from) return null;
@@ -149,7 +165,7 @@ export async function revealSettingAction(key: string): Promise<{ value?: string
   if (!SETTING_GROUPS.some((g) => (g.keys as readonly string[]).includes(key))) return { error: "Unknown setting." };
   const k = key as SettingKey;
   await loadPlatformConfig();
-  if (settingSource(k) !== "admin") return { error: settingSource(k) === "host" ? "This value is set on the host. View it in Netlify." : "Nothing saved." };
+  if (settingSource(k) !== "admin") return { error: settingSource(k) === "host" ? "This value is set on the host. View it in the host (Vercel) settings." : "Nothing saved." };
   const [row] = await db.select({ v: schema.platformSetting.value }).from(schema.platformSetting).where(eq(schema.platformSetting.key, k));
   if (!row) return { error: "Nothing saved." };
   try { return { value: decryptSecret(row.v) }; } catch { return { error: "The saved value could not be decrypted." }; }
