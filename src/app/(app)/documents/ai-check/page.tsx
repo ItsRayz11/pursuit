@@ -21,7 +21,7 @@ export default async function AiCheckPage({ searchParams }: { searchParams: Prom
   return (
     <>
       <header className="top">
-        <div><h1>AI writing check</h1><p>See whether a text reads as machine-written before you send it, and what to change. {ai}</p></div>
+        <div><h1>AI writing check</h1><p>Check if a text sounds AI-written. {ai}</p></div>
         <Link className="chip" href="/documents">All documents</Link>
       </header>
       <AiChecker initial={doc && doc.kind !== "ats_report" ? doc.content.slice(0, 12000) : ""} />

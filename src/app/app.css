@@ -192,6 +192,11 @@ details[open]>summary>.gs-chev{transform:rotate(90deg)}
   background:var(--fg);color:var(--bg);font:500 12.5px/1.45 var(--f-body);letter-spacing:0;text-transform:none;text-align:left;white-space:normal;box-shadow:var(--shadow);
   animation:gs-pop .14s ease-out}
 .tip-box strong{color:inherit}
+/* One-line warnings: icon + short text, the reason behind an (i) */
+p.warn-line{display:flex;align-items:center;gap:6px;margin:6px 0;padding:6px 6px 6px 10px;border-radius:10px;background:var(--warn-soft);color:var(--warn);font-size:12.5px;line-height:1.4}
+p.warn-line>svg{flex:none}
+p.warn-line .tip-btn{width:20px;height:20px;color:inherit}
+.title-tip{display:flex;align-items:center;gap:4px}
 @keyframes gs-pop{from{opacity:0;transform:translateY(-3px) scale(.98)}to{opacity:1;transform:none}}
 
 /* setup stepper */

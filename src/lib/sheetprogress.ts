@@ -23,7 +23,7 @@ const STATUS: Record<string, { status?: LeadStatus; close?: CloseAs }> = {
   "onboarded": { close: "converted" },
 };
 
-/** Card teams (Settings > Activation milestones): the card being active is not the finish line, and silence is not an ending. */
+/** Card teams (Settings > WhatsApp drafts and milestones): the card being active is not the finish line, and silence is not an ending. */
 const CARD_STATUS: typeof STATUS = {
   ...STATUS,
   "contacted": { status: "contacted" },

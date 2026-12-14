@@ -29,7 +29,7 @@ export function AiChecker({ initial }: { initial: string }) {
         {err && <p className="err" role="alert">{err.text} {err.key && <Link href="/settings#keys">Add a key</Link>}</p>}
       </form>
       <section className="panel glass" aria-live="polite">
-        {!res ? <p className="sub">{pending ? "Reading the text." : "The result appears here. It judges style only: it cannot prove who wrote something."}</p> : (
+        {!res ? <p className="sub">{pending ? "Reading the text." : "It judges style only. It can't prove who wrote something."}</p> : (
           <div style={{ display: "grid", gap: 12 }}>
             <div className="panel-head"><h2>{res.verdict}</h2><span className={`pill ${tone(res.score)}`}><b className="num">{res.score}</b> / 100 reads as AI</span></div>
             {res.summary && <p style={{ margin: 0 }}>{res.summary}</p>}

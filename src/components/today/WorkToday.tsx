@@ -1,4 +1,5 @@
 import Link from "next/link";
+import { LeadLink } from "@/components/LeadLink";
 import { and, asc, desc, eq, gte, isNull, sql } from "drizzle-orm";
 import { AlarmClock, Briefcase, CheckCircle2, Compass, FileText, MessagesSquare, Plus, UserRound } from "lucide-react";
 import { db, schema } from "@/db";
@@ -51,9 +52,9 @@ export async function WorkToday({ c }: { c: Ctx }) {
         <section className="panel glass">
           <h2>Three steps to a steady job search</h2>
           <ul className="startlist">
-            <li className={hasProfile ? "done" : ""}><UserRound size={20} aria-hidden /><div><b>Fill in your career profile</b><p>Your experience and skills, once. Every CV, cover letter and job match uses it.</p><Link className="chip primary" href="/profile">{hasProfile ? "Review profile" : "Start profile"}</Link></div></li>
-            <li><Compass size={20} aria-hidden /><div><b>Save jobs worth applying to</b><p>Each saved job becomes an application with a reminder to apply and to follow up.</p><Link className="chip" href="/jobs">Browse jobs</Link></div></li>
-            <li><FileText size={20} aria-hidden /><div><b>Use the apply kit</b><p>A CV and cover letter tailored to the post, plus an ATS match check.</p><Link className="chip" href="/documents/new">Open the apply kit</Link></div></li>
+            <li className={hasProfile ? "done" : ""}><UserRound size={20} aria-hidden /><div><b>Fill in your career profile</b><p>Fill it in once. Every CV and cover letter uses it.</p><Link className="chip primary" href="/profile">{hasProfile ? "Review profile" : "Start profile"}</Link></div></li>
+            <li><Compass size={20} aria-hidden /><div><b>Save jobs worth applying to</b><p>Each saved job gets apply and follow-up reminders.</p><Link className="chip" href="/jobs">Browse jobs</Link></div></li>
+            <li><FileText size={20} aria-hidden /><div><b>Use the apply kit</b><p>A CV and cover letter for the post, plus an ATS check.</p><Link className="chip" href="/documents/new">Open the apply kit</Link></div></li>
           </ul>
         </section>
       )}
@@ -73,7 +74,7 @@ export async function WorkToday({ c }: { c: Ctx }) {
           {due.length === 0 ? <p className="sub">Nothing due in the next 24 hours.</p> : (
             <ul className="list">{due.map((d) => (
               <li key={d.id}>
-                <div><Link href={`/leads/${d.id}`}>{d.title || d.name}</Link><span className="sub">{d.company} · {statusLabel("application", d.status)}</span></div>
+                <div><LeadLink id={d.id}>{d.title || d.name}</LeadLink><span className="sub">{d.company} · {statusLabel("application", d.status)}</span></div>
                 <span className={`pill ${d.next && d.next.getTime() < now ? "crit" : "acc"}`}>{relTime(d.next, now)}</span>
               </li>
             ))}</ul>

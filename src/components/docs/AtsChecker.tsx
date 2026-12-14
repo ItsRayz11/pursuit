@@ -25,7 +25,7 @@ export function AtsChecker() {
         <button className="btn" disabled={pending}>{pending ? "Checking" : "Check match"}</button>
         {err && <p className="err" role="alert">{err.msg} {err.key && <Link href="/settings#keys">Add a key</Link>}</p>}
       </form>
-      <section className="panel glass" aria-live="polite">{ats ? <AtsView ats={ats} /> : <p className="sub">{pending ? "Reading both texts." : "The score and the missing keywords appear here."}</p>}</section>
+      <section className="panel glass" aria-live="polite">{ats ? <AtsView ats={ats} /> : <p className="sub">{pending ? "Reading both texts." : "Score and missing keywords appear here."}</p>}</section>
     </div>
   );
 }

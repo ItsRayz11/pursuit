@@ -14,6 +14,7 @@ import { Pager } from "@/components/Pager";
 import { SaveButton } from "@/components/SaveButton";
 import { saveJobAction } from "../jobs/actions";
 import { saveOpportunityAction } from "./actions";
+import { Tip } from "@/components/Tip";
 
 export const dynamic = "force-dynamic";
 export const metadata: Metadata = { title: "Opportunities" };
@@ -49,7 +50,7 @@ export default async function OpportunitiesPage({ searchParams }: { searchParams
   return (
     <>
       <header className="top">
-        <div><h1>Opportunities</h1><p>Ambassador and community roles, KOL and partnership posts, grants, fellowships and scholarships.</p></div>
+        <div><h1>Opportunities</h1><p>Ambassador, community, grant and fellowship posts.</p></div>
       </header>
       <nav className="seg" aria-label="Opportunity types">
         {TABS.map(([k, l]) => <Link key={k} href={`/opportunities?tab=${k}`} className={tab === k ? "on" : ""} aria-current={tab === k ? "page" : undefined}>{l}</Link>)}
@@ -71,10 +72,10 @@ export default async function OpportunitiesPage({ searchParams }: { searchParams
 
       {tab === "collabs" && live && (
         live.rows.length === 0 ? (
-          <section className="panel glass empty">{q ? <>No collaboration posts match. <Link href="/opportunities">Clear the search</Link></> : "No collaboration posts in the last 60 days yet. The feed refreshes every 30 minutes."}</section>
+          <section className="panel glass empty">{q ? <>No collaboration posts match. <Link href="/opportunities">Clear the search</Link></> : "No collaboration posts in the last 60 days."}</section>
         ) : (
           <>
-            <p className="sub">{live.total.toLocaleString("en-US")} posts from the last 60 days that mention ambassador, KOL, moderator, community, partnership or grant work.</p>
+            <p className="sub title-tip">{live.total.toLocaleString("en-US")} posts · last 60 days <Tip>Posts that mention ambassador, KOL, moderator, community, partnership or grant work.</Tip></p>
             <ul className="joblist">{live.rows.map((j) => (
               <li key={j.id} className="glass job">
                 <div className="job-main">
@@ -96,7 +97,7 @@ export default async function OpportunitiesPage({ searchParams }: { searchParams
 
       {tab !== "collabs" && (
         <>
-          <p className="sub">A hand-picked list. Amounts, deadlines and eligibility change, so check each program&apos;s own site before applying.</p>
+          <p className="sub title-tip">Hand-picked programs <Tip>Amounts, deadlines and eligibility change. Check each program&apos;s own site before applying.</Tip></p>
           {curated.length === 0 ? <section className="panel glass empty">Nothing matches. <Link href={`/opportunities?tab=${tab}`}>Clear filters</Link></section> : (
             <ul className="cogrid">{curated.map((x) => {
               const f = tab === "funding" ? FUNDING.find((y) => y.id === x.id) : undefined;

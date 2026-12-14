@@ -5,6 +5,7 @@ import { ActionForm, Submit } from "@/components/ActionForm";
 import { CopyButton } from "@/components/CopyButton";
 import { nearlySame } from "@/lib/followup/similar";
 import { draftAction, sentAction } from "@/app/(app)/leads/followup-actions";
+import { Warn } from "@/components/Warn";
 
 /** The message that was opened in WhatsApp and not answered for yet. Kept for this tab, because a phone may reload the page on return. */
 function useOpened(leadId: string) {
@@ -55,7 +56,7 @@ export function DraftBox({ leadId, name, recent, digits, draft, canDraft }: {
         <label className="field"><span>{draft?.angle ? `Message: ${draft.angle}` : "Message"}</span>
           <textarea rows={3} value={text} onChange={(e) => setText(e.target.value)} maxLength={2000} /></label>
       )}
-      {twin && <p className="jreview" role="status">This is almost the same message you sent to {twin.name}. Change the wording first: the same text to many people can get your number reported.</p>}
+      {twin && <Warn why="Sending the same text to many people can get your number reported.">Almost the same as your message to {twin.name}. Reword it.</Warn>}
       <div className="acts">
         {writing && digits && (
           <a className="chip primary" aria-disabled={!ready} href={ready ? `https://wa.me/${digits}?text=${encodeURIComponent(ready)}` : undefined} target="_blank" rel="noopener noreferrer" onClick={() => { if (ready) setOpened(ready); }}>
@@ -70,7 +71,7 @@ export function DraftBox({ leadId, name, recent, digits, draft, canDraft }: {
         )}
         {!writing && <button type="button" className="chip" onClick={() => setOwn(true)}>Write it myself</button>}
       </div>
-      {writing && !digits && <p className="sub">This lead has no phone number. Add one under Details to open WhatsApp from here.</p>}
+      {writing && !digits && <p className="sub">No phone number. Add one under Details.</p>}
       {draft?.voice && (
         <details className="reveal"><summary><Mic size={16} aria-hidden />Record it yourself</summary>
           <p>{draft.voice}</p>

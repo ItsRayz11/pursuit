@@ -4,6 +4,7 @@ import { Sparkles } from "lucide-react";
 import { requireCtx } from "@/lib/session";
 import { PROMPT_TEMPLATES, usableInWriter } from "@/lib/career/templates";
 import { CopyButton } from "@/components/CopyButton";
+import { Tip } from "@/components/Tip";
 
 export const dynamic = "force-dynamic";
 export const metadata: Metadata = { title: "Prompt library" };
@@ -16,7 +17,7 @@ export default async function PromptsPage() {
   return (
     <>
       <header className="top">
-        <div><h1>Prompt library</h1><p>Ready-made writing styles. Use one in the writer, where it shapes the document without adding anything that is not in your profile, or copy it into another tool.</p></div>
+        <div><h1>Prompt library</h1><p className="title-tip">Ready-made writing styles <Tip>Use one in the writer, where it shapes the document without adding anything that is not in your profile, or copy it into another tool.</Tip></p></div>
         <Link className="chip" href="/documents">All documents</Link>
       </header>
       {GROUPS.map(([cat, title]) => {

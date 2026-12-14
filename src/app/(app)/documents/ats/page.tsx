@@ -10,7 +10,7 @@ export default async function AtsPage() {
   return (
     <>
       <header className="top">
-        <div><h1>ATS check</h1><p>Paste a resume and a job description to see how well they match and what is missing.</p></div>
+        <div><h1>ATS check</h1><p>Check a CV against a job post.</p></div>
         <Link className="chip" href="/documents">All documents</Link>
       </header>
       <AtsChecker />

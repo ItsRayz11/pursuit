@@ -52,11 +52,11 @@
 @keyframes lens-in{from{opacity:0;transform:translateX(-6px)}to{opacity:1;transform:none}}
 
 /* Landing hero: the one orchestrated entrance on the site. Headline, lede, actions, facts, then the live feed. */
-.hero h1,.hero .lede,.hero .cta,.hero .facts,.hero .reader{animation:rise-in 640ms var(--ease-out) backwards}
+.hero h1,.hero .lede,.hero .cta,.hero .facts-line,.hero .reader{animation:rise-in 640ms var(--ease-out) backwards}
 .hero h1{animation-name:blur-in}
 /* The lede and the feed are the largest paints on phone and desktop: they move into place but never start hidden. */
 .hero .lede,.hero .reader{animation-name:settle}
-.hero .lede{animation-delay:90ms}.hero .cta{animation-delay:160ms}.hero .facts{animation-delay:220ms}.hero .reader{animation-delay:280ms}
+.hero .lede{animation-delay:90ms}.hero .cta{animation-delay:160ms}.hero .facts-line{animation-delay:220ms}.hero .reader{animation-delay:280ms}
 /* The headline stays opaque: it is the largest paint, and an invisible start would delay it for the browser and for people. */
 @keyframes blur-in{from{filter:blur(8px);transform:translateY(8px)}to{filter:none;transform:none}}
 @keyframes settle{from{transform:translateY(10px)}to{transform:none}}

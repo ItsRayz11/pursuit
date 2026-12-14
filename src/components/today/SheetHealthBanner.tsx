@@ -27,11 +27,11 @@ export async function SheetHealthBanner({ workspaceId }: { workspaceId: string }
               </span>
               <div className="sh-body">
                 <p className="sh-title"><b>{s.title}</b>{l && <span className={`pill ${l.tone}`}>{l.text}</span>}</p>
-                {s.state === "importing" && <p className="sub">Leads are still coming in. Each run adds more until the whole sheet is in.</p>}
+                {s.state === "importing" && <p className="sub">Import in progress.</p>}
                 {s.reason && <p className="sub">{s.reason}</p>}
                 {s.unmatchedOwners > 0 && (
                   <p className="sub">
-                    {s.unmatchedOwners === 1 ? "1 owner name" : `${s.unmatchedOwners} owner names`} in the sheet {s.unmatchedOwners === 1 ? "isn't" : "aren't"} matched to a teammate, so those leads have no owner and get no follow-ups.
+                    {s.unmatchedOwners === 1 ? "1 owner name" : `${s.unmatchedOwners} owner names`} {s.unmatchedOwners === 1 ? "matches" : "match"} no teammate, so those leads get no follow-ups.
                   </p>
                 )}
               </div>

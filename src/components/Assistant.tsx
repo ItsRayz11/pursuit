@@ -52,7 +52,7 @@ function AssistantInner() {
       <div className="chat-log" aria-live="polite">
         {msgs.length === 0 && (
           <div style={{ display: "grid", gap: 8 }}>
-            <p className="sub">Ask about your job search, CV, outreach or interviews. Answers use your career profile when it is filled in.</p>
+            <p className="sub">Answers use your career profile when it is filled in.</p>
             <div className="chips">{STARTERS.map((s) => <button key={s} type="button" className="chip" style={{ textAlign: "left" }} onClick={() => send(s)}>{s}</button>)}</div>
           </div>
         )}

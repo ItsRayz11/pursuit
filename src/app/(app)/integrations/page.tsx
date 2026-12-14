@@ -132,7 +132,7 @@ export default async function IntegrationsPage({ searchParams }: { searchParams:
           <span className="gs-setup-title">Setup</span>
           <span className={`pill ${nextStep === -1 ? "ok" : "mute"}`}>{doneN}/{steps.length}</span>
           <span className="gs-bar" aria-hidden="true"><span style={{ width: `${(doneN / steps.length) * 100}%` }} /></span>
-          <Tip label="About instant updates">For instant updates, add the script in docs/apps-script/lead-flow-sync.gs to your sheet. Otherwise the app checks every 2 minutes while it is open.</Tip>
+          <Tip label="About instant updates">The app checks your sheet every 2 minutes while it is open. For instant updates, ask your admin to add the Pursuit sync script to the sheet.</Tip>
         </div>
         <ol className="gs-steps">
           {steps.map((st, i) => (
@@ -349,7 +349,6 @@ export default async function IntegrationsPage({ searchParams }: { searchParams:
       <details className="glass gs-connect" open={conns.length === 0 || !!sheetParam || undefined}>
         <summary><Plus size={15} aria-hidden="true" /> {conns.length === 0 ? "Connect a Google Sheet" : "Add another spreadsheet"}</summary>
         <ConnectSheet defaultValue={sheetParam} />
-        <p className="sub">Saved spreadsheets stay on this page. Add or remove their tabs any time.</p>
       </details>
     </>
   );

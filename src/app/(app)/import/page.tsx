@@ -12,7 +12,7 @@ export default async function ImportPage({ searchParams }: { searchParams: Promi
   return (
     <>
       <header className="top">
-        <div><h1>Import</h1><p>Bring a CSV or Excel file, from a spreadsheet, another CRM or your own job tracker. Nothing to connect.</p></div>
+        <div><h1>Import</h1><p>Upload a CSV or Excel file.</p></div>
       </header>
       <ImportWizard defaultKind={kind} />
     </>

@@ -27,7 +27,7 @@ test("Today warns the manager about a broken sheet and unmatched owner names", a
   await expect(box).toContainText("Card leads");
   await expect(box).toContainText("Needs attention");
   await expect(box).toContainText("not shared with the service account");
-  await expect(box).toContainText("1 owner name in the sheet isn't matched");
+  await expect(box).toContainText("1 owner name matches no teammate");
   if (SHOTS) {
     await box.screenshot({ path: `${SHOTS}/today-desktop.png` });
     await page.setViewportSize({ width: 375, height: 800 });

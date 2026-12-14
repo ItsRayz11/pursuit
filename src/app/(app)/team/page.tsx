@@ -9,6 +9,7 @@ import { sweepSoon } from "@/lib/sweep";
 import { ActionForm, Submit } from "@/components/ActionForm";
 import { aliasAction, aliasDeleteAction, deactivateAction, inviteAction, reactivateAction, revokeInviteAction, setRoleAction } from "./actions";
 import { requestNow } from "@/lib/time";
+import { Tip } from "@/components/Tip";
 
 export const dynamic = "force-dynamic";
 
@@ -101,7 +102,7 @@ export default async function TeamPage() {
               <label className="field"><span>Role</span><select name="role" defaultValue="bd"><option value="bd">BD (own leads only)</option><option value="manager">Manager</option><option value="viewer">Read-only</option><option value="admin">Admin</option></select></label>
               <Submit>Create invitation</Submit>
             </ActionForm>
-            <p className="sub">The link works once, only for that email, and expires in 7 days. No email is sent. Share the link yourself.</p>
+            <p className="sub title-tip">No email is sent. Copy the link and share it yourself. <Tip>The link works once, only for that email, and expires in 7 days.</Tip></p>
             {invites.map((i) => (
               <div key={i.id} className="lead"><div className="lead-top"><div><b>{i.displayName}</b><div className="sub">{i.email} · {i.role} · expires {i.expiresAt.toLocaleDateString([], { timeZone: c.tz })}</div></div>
                 <ActionForm action={revokeInviteAction}><input type="hidden" name="id" value={i.id} /><Submit className="chip" pendingText="Revoking">Revoke</Submit></ActionForm></div></div>))}
@@ -111,14 +112,14 @@ export default async function TeamPage() {
 
       {isAdmin && (
         <section className="panel glass">
-          <h2>Names in the spreadsheet</h2>
-          <p className="sub">Map each name found in the sheet to a person here. Nothing is guessed: two similar names stay separate until you map them. Unmapped names import as unassigned.</p>
+          <h2 className="title-tip">Names in the spreadsheet <Tip>Nothing is guessed: two similar names stay separate until you link them. Unlinked names import as unassigned.</Tip></h2>
+          <p className="sub">Link each sheet name to a person.</p>
           <ActionForm action={aliasAction} resetOnOk className="acts">
             <input type="text" name="alias" placeholder="Name as in the sheet" required maxLength={80} aria-label="Name as in the sheet" />
             <select name="memberId" aria-label="Person" defaultValue=""><option value="">Not a team member (unmapped)</option>{activeMembers.map((m) => <option key={m.id} value={m.id}>{m.displayName}</option>)}</select>
             <Submit className="chip primary" pendingText="Saving">Save mapping</Submit>
           </ActionForm>
-          {aliases.length === 0 ? <div className="empty">No names mapped yet. Add Alex, Blake, Casey and anyone else you see in the sheet.</div> : aliases.map((a) => (
+          {aliases.length === 0 ? <div className="empty">No names linked yet.</div> : aliases.map((a) => (
             <div key={a.id} className="set-row"><span><b>{a.alias}</b> → {a.memberId ? nameOf.get(a.memberId) ?? "removed member" : <i>unmapped</i>}</span>
               <ActionForm action={aliasDeleteAction}><input type="hidden" name="id" value={a.id} /><Submit className="chip" pendingText="Removing">Remove</Submit></ActionForm></div>))}
         </section>

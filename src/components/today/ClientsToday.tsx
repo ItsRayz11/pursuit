@@ -76,9 +76,9 @@ export async function ClientsToday({ c, raw }: { c: Ctx; raw: string | string[] 
         <section className="panel glass">
           <h2>Start with your first leads</h2>
           <ul className="startlist">
-            <li><Radar size={20} aria-hidden /><div><b>Pick companies that are hiring</b><p>Growing teams buy services. Discover ranks them by intent, freshness and fit.</p><Link className="chip primary" href="/discover">Open Discover</Link></div></li>
-            <li><Upload size={20} aria-hidden /><div><b>Bring your existing list</b><p>Upload a CSV or Excel file. Pursuit maps the columns and schedules the follow-ups.</p><Link className="chip" href="/import?kind=client">Import a file</Link></div></li>
-            <li><Plus size={20} aria-hidden /><div><b>Add one by hand</b><p>Name and a phone or email is enough. The first follow-up is due in an hour.</p><Link className="chip" href="/leads/new">Add a lead</Link></div></li>
+            <li><Radar size={20} aria-hidden /><div><b>Pick companies that are hiring</b><p>Growing teams buy services.</p><Link className="chip primary" href="/discover">Open Discover</Link></div></li>
+            <li><Upload size={20} aria-hidden /><div><b>Bring your existing list</b><p>CSV or Excel. Follow-ups are scheduled for you.</p><Link className="chip" href="/import?kind=client">Import a file</Link></div></li>
+            <li><Plus size={20} aria-hidden /><div><b>Add one by hand</b><p>Name plus a phone or email is enough.</p><Link className="chip" href="/leads/new">Add a lead</Link></div></li>
           </ul>
         </section>
       )}

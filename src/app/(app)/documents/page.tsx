@@ -21,7 +21,7 @@ export default async function DocumentsPage() {
   return (
     <>
       <header className="top">
-        <div><h1>Documents</h1><p>CVs, cover letters, ATS checks and outreach drafts you generated. Only you can see them.</p></div>
+        <div><h1>Documents</h1><p>Your generated documents. Only you see them.</p></div>
         <div className="acts">
           <Link className="chip" href="/documents/ats"><ScanSearch size={16} aria-hidden />ATS check</Link>
           <Link className="chip" href="/documents/ai-check"><ScanText size={16} aria-hidden />AI writing check</Link>

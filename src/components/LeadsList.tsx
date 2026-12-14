@@ -18,6 +18,7 @@ import { JourneyPills } from "@/components/Journey";
 import { workspaceSettings } from "@/lib/workspace-settings";
 import { isCardFlow } from "@/lib/journey-db";
 import { NOW_LABEL, STAGE_LABEL, type Now, type Stage } from "@/lib/journey";
+import { Tip } from "@/components/Tip";
 
 const APP_SEG_LABEL: Partial<Record<Seg, string>> = {
   new_today: "Saved today", interested: "Interviewing", converted: "Offers", lost_interested: "Rejected after interview", lost: "Closed without offer",
@@ -64,7 +65,7 @@ export async function LeadsList({ c, sp }: { c: Ctx; sp: Record<string, string |
   return (
     <>
       <header className="top">
-        <div><h1>{Noun(kind, true)}</h1><p>{rows.length} shown{rows.length === 200 ? " (first 200; narrow with search)" : ""}</p></div>
+        <div><h1>{Noun(kind, true)}</h1><p className="title-tip">{rows.length} shown{rows.length === 200 && <Tip>Only the first 200 are shown. Use search to narrow the list.</Tip>}</p></div>
         <div className="acts">
           <a className="chip" href={`/leads/export?kind=${kind}&seg=${seg}${q ? `&q=${encodeURIComponent(q)}` : ""}${tab.length ? `&tab=${tab.join(",")}` : ""}`}><Download size={16} aria-hidden />Export CSV</a>
           {canWrite(c) && <Link className="chip" href={`/import?kind=${kind}`}><Upload size={16} aria-hidden />Import</Link>}
@@ -78,7 +79,7 @@ export async function LeadsList({ c, sp }: { c: Ctx; sp: Record<string, string |
           <form className="filters" action={base} role="search">
             <input type="hidden" name="seg" value={seg} />
             {tab.length > 0 && <input type="hidden" name="tab" value={tab.join(",")} />}
-            <label className="field"><span>{app ? "Search company or role" : "Search name, company, email or phone"}</span><input type="search" name="q" defaultValue={q} placeholder="Search" /></label>
+            <label className="field"><span>Search</span><input type="search" name="q" defaultValue={q} placeholder={app ? "Company or role" : "Name, company, email or phone"} /></label>
           </form>
           {tabs.length > 0 && <TabFilter tabs={tabs} applied={tab.filter((k) => known.has(k))} seg={seg} q={q} addHref={mgr ? "/integrations" : undefined} />}
         </div>

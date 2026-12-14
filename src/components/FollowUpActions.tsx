@@ -76,13 +76,13 @@ export function QuickActions({ leadId, name, phone, disabled, compact, kind = "c
       </div>
       {open && inline && (
         <div className="log-inline" role="region" aria-label={`Log result for ${name}`}>
-          <p className="sub">Opening a call or chat does not prove it happened. Record what actually happened.</p>
+          <p className="sub">Log what actually happened.</p>
           {form}
         </div>
       )}
       {open && !inline && (
         <Sheet title={`Log result: ${name}`} onClose={() => setOpen(false)}>
-          <p className="sub">Opening a call or chat link does not prove it happened. Record what actually happened.</p>
+          <p className="sub">Log what actually happened.</p>
           {form}
         </Sheet>
       )}

@@ -1,6 +1,7 @@
 import Link from "next/link";
 import { BarChart3, Clock, Grid3x3, TrendingUp, Users } from "lucide-react";
 import type { DayRow, OwnerRow, Pipeline as P, SourceRow, Summary } from "@/lib/insights";
+import { Tip } from "@/components/Tip";
 
 export type TabKey = "overview" | "sources" | "team" | "followups" | "conversions";
 export const TAB_DEFS: { key: TabKey; label: string; Icon: typeof Clock; manager?: boolean }[] = [
@@ -52,7 +53,7 @@ export function SourcesPanel({ rows }: { rows: SourceRow[] }) {
           ))}
         </tbody>
       </table></div>
-      <p className="sub">Sheet tabs are managed under <Link href="/integrations">Integrations</Link>; filter the lead list by tab on <Link href="/leads">Leads</Link>.</p>
+      <p className="sub">Manage tabs in <Link href="/integrations">Google Sheets</Link>.</p>
     </section>
   );
 }
@@ -60,8 +61,8 @@ export function SourcesPanel({ rows }: { rows: SourceRow[] }) {
 export function TeamPanel({ rows }: { rows: OwnerRow[] }) {
   return (
     <section className="panel glass">
-      <h2>Team performance</h2>
-      <p className="sub">Last 7 days. Shown side by side, not ranked: leads handed over is not a measure of performance.</p>
+      <h2 className="title-tip">Team performance <Tip>Last 7 days. Shown side by side, not ranked: leads handed over is not a measure of performance.</Tip></h2>
+      <p className="sub">Last 7 days</p>
       <div className="tblwrap"><table style={{ minWidth: 0 }}>
         <thead><tr><th>Name</th><th>Open</th><th>Overdue</th><th>First contacts</th><th>Attempts</th><th>Converted</th><th>Missed</th><th>Avg first contact</th></tr></thead>
         <tbody>

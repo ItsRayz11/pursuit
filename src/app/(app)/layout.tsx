@@ -19,7 +19,7 @@ export default async function AppLayout({ children, modal }: { children: React.R
     return (
       <div className="authwrap"><div className="authcard glass">
         <h1 style={{ fontSize: 22 }}>No workspace access</h1>
-        <p className="sub">Your account ({s.user.email}) is not an active member of any workspace, or it was disabled. Ask the workspace admin for a new invitation.</p>
+        <p className="sub">Your account ({s.user.email}) isn&apos;t in any active workspace. Ask an admin for a new invite.</p>
         <SignOutButton />
       </div></div>
     );

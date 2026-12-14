@@ -45,7 +45,7 @@ export default async function JobPage({ params }: { params: Promise<{ id: string
       </section>
       <section className="panel glass">
         <h2>Description</h2>
-        {jobSnippet(s.description) ? <p className="prose">{jobSnippet(s.description)}</p> : <p className="sub">The source only gives a short listing. Open the original post for the full description.</p>}
+        {jobSnippet(s.description) ? <p className="prose">{jobSnippet(s.description)}</p> : <p className="sub">Short listing only. Open the original post for details.</p>}
       </section>
     </>
   );

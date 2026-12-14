@@ -34,7 +34,7 @@ test("platform AI settings refuse a model without a key, and a schedule field le
   const p = await owner.newPage();
   await p.goto("/admin");
   const card = p.locator("details.cfg-card").filter({ hasText: "Platform AI keys" });
-  await card.locator("summary").click();
+  await card.locator(":scope > summary").click();
   await card.getByLabel("OpenAI model").fill("gpt-4o-mini");
   await card.getByRole("button", { name: "Save" }).click();
   await expect(card.locator("p.err")).toContainText("OpenAI model needs a key next to it");

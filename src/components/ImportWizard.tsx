@@ -5,6 +5,8 @@ import { FileSpreadsheet, Upload } from "lucide-react";
 import { FIELDS, applyMapping, autoMap, parseDelimited, rowsToRecords, type Field, type Mapping } from "@/lib/import/parse";
 import { importAction } from "@/app/(app)/import/actions";
 import type { ImportReport } from "@/lib/import/run";
+import { Tip } from "@/components/Tip";
+import { Warn } from "@/components/Warn";
 
 type Kind = "client" | "application";
 const MAX_BYTES = 8 * 1024 * 1024;
@@ -68,13 +70,13 @@ export function ImportWizard({ defaultKind }: { defaultKind: Kind }) {
           <input ref={input} type="file" accept=".csv,.tsv,.txt,.xlsx,text/csv,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" hidden onChange={(e) => { const f = e.target.files?.[0]; if (f) read(f); e.target.value = ""; }} />
         </div>
         {err && <p className="err" role="alert">{err}</p>}
-        {file && file.records.length > MAX_ROWS && <p className="note-warn">The file has {file.records.length.toLocaleString("en-US")} rows. The first {MAX_ROWS.toLocaleString("en-US")} will be imported; import the rest as a second file.</p>}
+        {file && file.records.length > MAX_ROWS && <Warn why="Import the rest as a second file.">Only the first {MAX_ROWS.toLocaleString("en-US")} of {file.records.length.toLocaleString("en-US")} rows will import.</Warn>}
       </section>
 
       {file && (
         <section className="panel glass">
           <h2>3. Check the columns</h2>
-          <p className="sub">Pursuit guessed from the headers. Each record needs a {needs === "company" ? "company or a name" : "name or a company"}; everything else is optional.</p>
+          <p className="sub title-tip">Guessed from your headers <Tip>Each record needs a {needs === "company" ? "company or a name" : "name or a company"}. Everything else is optional.</Tip></p>
           <div className="tblwrap"><table className="maptbl">
             <thead><tr><th>Pursuit field</th><th>Column in your file</th><th>First value</th></tr></thead>
             <tbody>{FIELDS.map(({ key, label }) => (

@@ -47,9 +47,12 @@ test("opening WhatsApp records nothing until the person says it was sent", async
   await context.route("https://api.whatsapp.com/**", (r) => r.fulfill({ body: "ok" }));
   await page.goto(`/leads/${lead}`);
   const n = page.locator("#next");
-  await n.getByLabel("Message: Help with setup").fill("Imran, setup kis step par hai abhi?");
   const link = n.getByRole("link", { name: "Send in WhatsApp" });
-  expect(await link.getAttribute("href")).toBe(`https://wa.me/923007654321?text=${encodeURIComponent("Imran, setup kis step par hai abhi?")}`);
+  // Typing before the page has hydrated can be lost or merged with the draft, so retry until the link follows the text.
+  await expect(async () => {
+    await n.getByLabel("Message: Help with setup").fill("Imran, setup kis step par hai abhi?");
+    expect(await link.getAttribute("href")).toBe(`https://wa.me/923007654321?text=${encodeURIComponent("Imran, setup kis step par hai abhi?")}`);
+  }).toPass({ timeout: 15_000 });
   const popup = context.waitForEvent("page");
   await link.click();
   await (await popup).close();
@@ -128,20 +131,20 @@ test("protects the WhatsApp number: daily count, the same text, and two messages
     await n.getByRole("textbox").fill(text);
   };
   await page.goto(`/leads/${id}`);
-  await expect(n.getByText(/You messaged \d+ new people today|New people you messaged today: 0 of 1/)).toBeVisible();
+  await expect(n.getByText(/Daily limit reached \(\d+ of 1\)|New people messaged today: 0 of 1/)).toBeVisible();
   await write("Bilal, setup kis step par hai abhi?");
-  await expect(n.getByText(/almost the same message you sent to Imran Example/)).toBeVisible();
+  await expect(n.getByText(/Almost the same as your message to Imran Example/)).toBeVisible();
   await n.getByRole("textbox").fill("Salam, aap ne card ka form bhara tha, koi sawal ho to batayen");
-  await expect(n.getByText(/almost the same message/)).toHaveCount(0);
+  await expect(n.getByText(/Almost the same as your message/)).toHaveCount(0);
   const user = (await q<{ user_id: string }>(`select user_id from workspace_member where id = $1`, [me]))[0].user_id;
   await q(`insert into lead_message(workspace_id,lead_id,status,text,created_by,sent_at) values($1,$2,'sent','Salam',$3,now()),($1,$2,'sent','Koi sawal?',$3,now())`, [ws, id, user]);
   await page.reload();
-  await expect(n.getByText("No more messages to this lead for now.")).toBeVisible();
+  await expect(n.getByText(/No reply after \d+ messages\. Call instead\./)).toBeVisible();
   await expect(n.getByRole("link", { name: "Send in WhatsApp" })).toHaveCount(0);
   await expect(n.getByRole("button", { name: "Write it myself" })).toHaveCount(0);
   await page.goto("/followups");
-  await expect(page.getByText(/New people you messaged today: \d+ of 1\. Leave the rest for tomorrow/)).toBeVisible();
-  if (SHOTS) { await page.setViewportSize({ width: 375, height: 900 }); await page.goto(`/leads/${id}`); await expect(n.getByText("No more messages")).toBeVisible(); await page.screenshot({ path: `${SHOTS}/stop-phone.png`, fullPage: true }); }
+  await expect(page.getByText(/Daily limit reached \(\d+ of 1\)\. Continue tomorrow\./)).toBeVisible();
+  if (SHOTS) { await page.setViewportSize({ width: 375, height: 900 }); await page.goto(`/leads/${id}`); await expect(n.getByText(/No reply after/)).toBeVisible(); await page.screenshot({ path: `${SHOTS}/stop-phone.png`, fullPage: true }); }
   await q(`update workspace set settings = settings || '{"dailyNewLimit":15}'::jsonb where id = $1`, [ws]);
 });
 

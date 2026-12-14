@@ -8,6 +8,7 @@ import { newPeopleToday } from "@/lib/followup/service";
 import { isCardFlow } from "@/lib/journey-db";
 import { workspaceSettings } from "@/lib/workspace-settings";
 import { DoneList, TaskList, type DoneRowDTO, type TaskRowDTO } from "@/components/TaskList";
+import { Warn } from "@/components/Warn";
 
 export const dynamic = "force-dynamic";
 type SP = Record<string, string | string[] | undefined>;
@@ -52,7 +53,9 @@ export default async function FollowUps({ searchParams }: { searchParams: Promis
   return (
     <>
       <header className="top"><div><h1>Follow-ups</h1><p>Overdue tasks stay here until someone resolves them.</p>
-        {today && <p>New people you messaged today: {today.count} of {today.limit}.{today.count >= today.limit ? " Leave the rest for tomorrow to protect your WhatsApp number." : ""}</p>}</div></header>
+        {today && (today.count >= today.limit
+          ? <Warn why="Messaging many new people in one day can get your WhatsApp number reported.">Daily limit reached ({today.count} of {today.limit}). Continue tomorrow.</Warn>
+          : <p>New people messaged today: {today.count} of {today.limit}</p>)}</div></header>
       <section className="panel glass">
         <div className="seg" role="tablist" aria-label="Follow-up views">
           {views.map((v) => (

@@ -3,6 +3,7 @@ import Link from "next/link";
 import { CheckCircle2, Flame, Layers, MinusCircle, PhoneCall, Star, Target, XCircle, type LucideIcon } from "lucide-react";
 import type { Pipeline as P } from "@/lib/insights";
 import { Noun, listPath, noun, type Kind } from "@/lib/labels";
+import { Tip } from "@/components/Tip";
 
 const STAGE: Record<string, string> = { contact_started: "Contact started", h24: "24H follow-up", h48: "48H follow-up", final: "Final follow-up", completed: "No follow-up planned" };
 const STATUS: Record<string, string> = {
@@ -58,7 +59,7 @@ export function Pipeline({ p, compact = false, kind = "client" }: { p: P; compac
       <div className="stat3 pstats">
         <div className="stat tone-green"><span className="m-ic"><CheckCircle2 size={22} /></span><span><span className="d">{L.converted}</span><span className="v num">{p.converted}</span><span className="sub">{pct(p.converted, p.total)} of all {L.plural}</span></span></div>
         <div className="stat tone-blue"><span className="m-ic"><Target size={22} /></span><span><span className="d">{L.interested}</span><span className="v num">{p.interestedNow}</span><span className="sub">{pct(p.interestedNow, p.total)} of all {L.plural}</span></span></div>
-        <div className="stat tone-red"><span className="m-ic"><XCircle size={22} /></span><span><span className="d">{app ? "Dropped after interview" : "Dropped after interest"}</span><span className="v num">{p.lostAfterInterest}</span><span className="sub">{pct(p.lostAfterInterest, p.interestedEver)} of everyone who showed interest</span></span></div>
+        <div className="stat tone-red"><span className="m-ic"><XCircle size={22} /></span><span><span className="d">{app ? "Dropped after interview" : "Dropped after interest"}</span><span className="v num">{p.lostAfterInterest}</span><span className="sub">{pct(p.lostAfterInterest, p.interestedEver)} of those interested</span></span></div>
         <div className="stat tone-purple"><span className="m-ic"><MinusCircle size={22} /></span><span><span className="d">{L.lost}</span><span className="v num">{p.lost}</span><span className="sub">{pct(p.lost, p.total)} of all {L.plural}</span></span></div>
       </div>
 
@@ -112,7 +113,7 @@ export function Pipeline({ p, compact = false, kind = "client" }: { p: P; compac
           </div>
           <h3>Why {L.plural} were lost</h3>
           <p className="sub">Not interested: {p.lostNotInterested} · No response: {p.lostNoResponse} · Other: {p.lostOther}{p.reasons.length ? <> · Reasons given: {p.reasons.map((r) => `${r.reason} (${r.n})`).join(", ")}</> : null}</p>
-          <p className="sub">Interest is counted from outcomes logged in the CRM and statuses read from the sheet. A lead the sheet marked “Not Interested” without any earlier “Interested” on record is counted as lost, not as dropped after interest.</p>
+          <p className="sub title-tip">How interest is counted <Tip>From outcomes logged in the CRM and statuses read from the sheet. A lead the sheet marked “Not Interested” with no earlier “Interested” counts as lost, not as dropped after interest.</Tip></p>
         </>
       )}
     </section>

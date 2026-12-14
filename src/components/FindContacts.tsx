@@ -3,6 +3,7 @@ import Link from "next/link";
 import { useState, useTransition } from "react";
 import { Check, UserSearch } from "lucide-react";
 import { findContactsAction, applyContactAction, type ContactsResult } from "@/app/(app)/leads/contacts-actions";
+import { Tip } from "@/components/Tip";
 
 const LABEL: Record<string, string> = { hunter: "Hunter", prospeo: "Prospeo", pdl: "People Data Labs", apollo: "Apollo" };
 
@@ -20,7 +21,7 @@ export function FindContacts({ leadId, current }: { leadId: string; current: str
           <UserSearch size={16} aria-hidden />{pending ? "Looking up" : res?.ok ? "Look up again" : "Find contacts"}
         </button>
       </div>
-      {!res && <p className="sub">Finds emails of founders and marketing or growth leads at this company, using the contact providers connected in Settings. Each lookup may spend your credits with them.</p>}
+      {!res && <p className="sub title-tip">Founder and marketing emails at this company <Tip>Uses the contact providers connected in Settings. Each lookup may spend your credits with them.</Tip></p>}
       {res && !res.ok && <p className="err" role="alert">{res.error} {res.needsKey && <Link href="/settings#data-keys">Open Settings</Link>}</p>}
       {res?.ok && (
         <>
@@ -29,7 +30,7 @@ export function FindContacts({ leadId, current }: { leadId: string; current: str
               const on = used === p.email.toLowerCase();
               return (
                 <li key={p.email}>
-                  <div><b>{p.name}</b><span className="sub">{[p.title, p.email, LABEL[p.provider], !p.verified && "not verified by the provider"].filter(Boolean).join(" · ")}</span></div>
+                  <div><b>{p.name}</b><span className="sub">{[p.title, p.email, LABEL[p.provider], !p.verified && "unverified"].filter(Boolean).join(" · ")}</span></div>
                   {on ? <span className="chip saved"><Check size={16} aria-hidden />On this lead</span> : (
                     <button type="button" className="chip accent" disabled={pending} onClick={() => start(async () => {
                       const r = await applyContactAction(leadId, p);

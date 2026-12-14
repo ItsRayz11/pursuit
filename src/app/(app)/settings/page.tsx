@@ -77,7 +77,7 @@ export default async function SettingsPage() {
                 <input id="s-services" type="text" name="services" defaultValue={(ws.services ?? []).join(", ")} placeholder="community management, KOL marketing, design" maxLength={1000} />
               </div>
             </div>
-            <div className="set-row"><div>Activation milestones on leads<small>App downloaded, referral shared, card purchased, spending started. Also turns on AI follow-up drafts and the WhatsApp send flow on each lead.</small></div><label className="sw"><input type="checkbox" name="milestones" defaultChecked={Boolean(ws.milestones)} /><i></i></label></div>
+            <div className="set-row"><div>WhatsApp drafts and milestones<small>AI follow-up drafts, the WhatsApp send flow and activation milestones on each lead.</small></div><label className="sw"><input type="checkbox" name="milestones" defaultChecked={Boolean(ws.milestones)} /><i></i></label></div>
             {admin ? <div><Submit>Save workspace</Submit></div> : <p className="sub">Only the workspace admin can change these.</p>}
           </fieldset>
         </ActionForm>
@@ -102,7 +102,7 @@ export default async function SettingsPage() {
       </Fold>
 
       <Fold id="data-keys" title="Data keys" meta={dataSaved.length ? `${dataSaved.length} of ${DATA_PROVIDER_IDS.length} connected` : "Optional"}>
-        <p className="sub">Paid sources for Discover and lead contacts. Each uses your own account and credits with that provider.</p>
+        <p className="sub">Paid sources for Discover and contacts. Uses your own credits.</p>
         <div className="data-list">
           {DATA_PROVIDER_IDS.map((p) => {
             const k = keys.find((x) => x.provider === p);
@@ -121,7 +121,7 @@ export default async function SettingsPage() {
         <ActionForm action={settingsAction} className="fold-stack">
           <fieldset disabled={!admin} style={{ border: 0, padding: 0, margin: 0, display: "contents" }}>
             <Fold id="schedule" title="Follow-up schedule" meta={`First contact ${s.firstContactMin} min · ${s.h24} h / ${s.h48} h / ${s.hFinal} h`}>
-              <p className="sub">Measured from the first recorded contact, not from when a task was closed.</p>
+              <p className="sub">Counted from the first recorded contact.</p>
               <div className="num-grid">
                 <N name="firstContactMin" label="First contact due" value={s.firstContactMin} unit="min" tip="Minutes after the lead is assigned." />
                 <N name="h24" label="First follow-up" value={s.h24} unit="h" tip="Hours after first contact." />

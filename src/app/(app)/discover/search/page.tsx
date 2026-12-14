@@ -15,6 +15,7 @@ import { SaveButton } from "@/components/SaveButton";
 import { DiscoverTabs } from "@/components/discover/DiscoverTabs";
 import { WebSearchForm, type SourceOption } from "@/components/discover/WebSearchForm";
 import { addFoundLeadAction } from "./actions";
+import { Tip } from "@/components/Tip";
 
 export const dynamic = "force-dynamic";
 export const metadata: Metadata = { title: "Search the web" };
@@ -49,7 +50,7 @@ export default async function WebSearchPage({ searchParams }: { searchParams: Pr
   return (
     <>
       <header className="top">
-        <div><h1>Discover</h1><p>Search Hacker News, Google Maps, Quora and the open web for companies that may need what you sell. {Math.max(0, DAILY_RUNS - used)} of {DAILY_RUNS} searches left in the last 24 hours.</p></div>
+        <div><h1>Discover</h1><p className="title-tip">Search the web for possible clients · {Math.max(0, DAILY_RUNS - used)} of {DAILY_RUNS} searches left today <Tip>Searches Hacker News, Google Maps, Quora and the open web. The limit counts the last 24 hours.</Tip></p></div>
       </header>
       <DiscoverTabs on="search" />
 

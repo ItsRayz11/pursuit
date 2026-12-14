@@ -124,7 +124,7 @@ export function SignUpForm({ google, invite }: { google: boolean; invite?: { tok
     return (
       <div className="authform">
         <h1>Check your email</h1>
-        <p>We sent a confirmation link to <b>{sentTo}</b>. Open it to finish creating your account. The link works for 24 hours.</p>
+        <p>We sent a confirmation link to <b>{sentTo}</b>. Open it within 24 hours to finish.</p>
         <p className="sub">Nothing arrived? Check spam, or <Link href="/login">sign in</Link> to get a new link.</p>
       </div>
     );
@@ -166,7 +166,7 @@ export function ForgotForm({ emailOn }: { emailOn: boolean }) {
         <h1>{emailOn ? "Check your email" : "No email was sent"}</h1>
         {emailOn
           ? <p>If an account exists for <b>{done}</b>, a reset link is on its way. It works for one hour.</p>
-          : <p>Email sending is not set up on this server, so no reset link was sent to <b>{done}</b>. Ask the site owner to reset your password.</p>}
+          : <p>Email isn&apos;t set up, so no link was sent to <b>{done}</b>. Ask the site owner to reset your password.</p>}
         <p className="sub"><Link href="/login">Back to sign in</Link></p>
       </div>
     );
@@ -174,8 +174,8 @@ export function ForgotForm({ emailOn }: { emailOn: boolean }) {
   return (
     <form className="authform" onSubmit={submit}>
       <h1>Reset your password</h1>
-      <p className="sub">Enter the email you signed up with and we will send you a link to choose a new password.</p>
-      {!emailOn && <p className="note-warn">Email sending is not set up on this server yet, so the link will not arrive. Ask the site owner to reset it.</p>}
+      <p className="sub">We&apos;ll email you a reset link.</p>
+      {!emailOn && <p className="note-warn">Email isn&apos;t set up yet. Ask the site owner to reset your password.</p>}
       <label className="field"><span>Email</span><input type="email" name="email" required autoComplete="email" autoFocus /></label>
       <p className="err" role="alert">{err}</p>
       <button className="btn" disabled={busy}>{busy ? "Sending" : "Send reset link"}</button>

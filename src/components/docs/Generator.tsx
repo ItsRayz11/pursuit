@@ -62,11 +62,11 @@ export function Generator({ mode, jobId, leadId, target, template = "" }: { mode
                 {PROMPT_TEMPLATES.filter(usableInWriter).map((x) => <option key={x.id} value={x.id}>{x.name}: {x.description}</option>)}
               </select>
               <small className="sub">From the <Link href="/documents/prompts">prompt library</Link>. Resume styles shape the CV, cover-letter styles the letter.</small>
-              {styleUnused && <small className="err" role="status">This style is for {styleCat === "resume" ? "a CV" : "a cover letter"}, so it will not change the {kind === "cv" ? "CV" : "cover letter"}. Pick a matching style or Apply kit.</small>}
+              {styleUnused && <small className="err" role="status">This style is for {styleCat === "resume" ? "CVs" : "cover letters"} only.</small>}
             </label>
             {target ? (
-              <p className="sub">Tailored to <b>{target.title || "this role"}</b>{target.company ? ` at ${target.company}` : ""}.{!target.hasDescription && " The post has no full description; paste it below for a better match and the ATS check."}</p>
-            ) : <p className="sub">No job selected. Add the target role below, or open a job and use Apply kit from there.</p>}
+              <p className="sub">Tailored to <b>{target.title || "this role"}</b>{target.company ? ` at ${target.company}` : ""}.{!target.hasDescription && " Paste the full description below for a better match."}</p>
+            ) : <p className="sub">No job selected. Add the role below.</p>}
             {(!target || !target.hasDescription) && (
               <>
                 {!target && <div className="grid2" style={{ gap: 10 }}>
@@ -83,7 +83,7 @@ export function Generator({ mode, jobId, leadId, target, template = "" }: { mode
       </form>
 
       <section className="panel glass" aria-live="polite">
-        {!res?.ok ? <p className="sub">{pending ? "Writing your documents." : "The result appears here. Everything is saved to Documents, where you can copy or download it."}</p> : (
+        {!res?.ok ? <p className="sub">{pending ? "Writing your documents." : "Results appear here and are saved to Documents."}</p> : (
           <>
             {res.docs.length > 1 && (
               <div className="seg" role="tablist">{res.docs.map((d, i) => (

@@ -25,7 +25,7 @@ export default async function Accept({ searchParams }: { searchParams: Promise<R
     return (
       <div className="authform">
         <h1>Invitation not valid</h1>
-        <p>This link has expired, was already used, or was revoked. Ask the workspace admin for a new one.</p>
+        <p>This invite no longer works. Ask the workspace admin for a new one.</p>
         <Link className="btn" href="/login">Go to sign in</Link>
       </div>
     );
@@ -45,7 +45,7 @@ export default async function Accept({ searchParams }: { searchParams: Promise<R
     return (
       <div className="authform">
         <h1>Join {ws}</h1>
-        <p>You were invited as <b>{inv.role}</b>. Your own workspace stays as it is; you can switch between them from the menu.</p>
+        <p>You were invited as <b>{inv.role}</b>. Your own workspace stays, and you can switch from the menu.</p>
         <AcceptButton token={token} />
       </div>
     );

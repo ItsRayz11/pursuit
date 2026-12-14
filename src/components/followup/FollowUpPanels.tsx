@@ -10,6 +10,8 @@ import { NOWS, NOW_LABEL, STAGES, STAGE_LABEL, rank, type Now } from "@/lib/jour
 import { normalizePhone } from "@/lib/phone";
 import { requestNow } from "@/lib/time";
 import { DraftBox } from "./DraftBox";
+import { Tip } from "@/components/Tip";
+import { Warn } from "@/components/Warn";
 
 type Panel = Awaited<ReturnType<typeof followUpPanel>>;
 type Conversation = Panel["conversations"][number];
@@ -25,12 +27,12 @@ export function NextMessage({ lead, panel, tz }: { lead: Lead; panel: Panel; tz:
     <section className="panel glass" id="next">
       <div className="panel-head"><h2>Next message</h2><RescheduleButton leadId={lead.id} name={lead.name} label="Snooze" /></div>
       <p className="why">{when ? <><b>{when}</b>{task?.notes ? ` · ${task.notes}` : ""}</> : "Nothing is planned yet. Send a message or add a conversation, and the next one is planned for you."}</p>
-      {decide && <p className="sub">To stop, set Now to “Said no” or “Not a fit” under Journey. To keep going, send one more message.</p>}
+      {decide && <p className="sub title-tip">Stop or send one more? <Tip>To stop, set Now to “Said no” or “Not a fit” under Journey. To keep going, send one more message.</Tip></p>}
       {profile.handoff && <p className="jreview" role="note"><b>Answer this one yourself:</b> {profile.handoff}</p>}
       {panel.today && (panel.today.count >= panel.today.limit
-        ? <p className="jreview" role="note"><b>You messaged {panel.today.count} new people today.</b> Your limit is {panel.today.limit}. Leave this one for tomorrow to protect your WhatsApp number.</p>
-        : <p className="sub">New people you messaged today: {panel.today.count} of {panel.today.limit}.</p>)}
-      {panel.stop > 0 ? <p className="jreview" role="note"><b>No more messages to this lead for now.</b> They never answered your {panel.stop} messages, and another one could get your number reported. Call them. If they answer, log the result. If they wrote to you, add it under Conversation. Otherwise close the lead.</p>
+        ? <Warn why="Messaging many new people in one day can get your WhatsApp number reported.">Daily limit reached ({panel.today.count} of {panel.today.limit}). Leave this one for tomorrow.</Warn>
+        : <p className="sub">New people messaged today: {panel.today.count} of {panel.today.limit}</p>)}
+      {panel.stop > 0 ? <Warn why={<>Another message could get your number reported. If they answer the call, log the result. If they wrote to you, add it under Conversation. Otherwise close the lead.</>}>No reply after {panel.stop} messages. Call instead.</Warn>
       : <DraftBox key={draft?.id ?? "none"} leadId={lead.id} name={lead.name} recent={panel.recent} digits={normalizePhone(lead.phoneRaw)} canDraft={!profile.handoff}
         draft={draft && { id: draft.id, text: draft.text, angle: draft.angle && ANGLE_LABEL[draft.angle as Angle], voice: draft.voice, needsAnswer: draft.needsAnswer }} />}
       {facts.live === 0 && <p className="sub">{facts.total ? "No confirmed offer fact fits this lead, so messages will not mention terms." : "There are no offer facts yet, so messages will not mention terms."} <Link href="/settings/offer">Open offer facts</Link></p>}
@@ -75,7 +77,7 @@ function Confirm({ lead, conv, tz }: { lead: Lead; conv: Conversation; tz: strin
         {text("language", "Language", r?.language ?? known.language, 40, "Roman Urdu")}
         {text("handoff", "Only you should answer this", r?.handoff, 150, "USDT, rates, payment")}
       </div>
-      <p className="sub">Times are in {tz.replace(/_/g, " ")}. “Said no” and “Not a fit” stop all follow-ups.{lead.closedAt ? " Any other choice opens this lead again." : ""}</p>
+      <p className="sub title-tip">Times in {tz.replace(/_/g, " ")} <Tip>“Said no” and “Not a fit” stop all follow-ups.{lead.closedAt ? " Any other choice opens this lead again." : ""}</Tip></p>
       <div><Submit className="chip primary">Save to lead</Submit></div>
     </ActionForm>
   );
@@ -110,7 +112,7 @@ export function Conversations({ lead, panel, tz, write }: { lead: Lead; panel: P
           <input type="hidden" name="leadId" value={lead.id} />
           <label className="field"><span>Add a conversation</span>
             <textarea name="text" rows={4} required placeholder="Paste the WhatsApp chat, or write what was said on the call" /></label>
-          <p className="sub">Names we know, phone numbers, emails and wallet addresses are removed before the AI reads it. Nothing changes on the lead until you check the result.</p>
+          <p className="sub title-tip">Private details are removed first <Tip label="Privacy">Names we know, phone numbers, emails and wallet addresses are removed before the AI reads it. Nothing changes on the lead until you check the result.</Tip></p>
           <div><Submit className="chip primary" pendingText="Reading">Add</Submit></div>
         </ActionForm>
       )}

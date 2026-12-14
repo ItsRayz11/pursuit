@@ -16,7 +16,7 @@ test("landing page shows the live feed and the job/lead lens", async ({ page }) 
   await expect(page.getByRole("heading", { level: 1 })).toHaveText("Every hiring post is two opportunities.");
   const reader = page.locator(".reader");
   await expect(reader.getByText("Community Manager").first()).toBeVisible();
-  await expect(reader.getByText(/Save it, get a tailored CV/).first()).toBeVisible();
+  await expect(reader.getByText(/Save any post: tailored CV/).first()).toBeVisible();
   await page.getByRole("radio", { name: "a lead for me" }).click();
   await expect(reader.getByText(/Building a marketing team/).first()).toBeVisible();
   expect(blocked).toEqual([]);
@@ -100,5 +100,5 @@ test("a regular user gets a 404 at /admin; signed-out visitors are sent to sign 
 
 test("forgot password says honestly when email is not configured", async ({ page }) => {
   await page.goto("/forgot-password");
-  await expect(page.getByText(/Email sending is not set up/)).toBeVisible();
+  await expect(page.getByText(/Email isn.t set up/)).toBeVisible();
 });

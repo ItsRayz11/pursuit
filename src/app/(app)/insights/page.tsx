@@ -9,6 +9,7 @@ import {
 
 import { workspaceSettings } from "@/lib/workspace-settings";
 import { isCardFlow } from "@/lib/journey-db";
+import { Tip } from "@/components/Tip";
 
 export const dynamic = "force-dynamic";
 type SP = Record<string, string | string[] | undefined>;
@@ -59,7 +60,7 @@ export default async function Insights({ searchParams }: { searchParams: Promise
   return (
     <>
       <header className="top">
-        <div><h1>Insights</h1><p>{c.role === "bd" ? "Your own leads only." : "Everything is counted from real records in your time zone"} · {c.tz}</p></div>
+        <div><h1>Insights</h1><p>{c.role === "bd" ? "Your own leads only · " : ""}{c.tz.replace(/_/g, " ")}</p></div>
         <div className="acts"><a className="btn ghost" href={`/insights/export?${qs(f, {})}`} style={{ display: "inline-flex", alignItems: "center" }}>Export CSV</a></div>
       </header>
 
@@ -82,7 +83,7 @@ export default async function Insights({ searchParams }: { searchParams: Promise
 
       {empty && (
         <section className="panel glass"><h2>Nothing to show yet</h2>
-          <p className="sub">Numbers appear as soon as {c.kind === "application" ? "applications" : "leads"} are added or imported. Nothing here is estimated.</p></section>
+          <p className="sub">Add or import {c.kind === "application" ? "applications" : "leads"} to see numbers.</p></section>
       )}
 
       <Pipeline p={pipe} kind={c.kind} />
@@ -98,7 +99,8 @@ export default async function Insights({ searchParams }: { searchParams: Promise
           <Stat k={app ? "Average time from saved to applied" : "Average time to first contact"} v={hrs(cur.avgFirstContactHrs)} />
           <Stat k="Follow-up deadlines missed" v={cur.missed} now={cur.missed} before={prev.missed} />
         </div>
-        <p className="sub">{f.period === "today" || f.period === "7d" ? "The current day is still in progress, so comparisons with the previous period look lower until it ends. " : ""}{app ? <>Offers from applications added in this period: {pct(ms.converted, ms.leads)}. Offers often come weeks after applying, so short periods understate it.</> : <>Leads whose arrival date is missing in the sheet are left out of arrival-based counts. Conversion of new leads in this period: {pct(ms.converted, ms.leads)}. Leads can convert after the period they arrived in, so small periods understate it.</>}</p>
+        <p className="sub title-tip">{app ? "Offers from applications added in this period" : "Conversion of new leads in this period"}: {pct(ms.converted, ms.leads)}
+          <Tip>{f.period === "today" || f.period === "7d" ? "Today is still in progress, so comparisons look lower until it ends. " : ""}{app ? "Offers often come weeks after applying, so short periods understate it." : "Leads can convert after the period they arrived in, so short periods understate it. Leads with no arrival date in the sheet are left out."}</Tip></p>
       </section>
 
       <section className="panel glass">
@@ -129,8 +131,7 @@ export default async function Insights({ searchParams }: { searchParams: Promise
 
       {mgr && (
         <section className="panel glass">
-          <h2>By team member</h2>
-          <p className="sub">Shown side by side on purpose. Leads handed over is not a measure of performance, so there is no ranking. Open, overdue, first contacts and conversions are credited to the lead&apos;s current owner; attempts to whoever logged them; missed deadlines to the task owner. Unassigned leads and former members are not listed, so these rows will not add up to the cards above.</p>
+          <h2 className="title-tip">By team member <Tip>Not ranked: leads handed over is not a measure of performance. Open, overdue, first contacts and conversions count for the lead&apos;s current owner; attempts for whoever logged them; missed deadlines for the task owner. Unassigned leads and former members are left out, so rows won&apos;t add up to the cards above.</Tip></h2>
           <div style={{ overflowX: "auto" }}>
             <table>
               <thead><tr><th>Name</th><th>Open {app ? "applications" : "leads"}</th><th>Overdue now</th><th>First contacts</th><th>Attempts logged</th><th>Converted</th><th>Deadlines missed</th><th>Avg to first contact</th></tr></thead>
@@ -151,8 +152,7 @@ export default async function Insights({ searchParams }: { searchParams: Promise
 
       {card && (
         <section className="panel glass">
-          <h2>How long it takes</h2>
-          <p className="sub">Typical (median) time from filling the form. Only steps with a recorded date are counted.</p>
+          <h2 className="title-tip">How long it takes <Tip>Median time from filling the form. Only steps with a recorded date are counted.</Tip></h2>
           <div className="stat3">{times.map((t) => (
             <div key={t.label} className="stat"><span className="d">{t.label}</span><span className="v num">{t.medianDays === null ? "–" : hrs(t.medianDays * 24)}</span>
               <span className="sub">{t.leads === 0 ? "No dated leads yet" : `${t.leads} ${t.leads === 1 ? "lead" : "leads"}${t.leads < 30 ? ", too few to judge" : ""}`}</span></div>

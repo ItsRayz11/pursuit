@@ -13,7 +13,7 @@ export default async function ProfilePage({ searchParams }: { searchParams: Prom
   return (
     <>
       <header className="top">
-        <div><h1>Career profile</h1><p>{welcome ? "Welcome. Start here: everything Pursuit writes for you comes from this page, and nothing is made up." : "The facts every CV, cover letter and job match uses. Only you can see it."}</p></div>
+        <div><h1>Career profile</h1><p>{welcome ? "Start here. Pursuit writes only from these facts." : "Used for every CV, cover letter and job match. Only you see it."}</p></div>
       </header>
       <ProfileEditor initial={career} />
     </>

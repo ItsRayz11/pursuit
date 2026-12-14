@@ -15,8 +15,7 @@ function leadAngle(p: PublicPost): string {
   return "Expanding the team: a reason to reach out this week.";
 }
 function jobAngle(p: PublicPost): string {
-  const where = p.location ? p.location : "Location not listed";
-  return `${where}. Save it, get a tailored CV and cover letter, and a reminder to follow up.`;
+  return p.location || "Location not listed";
 }
 
 export function FeedReader({ posts, ago }: { posts: PublicPost[]; ago: Record<string, string> }) {
@@ -33,6 +32,7 @@ export function FeedReader({ posts, ago }: { posts: PublicPost[]; ago: Record<st
           ))}
         </div>
       </div>
+      <p className="reader-note">{lens === "job" ? "Save any post: tailored CV, cover letter and a follow-up reminder." : "Each hiring company is a reason to reach out."}</p>
       <ol className="posts" data-lens={lens} aria-live="polite">
         {posts.map((p) => (
           <li key={p.id}>

@@ -29,18 +29,10 @@ export default async function Welcome() {
       <section className="hero">
         <div className="hero-copy">
           <h1>Every hiring post is two opportunities.</h1>
-          <p className="lede">
-            Pursuit reads job boards, company career pages and public hiring channels through the day.
-            If you are looking for work, each post is your next application. If you sell to growing companies, it is your next lead.
-            Either way, Pursuit tells you when to follow up.
-          </p>
+          <p className="lede">Pursuit reads hiring posts all day. Each one is your next job or your next lead, and Pursuit reminds you to follow up.</p>
           <div className="cta"><Link className="btn big" href="/register">Start free</Link><Link className="chip" href="/login">I have an account</Link></div>
           {s.total > 0 && (
-            <dl className="facts">
-              <div><dt>Posts in the last 7 days</dt><dd className="num">{fmt(s.week)}</dd></div>
-              <div><dt>Companies hiring</dt><dd className="num">{fmt(s.companies)}</dd></div>
-              <div><dt>Sources read</dt><dd className="num">{fmt(s.sources)}</dd></div>
-            </dl>
+            <p className="facts-line"><b className="num">{fmt(s.week)}</b> posts this week from <b className="num">{fmt(s.sources)}</b> sources</p>
           )}
         </div>
         {s.latest.length > 0 ? <FeedReader posts={s.latest.slice(0, 6)} ago={agoMap} /> : (
@@ -52,24 +44,24 @@ export default async function Welcome() {
         <div className="side-card" data-mode="work">
           <h2>Looking for work</h2>
           <ul>
-            <li><b>One feed, many boards.</b> Remote boards, Web3 boards and company career pages, deduplicated and searchable by role, sector and work type.</li>
-            <li><b>An application tracker that nags you.</b> Saved, applied, interviewing, offer. Pursuit schedules the nudge after you apply so a quiet recruiter is not the end of it.</li>
-            <li><b>Apply kit.</b> From any saved job: a CV and cover letter written from your real profile for that post, plus an ATS check of the match.</li>
+            <li><b>One feed, many boards.</b> Remote, Web3 and company boards, without duplicates.</li>
+            <li><b>A tracker that reminds you.</b> After you apply, Pursuit schedules the follow-up.</li>
+            <li><b>Apply kit.</b> A CV and cover letter for each job, from your real profile.</li>
           </ul>
         </div>
         <div className="side-card" data-mode="clients">
           <h2>Looking for clients</h2>
           <ul>
-            <li><b>Companies that are growing right now.</b> Grouped by company with how many roles are open, scored on intent, freshness and fit.</li>
-            <li><b>A follow-up engine built for teams.</b> First contact, 24 hours, 48 hours, final attempt. Overdue work escalates to a manager instead of disappearing.</li>
-            <li><b>Your existing lists too.</b> Upload a CSV or Excel export, map the columns once, and every row joins the same schedule.</li>
+            <li><b>Companies growing right now.</b> Ranked by open roles, freshness and fit.</li>
+            <li><b>Follow-ups for teams.</b> Overdue work goes to a manager, not into a gap.</li>
+            <li><b>Your own lists too.</b> Upload a CSV or Excel file and map the columns once.</li>
           </ul>
         </div>
       </section>
 
       <section className="sequence" aria-labelledby="seq-h">
         <h2 id="seq-h">The part most people skip</h2>
-        <p className="lede">Most replies come after the second or third message. Pursuit keeps the schedule, so you only have to show up.</p>
+        <p className="lede">Replies often come after the second message. Pursuit keeps the schedule.</p>
         <ol className="steps-line">
           <li><b>Day 0</b><span>You apply or make first contact</span></li>
           <li><b>Day 1</b><span>Reminder to follow up</span></li>
@@ -79,9 +71,9 @@ export default async function Welcome() {
       </section>
 
       <section className="plain" aria-label="How it runs">
-        <div><h3>No connections needed</h3><p>Use it with nothing connected: add records by hand or upload a file. Google Sheets sync is there for teams that want it.</p></div>
-        <div><h3>Your AI key or ours</h3><p>Writing tools work on a shared daily allowance. Add your own Anthropic, OpenAI or Google key for unlimited use; it is encrypted at rest.</p></div>
-        <div><h3>Teams and solo</h3><p>Invite teammates with roles (admin, manager, member, viewer), or keep a private workspace just for your job search.</p></div>
+        <div><h3>No connections needed</h3><p>Add records by hand or upload a file. Google Sheets sync is optional.</p></div>
+        <div><h3>Your AI key or ours</h3><p>Free daily allowance, or add your own key for unlimited use.</p></div>
+        <div><h3>Teams and solo</h3><p>Invite teammates with roles, or keep a private workspace.</p></div>
       </section>
 
       </main>

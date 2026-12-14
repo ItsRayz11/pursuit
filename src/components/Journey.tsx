@@ -24,7 +24,7 @@ export function JourneyPanel({ leadId, stage, now, reviewNote, history, acquired
   return (
     <section className="panel glass">
       <h2>Journey</h2>
-      {reviewNote && <p className="jreview" role="note"><b>Please check:</b> {reviewNote}{write ? " Set the right stage or status below to clear this." : ""}</p>}
+      {reviewNote && <p className="jreview" role="note"><b>Please check:</b> {reviewNote}{write ? " Fix the stage or status below." : ""}</p>}
       <ol className="tl">{story.map((m, i) => (
         <li key={i}><div>{m.label}{m.manual && <span className="sub"> (corrected)</span>}
           <div className="t">{m.at ? fmt(m.at) : "Date unknown"}{m.day !== null && i > 0 ? ` · ${days(m.day)}` : ""}{m.reason ? ` · ${m.reason}` : ""}</div></div></li>
@@ -38,7 +38,7 @@ export function JourneyPanel({ leadId, stage, now, reviewNote, history, acquired
             <label className="field"><span>Now: what is happening</span><select name="now" defaultValue={now}>{NOWS.map((n) => <option key={n} value={n}>{NOW_LABEL[n]}</option>)}</select></label>
           </div>
           <label className="field"><span>Reason (optional)</span><input type="text" name="reason" maxLength={300} /></label>
-          <p className="sub">“Said no” and “Not a fit” stop all follow-ups. You can change it back at any time.</p>
+          <p className="sub">“Said no” and “Not a fit” stop follow-ups.</p>
           <div><Submit className="chip primary">Update journey</Submit></div>
         </ActionForm>
       )}

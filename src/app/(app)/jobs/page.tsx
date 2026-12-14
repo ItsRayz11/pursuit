@@ -29,7 +29,7 @@ export default async function JobsPage({ searchParams }: { searchParams: Promise
   return (
     <>
       <header className="top">
-        <div><h1>Jobs</h1><p>{res.total.toLocaleString("en-US")} posts from the last {f.days} days, newest first</p></div>
+        <div><h1>Jobs</h1><p>{res.total.toLocaleString("en-US")} posts · last {f.days} days</p></div>
         <Link className="chip" href="/applications/new">Track a job from elsewhere</Link>
       </header>
 
@@ -54,7 +54,7 @@ export default async function JobsPage({ searchParams }: { searchParams: Promise
 
       {res.rows.length === 0 ? (
         <section className="panel glass empty">
-          {f.q || f.sector || f.work || f.source ? <>No posts match these filters. <Link href="/jobs">Clear filters</Link></> : "The feed is empty right now. It refreshes on its own every 30 minutes."}
+          {f.q || f.sector || f.work || f.source ? <>No posts match these filters. <Link href="/jobs">Clear filters</Link></> : "No posts yet. Check back soon."}
         </section>
       ) : (
         <ul className="joblist">

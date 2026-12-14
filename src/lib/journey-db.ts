@@ -8,7 +8,7 @@ import { furthest, type Now, type Stage } from "@/lib/journey";
 
 type Lead = Pick<typeof schema.lead.$inferSelect, "id" | "workspaceId" | "kind" | "stage" | "nowState">;
 
-/** Card teams switch this on in Settings ("Activation milestones on leads"). Other workspaces keep the plain status flow. */
+/** Card teams switch this on in Settings ("WhatsApp drafts and milestones"). Other workspaces keep the plain status flow. */
 export async function cardFlowOf(tx: Tx, workspaceId: string): Promise<boolean> {
   const [w] = await tx.select({ s: schema.workspace.settings }).from(schema.workspace).where(eq(schema.workspace.id, workspaceId));
   return isCardFlow(w?.s);

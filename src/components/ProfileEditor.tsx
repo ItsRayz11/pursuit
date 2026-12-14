@@ -74,9 +74,9 @@ export function ProfileEditor({ initial }: { initial: CareerData }) {
         {li && (
           <div className="repeat-item" style={{ display: "grid", gap: 8 }} aria-busy={liPending}>
             <label className="field"><span>Your LinkedIn profile text</span>
-              <textarea rows={8} maxLength={20000} value={liText} onChange={(e) => setLiText(e.target.value)} placeholder="Open your LinkedIn profile, select everything from your name to the end of the page, copy it, and paste it here." />
+              <textarea rows={8} maxLength={20000} value={liText} onChange={(e) => setLiText(e.target.value)} placeholder="Copy everything on your LinkedIn profile page and paste it here." />
             </label>
-            <small className="sub">AI reads the text and adds roles, education, skills and certifications to the form. Fields you already filled are kept. Nothing is saved until you press Save.</small>
+            <small className="sub">Fills the form. Your own entries are kept. Nothing saves until you press Save.</small>
             <div className="chips">
               <button type="button" className="chip primary" disabled={liPending || liText.trim().length < 100} onClick={() => startLi(async () => {
                 const r = await importLinkedInAction(liText);

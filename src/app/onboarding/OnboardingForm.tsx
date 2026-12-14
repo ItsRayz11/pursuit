@@ -12,16 +12,16 @@ export function OnboardingForm({ defaultName }: { defaultName: string }) {
   return (
     <form action={action} className="authform onb">
       <h1>What are you here for first?</h1>
-      <p className="sub">You can switch any time from the menu. Both use the same follow-up reminders.</p>
+      <p className="sub">You can switch any time from the menu.</p>
       <fieldset className="choice">
         <legend className="sr">Starting mode</legend>
         <label>
           <input type="radio" name="mode" value="work" required />
-          <span><Briefcase size={20} aria-hidden /><b>Find work</b><small>Fresh job posts, an application tracker that reminds you to follow up, and CV and cover-letter tools.</small></span>
+          <span><Briefcase size={20} aria-hidden /><b>Find work</b><small>Job feed, application tracker, CV tools.</small></span>
         </label>
         <label>
           <input type="radio" name="mode" value="clients" required />
-          <span><Radar size={20} aria-hidden /><b>Find clients</b><small>Companies that are hiring or growing, scored as leads, with a follow-up schedule for you or your team.</small></span>
+          <span><Radar size={20} aria-hidden /><b>Find clients</b><small>Hiring companies as leads, with follow-ups.</small></span>
         </label>
       </fieldset>
       <label className="field"><span>Workspace name</span><input type="text" name="name" required maxLength={80} defaultValue={defaultName} /></label>

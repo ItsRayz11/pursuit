@@ -7,6 +7,7 @@ import { dayKey } from "@/lib/schedule";
 import { requireCtx } from "@/lib/session";
 import { requestNow } from "@/lib/time";
 import { addFactsAction, deleteFactAction, saveFactAction } from "./actions";
+import { Tip } from "@/components/Tip";
 
 export const dynamic = "force-dynamic";
 export const metadata: Metadata = { title: "Offer facts" };
@@ -42,8 +43,7 @@ export default async function OfferPage() {
       </header>
 
       <section className="panel glass offer">
-        <h2>Facts</h2>
-        <p className="sub">After its last valid day a fact is no longer used, until you confirm it again. Days follow {c.tz.replace(/_/g, " ")} time.</p>
+        <h2 className="title-tip">Facts <Tip>After its last valid day a fact is no longer used until you confirm it again. Days follow {c.tz.replace(/_/g, " ")} time.</Tip></h2>
         {facts.length === 0 && <p className="empty">No facts yet. Until you add some, messages never mention cashback, fees or dates.</p>}
         <div>{facts.map((f) => {
           const state = factState(f, today);
@@ -78,7 +78,7 @@ export default async function OfferPage() {
             <ActionForm action={addFactsAction} resetOnOk className="panel-in">
               <label className="field"><span>One per line: who | fact | source | last valid day</span>
                 <textarea name="lines" rows={5} required placeholder={"ad spender | Card fee is refunded | Partner deck | 2027-06-30\nnormal | Card fee | |"} /></label>
-              <p className="sub">Who is “everyone”, “ad spender” or “normal”. Write “none” when there is no end date. A line with a source and an end date counts as confirmed by you; any other line is saved as “To confirm”.</p>
+              <p className="sub title-tip">Lines with a source and end date count as confirmed. <Tip>Who is “everyone”, “ad spender” or “normal”. Write “none” when there is no end date. Any line without a source and an end date is saved as “To confirm”.</Tip></p>
               <div><Submit className="chip primary">Add all</Submit></div>
             </ActionForm>
           </section>

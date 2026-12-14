@@ -6,11 +6,17 @@ import { SETTING_GROUPS, settingDef, settingSource, type SettingKey } from "@/li
 import { ChevronDown } from "lucide-react";
 import { saveSettingsAction } from "./actions";
 import { SecretField } from "./SecretField";
+import { Tip } from "@/components/Tip";
 
-const appUrl = () => (process.env.BETTER_AUTH_URL || "https://pursuit-bgre.netlify.app").replace(/\/$/, "");
+const appUrl = () => (process.env.BETTER_AUTH_URL || "https://pursuit-orcin.vercel.app").replace(/\/$/, "");
+
+/** Setup steps for each group, folded so the panel shows one line per service until someone needs them. */
+function Help({ id }: { id: string }) {
+  return <details className="reveal"><summary>How to set up</summary><HelpBody id={id} /></details>;
+}
 
 /** Where to get each group's values, and anything the other service needs from us. */
-function Help({ id }: { id: string }) {
+function HelpBody({ id }: { id: string }) {
   if (id === "email") return (
     <p className="sub">Create an API key at <a href="https://resend.com/api-keys" target="_blank" rel="noreferrer">resend.com/api-keys</a> and verify your domain under <a href="https://resend.com/domains" target="_blank" rel="noreferrer">Domains</a>. The from address must use that domain. Saving sends a test email to you first. Once email is on, new accounts must confirm their address before signing in.</p>
   );
@@ -80,7 +86,7 @@ export function SettingsPanel() {
   const on = SETTING_GROUPS.filter((g) => groupState(g)[0] === "ok").length;
   return (
     <Fold id="config" title="Configuration" meta={`${on} of ${SETTING_GROUPS.length} services on`} open>
-      <p className="sub">Values are encrypted in the database. A variable set on the host (Vercel) always wins.</p>
+      <p className="sub title-tip">Stored encrypted <Tip>Values are encrypted in the database. A variable set on the host (Vercel) always wins.</Tip></p>
       {!ready && <p className="note-warn">TOKEN_ENCRYPTION_KEY is not set on the server, so settings cannot be saved here. Set it in the host&apos;s environment first.</p>}
       <div className="cfg-grid">
         {SETTING_GROUPS.map((g) => {

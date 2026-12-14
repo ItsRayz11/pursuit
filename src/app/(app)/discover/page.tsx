@@ -14,6 +14,7 @@ import { DiscoverTabs } from "@/components/discover/DiscoverTabs";
 import { addCompanyLeadAction } from "../jobs/actions";
 import { workspaceServices } from "@/lib/workspace-settings";
 import { requestNow } from "@/lib/time";
+import { Tip } from "@/components/Tip";
 
 export const dynamic = "force-dynamic";
 export const metadata: Metadata = { title: "Discover" };
@@ -43,7 +44,7 @@ export default async function DiscoverPage({ searchParams }: { searchParams: Pro
   return (
     <>
       <header className="top">
-        <div><h1>Discover</h1><p>{res.total.toLocaleString("en-US")} companies hiring in the last {f.days} days. Hiring is a signal they are growing and buying.</p></div>
+        <div><h1>Discover</h1><p className="title-tip">{res.total.toLocaleString("en-US")} companies hiring · last {f.days} days <Tip>Hiring is a sign a company is growing and buying.</Tip></p></div>
         <RefreshFeedButton />
       </header>
       <DiscoverTabs on="hiring" />

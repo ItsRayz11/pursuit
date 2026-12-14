@@ -27,7 +27,7 @@ export default async function Alerts() {
         {unread > 0 && <ActionForm action={markReadAction}><Submit className="chip" pendingText="Working">Mark all read</Submit></ActionForm>}
       </header>
       <section className="panel glass">
-        {rows.length === 0 ? <div className="empty">No alerts yet. They appear when a follow-up is due, goes overdue, escalates, or a lead is assigned to you.</div> : (
+        {rows.length === 0 ? <div className="empty">No alerts yet. Due and overdue follow-ups and new assignments show here.</div> : (
           <div className="queue">{rows.map((n) => (
             <article key={n.id} className={`lead ${n.kind === "overdue" || n.kind === "escalation" ? "overdue" : ""}`} style={{ opacity: n.readAt ? 0.7 : 1 }}>
               <div className="lead-top">

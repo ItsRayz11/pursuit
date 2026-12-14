@@ -18,8 +18,8 @@ export default async function AuthLayout({ children }: { children: React.ReactNo
       </div>
       <aside className="authfeed" aria-label="Live hiring feed">
         <div>
-          <p className="feedlead">{s.total > 0 ? <><b className="num">{fmt(s.week)}</b> hiring posts in the last 7 days, from <b className="num">{fmt(s.companies)}</b> companies.</> : "Hiring posts from job boards, company career pages and public channels, refreshed through the day."}</p>
-          <p className="sub">Each one is a job if you are looking for work, and a lead if you sell to companies that are growing.</p>
+          <p className="feedlead">{s.total > 0 ? <><b className="num">{fmt(s.week)}</b> hiring posts in the last 7 days, from <b className="num">{fmt(s.companies)}</b> companies.</> : "Hiring posts from job boards and career pages, all day."}</p>
+          <p className="sub">One post: a job for you, or a lead for your team.</p>
         </div>
         {s.latest.length > 0 && (
           <ul className="feedlist">
