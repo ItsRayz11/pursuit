@@ -20,7 +20,7 @@ type Lead = typeof schema.lead.$inferSelect;
 const PREFERS = { text: "Text", voice: "Voice notes", call: "Calls" } as const;
 
 /** When to write next, why, and one message to check and send. */
-export function NextMessage({ lead, panel, tz }: { lead: Lead; panel: Panel; tz: string }) {
+export function NextMessage({ lead, panel, tz, autoDraft = false }: { lead: Lead; panel: Panel; tz: string; autoDraft?: boolean }) {
   const { draft, task, profile, facts } = panel;
   const when = task?.dueAt.toLocaleString("en-GB", { timeZone: tz, weekday: "short", day: "numeric", month: "short", hour: "numeric", minute: "2-digit", hour12: true });
   const decide = task?.notes?.includes("Decide whether to stop");
@@ -34,7 +34,7 @@ export function NextMessage({ lead, panel, tz }: { lead: Lead; panel: Panel; tz:
         ? <Warn why="Messaging many new people in one day can get your WhatsApp number reported.">Daily limit reached ({panel.today.count} of {panel.today.limit}). Leave this one for tomorrow.</Warn>
         : <p className="sub">New people messaged today: {panel.today.count} of {panel.today.limit}</p>)}
       {panel.stop > 0 ? <Warn why={<>Another message could get your number reported. If they answer the call, log the result. If they wrote to you, add it under Conversation. Otherwise close the lead.</>}>No reply after {panel.stop} messages. Call instead.</Warn>
-      : <DraftBox key={draft?.id ?? "none"} leadId={lead.id} name={lead.name} recent={panel.recent} digits={normalizePhone(lead.phoneRaw)} canDraft={!profile.handoff}
+      : <DraftBox key={draft?.id ?? "none"} leadId={lead.id} name={lead.name} recent={panel.recent} digits={normalizePhone(lead.phoneRaw)} canDraft={!profile.handoff} autoDraft={autoDraft}
         draft={draft && { id: draft.id, text: draft.text, angle: draft.angle && ANGLE_LABEL[draft.angle as Angle], voice: draft.voice, needsAnswer: draft.needsAnswer }} />}
       {facts.live === 0 && <p className="sub">{facts.total ? "No confirmed offer fact fits this lead, so messages will not mention terms." : "There are no offer facts yet, so messages will not mention terms."} <Link href="/settings/offer">Open offer facts</Link></p>}
     </section>

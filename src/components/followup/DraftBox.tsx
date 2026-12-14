@@ -1,5 +1,5 @@
 "use client";
-import { useState, useSyncExternalStore } from "react";
+import { useEffect, useRef, useState, useSyncExternalStore, useTransition } from "react";
 import { MessageCircle, Mic, RefreshCw } from "lucide-react";
 import { ActionForm, Submit } from "@/components/ActionForm";
 import { CopyButton } from "@/components/CopyButton";
@@ -23,7 +23,9 @@ function useOpened(leadId: string) {
 }
 
 /** One message to check, change and send. Opening WhatsApp proves nothing, so the person is asked afterwards whether it went out. */
-export function DraftBox({ leadId, name, recent, digits, draft, canDraft }: {
+export function DraftBox({ leadId, name, recent, digits, draft, canDraft, autoDraft = false }: {
+  /** Write the first draft as soon as this shows (the send queue), so the person only has to read and send. */
+  autoDraft?: boolean;
   /** What this person sent to other leads lately. */
   recent: { text: string; name: string }[];
   leadId: string; name: string; digits: string | null; canDraft: boolean;
@@ -34,6 +36,15 @@ export function DraftBox({ leadId, name, recent, digits, draft, canDraft }: {
   const [opened, setOpened] = useOpened(leadId);
   const hid = <input type="hidden" name="leadId" value={leadId} />;
   const ready = text.trim();
+  const [drafting, startDraft] = useTransition();
+  const [autoErr, setAutoErr] = useState<string | null>(null);
+  const asked = useRef(false);
+  useEffect(() => {
+    if (!autoDraft || draft || !canDraft || asked.current) return;
+    asked.current = true;
+    const fd = new FormData(); fd.set("leadId", leadId);
+    startDraft(async () => { const r = await draftAction({}, fd); if (r?.error) setAutoErr(r.error); });
+  }, [autoDraft, draft, canDraft, leadId]);
 
   if (opened !== null) return (
     <ActionForm action={sentAction} className="panel-in" onOk={() => { setOpened(null); setOwn(false); }}>
@@ -51,6 +62,8 @@ export function DraftBox({ leadId, name, recent, digits, draft, canDraft }: {
   const twin = writing && ready ? recent.find((r) => nearlySame({ text: ready, name }, r)) : undefined;
   return (
     <div className="panel-in">
+      {drafting && <p className="sub" role="status">Writing a message…</p>}
+      {autoErr && <p className="err" role="alert">{autoErr}</p>}
       {draft?.needsAnswer && <p className="jreview" role="note"><b>They asked something the offer facts do not cover:</b> {draft.needsAnswer} Add the answer yourself.</p>}
       {writing && (
         <label className="field"><span>{draft?.angle ? `Message: ${draft.angle}` : "Message"}</span>

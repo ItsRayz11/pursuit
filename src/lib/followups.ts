@@ -117,3 +117,15 @@ export async function missedHistory(c: Ctx) {
   return db.select({ ownerId: T.ownerId, missed: sql<number>`count(*)::int` })
     .from(T).where(and(eq(T.workspaceId, c.workspaceId), sql`${T.firstMissedAt} is not null`)).groupBy(T.ownerId);
 }
+
+/**
+ * The WhatsApp send queue: your own open leads with a phone and a follow-up due by the end of today, oldest first.
+ * Recording a message plans the next follow-up, so a sent lead leaves the queue by itself.
+ */
+export async function sendQueue(c: Ctx) {
+  return db.select({ leadId: L.id, dueAt: T.dueAt })
+    .from(L).innerJoin(T, and(eq(T.leadId, L.id), eq(T.status, "pending")))
+    .where(and(scope(c), isNull(L.closedAt), eq(L.ownerId, c.memberId), sql`${L.phoneRaw} is not null and ${L.phoneRaw} <> ''`,
+      sql`${localDay(T.dueAt, c.tz)} <= ${todayDay(c.tz)}`))
+    .orderBy(asc(T.dueAt)).limit(200);
+}

@@ -1,5 +1,6 @@
 import Link from "next/link";
 import { Tip } from "@/components/Tip";
+import { MessageCircle } from "lucide-react";
 import { and, eq } from "drizzle-orm";
 import { db, schema } from "@/db";
 import { canManage, canWrite, requireCtx } from "@/lib/session";
@@ -56,7 +57,8 @@ export default async function FollowUps({ searchParams }: { searchParams: Promis
       <header className="top"><div><div className="top-title"><h1>Follow-ups</h1><Tip>Overdue tasks stay here until someone resolves them.</Tip></div>
         {today && (today.count >= today.limit
           ? <Warn why="Messaging many new people in one day can get your WhatsApp number reported.">Daily limit reached ({today.count} of {today.limit}). Continue tomorrow.</Warn>
-          : <p>New people messaged today: {today.count} of {today.limit}</p>)}</div></header>
+          : <p>New people messaged today: {today.count} of {today.limit}</p>)}</div>
+        {today && <div className="acts"><Link className="btn add" href="/followups/send"><MessageCircle size={18} aria-hidden="true" />Send queue</Link></div>}</header>
       <section className="panel glass">
         <div className="seg" role="tablist" aria-label="Follow-up views">
           {views.map((v) => (
