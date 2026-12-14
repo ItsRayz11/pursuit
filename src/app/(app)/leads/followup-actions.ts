@@ -8,6 +8,7 @@ import { NOWS, STAGES } from "@/lib/journey";
 import { confirmConversation, deleteConversation, saveConversation, writeDraft } from "@/lib/followup/service";
 import { pushLeadNow } from "@/lib/sheetwrite";
 import { sendFromPursuit } from "@/lib/whatsapp/send";
+import { errLine } from "@/lib/log-error";
 import type { R } from "../actions";
 
 const uuid = z.string().uuid();
@@ -15,7 +16,7 @@ const req = z.string().min(8).max(80);
 const opt = (n: number) => z.string().trim().max(n).optional().transform((v) => v || null);
 const fail = (e: unknown): R => {
   if (e instanceof EngineError) return { error: e.message };
-  console.error("follow-up", e instanceof Error ? e.message.split(/\r?\nparams:/)[0].slice(0, 200) : "failed"); // a failed query lists its values: never log the conversation itself
+  console.error("follow-up", errLine(e)); // a failed query lists its values: never log the conversation itself
   return { error: "Something went wrong. Nothing was changed. Try again." };
 };
 const done = (message: string): R => { revalidatePath("/", "layout"); return { ok: true, message }; };
@@ -96,11 +97,11 @@ export async function sendNowAction(_p: R, fd: FormData): Promise<R> {
   const params = Object.keys(o).filter((k) => /^p\d+$/.test(k)).sort((a, b) => Number(a.slice(1)) - Number(b.slice(1))).map((k) => o[k]);
   try {
     const c = await requireCtx();
-    await sendFromPursuit(c, {
+    const s = await sendFromPursuit(c, {
       leadId: p.data.leadId, text: p.data.text, draftId: p.data.draftId || null,
       template: p.data.tname ? { name: p.data.tname, language: p.data.tlang ?? "", params } : undefined,
     });
     after(() => pushLeadNow(p.data.leadId));
-    return done("Sent from your WhatsApp number.");
+    return done(s.recorded ? "Sent from your WhatsApp number." : "Sent, but Pursuit could not record it. Do not send again: press Yes, sent with the same text.");
   } catch (e) { return fail(e); }
 }

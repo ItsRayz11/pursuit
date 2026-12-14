@@ -9,6 +9,7 @@ import { isCardFlow } from "@/lib/journey-db";
 import type { Ctx } from "@/lib/session";
 import { callName } from "@/lib/followup/redact";
 import { workspaceSettings } from "@/lib/workspace-settings";
+import { errLine } from "@/lib/log-error";
 import { sendTemplate, sendText, type Template } from "./graph";
 
 const N = schema.waNumber, W = schema.waMessage, L = schema.lead;
@@ -49,10 +50,14 @@ export async function sendInfo(c: Ctx, lead: { id: string; name: string }): Prom
   };
 }
 
-const friendly = (e: { error: string; code?: number }) =>
+export const friendly = (e: { error: string; code?: number }) =>
   e.code === 131047 ? "More than 24 hours since they wrote, so Meta only delivers a template now."
   : e.code === 131026 ? "Meta could not deliver to this number. It may not be on WhatsApp."
   : e.code === 190 ? "The saved token has expired. An admin needs to connect the number again."
+  : e.code === 131056 || e.code === 130429 || e.code === 80007 ? "Meta says too many messages too fast. Wait a few minutes."
+  : e.code === 132000 || e.code === 132001 || e.code === 132007 ? "Meta did not accept this template (missing, changed or paused). Refresh templates in Settings."
+  : e.code === 133010 ? "This number is not registered with Meta's WhatsApp API yet."
+  : e.code === 131042 ? "Meta has a payment problem on the business account. Check billing in Meta."
   : e.error;
 
 /**
@@ -101,10 +106,22 @@ export async function sendFromPursuit(c: Ctx, i: { leadId: string; text?: string
     slot = await take(text, "text");
     r = await sendText(n.phoneNumberId, token, lead.phoneNorm, text);
   }
-  if (!r.ok) { await db.delete(W).where(eq(W.id, slot)); throw new EngineError(friendly(r)); }
-  await db.update(W).set({ waId: r.id, status: "sent", at: new Date() }).where(eq(W.id, slot));
-  // Already sent: a problem recording it must not make the person send it again.
-  try { await recordSent(c, { leadId: lead.id, requestId: `wa:${r.id}`, text, draftId: i.draftId ?? null }); }
-  catch (e) { if (!(e instanceof EngineError)) console.error("whatsapp record", e instanceof Error ? e.message.slice(0, 200) : "failed"); }
-  return { id: r.id };
+  if (!r.ok && r.unknown) {
+    // It may have gone out: keep its place in today's count and say so, rather than invite a second (billed) copy.
+    await db.update(W).set({ status: "unknown" }).where(eq(W.id, slot)).catch(() => undefined);
+    throw new EngineError("Meta did not confirm in time. It may have been sent: check WhatsApp before sending again.");
+  }
+  if (!r.ok) {
+    await db.delete(W).where(eq(W.id, slot));
+    // An expired or revoked token will fail every send: take the number out until an admin connects it again.
+    if (r.code === 190) await db.update(N).set({ status: "disconnected", disconnectedAt: new Date(), tokenEnc: null }).where(eq(N.id, n.id));
+    throw new EngineError(friendly(r));
+  }
+  // Already sent: a problem recording it must not make the person send it again, but they need to know.
+  let recorded = true;
+  try {
+    await db.update(W).set({ waId: r.id, status: "sent", at: new Date() }).where(eq(W.id, slot));
+    await recordSent(c, { leadId: lead.id, requestId: `wa:${r.id}`, text, draftId: i.draftId ?? null });
+  } catch (e) { recorded = false; console.error("whatsapp record", e instanceof EngineError ? e.message : errLine(e)); }
+  return { id: r.id, recorded };
 }

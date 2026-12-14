@@ -80,7 +80,7 @@ export function DraftBox({ leadId, name, recent, digits, draft, canDraft, autoDr
       {twin && <Warn why="Sending the same text to many people can get your number reported.">Almost the same as your message to {twin.name}. Reword it.</Warn>}
       <div className="acts">
         {writing && digits && direct && (
-          <ActionForm action={sendNowAction} onOk={() => { setOwn(false); setText(""); setNotice("Sent from your WhatsApp number."); }}>
+          <ActionForm action={sendNowAction} onOk={(r) => { setOwn(false); setText(""); setNotice(r.message ?? "Sent from your WhatsApp number."); }}>
             {hid}<input type="hidden" name="draftId" value={draft?.id ?? ""} /><input type="hidden" name="text" value={ready} />
             <Submit className="chip primary" pendingText="Sending"><Send size={16} aria-hidden />Send now</Submit>
           </ActionForm>
@@ -99,8 +99,9 @@ export function DraftBox({ leadId, name, recent, digits, draft, canDraft, autoDr
         {!writing && <button type="button" className="chip" onClick={() => setOwn(true)}>Write it myself</button>}
       </div>
       {writing && !digits && <p className="sub">No phone number. Add one under Details.</p>}
-      {send?.window && digits && <p className="sub">Send now goes from your number through Meta, which bills each message. {send.left} of {send.cap} left today.</p>}
-      {send && !send.window && digits && <TemplateSend key={send.templates.map((x) => `${x.name}:${x.language}:${x.params}`).join("|")} leadId={leadId} send={send} />}
+      {send && digits && send.left <= 0 && <p className="sub">You used all {send.cap} of today’s messages from Pursuit. Open in WhatsApp still works.</p>}
+      {send?.window && digits && send.left > 0 && <p className="sub">Send now goes from your number through Meta, which bills each message. {send.left} of {send.cap} left today.</p>}
+      {send && !send.window && digits && send.left > 0 && <TemplateSend key={send.templates.map((x) => `${x.name}:${x.language}:${x.params}`).join("|")} leadId={leadId} send={send} />}
       {draft?.voice && (
         <details className="reveal"><summary><Mic size={16} aria-hidden />Record it yourself</summary>
           <p>{draft.voice}</p>

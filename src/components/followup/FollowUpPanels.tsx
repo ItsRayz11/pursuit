@@ -22,12 +22,13 @@ const PREFERS = { text: "Text", voice: "Voice notes", call: "Calls" } as const;
 
 /** When to write next, why, and one message to check and send. */
 export function NextMessage({ lead, panel, tz, autoDraft = false, send = null }: { lead: Lead; panel: Panel; tz: string; autoDraft?: boolean; send?: SendInfo | null }) {
+  // The send queue keeps its own fold state: folding this box on a lead page must not hide the queue's main content.
   const { draft, task, profile, facts } = panel;
   const when = task?.dueAt.toLocaleString("en-GB", { timeZone: tz, weekday: "short", day: "numeric", month: "short", hour: "numeric", minute: "2-digit", hour12: true });
   const decide = task?.notes?.includes("Decide whether to stop");
   return (
     <section className="panel glass" id="next" data-collapsible>
-      <div className="panel-head" data-keep><h2>Next message</h2><div className="acts"><RescheduleButton leadId={lead.id} name={lead.name} label="Snooze" /><CollapseButton id="lead-next" label="next message" /></div></div>
+      <div className="panel-head" data-keep><h2>Next message</h2><div className="acts"><RescheduleButton leadId={lead.id} name={lead.name} label="Snooze" /><CollapseButton id={autoDraft ? "sendq-next" : "lead-next"} label="next message" /></div></div>
       <p className="why">{when ? <><b>{when}</b>{task?.notes ? ` · ${task.notes}` : ""}</> : "Nothing is planned yet. Send a message or add a conversation, and the next one is planned for you."}</p>
       {decide && <p className="sub title-tip">Stop or send one more? <Tip>To stop, set Now to “Said no” or “Not a fit” under Journey. To keep going, send one more message.</Tip></p>}
       {profile.handoff && <p className="jreview" role="note"><b>Answer this one yourself:</b> {profile.handoff}</p>}

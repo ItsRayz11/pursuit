@@ -7,6 +7,7 @@ import { notify } from "@/lib/notify";
 import { isCardFlow } from "@/lib/journey-db";
 import type { Ctx } from "@/lib/session";
 import { nearlySame } from "@/lib/followup/similar";
+import { errLine } from "@/lib/log-error";
 import { isStop, type WaEvent } from "./webhook";
 
 const N = schema.waNumber, W = schema.waMessage, L = schema.lead;
@@ -37,7 +38,8 @@ async function leadFor(workspaceId: string, digits: string) {
   return l ?? null;
 }
 
-const quiet = (e: unknown) => { if (!(e instanceof EngineError)) throw e; };
+/** The engine refusing (lead closed, follow-ups off) is normal here; anything else is a real failure. */
+const quiet = (e: unknown) => { if (!(e instanceof EngineError)) throw e; console.warn("whatsapp skip:", e.message); };
 
 /**
  * Applies Meta's events. Every step is safe to repeat: a message is stored once (by Meta's id), and the lead
@@ -60,38 +62,66 @@ export async function handleEvents(events: WaEvent[]): Promise<{ stored: number 
   const setupOf = async (n: NumberRow) => {
     if (!ctxs.has(n.id)) {
       const [ws] = await db.select({ s: schema.workspace.settings }).from(schema.workspace).where(eq(schema.workspace.id, n.workspaceId));
-      ctxs.set(n.id, { ctx: await ctxFor(n), flow: isCardFlow(ws?.s) });
+      const ctx = await ctxFor(n);
+      // The number's owner left the workspace: messages are still stored, but follow-up changes need a teammate.
+      if (!ctx) console.warn("whatsapp: number has no active member, follow-up changes skipped", n.id);
+      ctxs.set(n.id, { ctx, flow: isCardFlow(ws?.s) });
     }
     return ctxs.get(n.id)!;
   };
   let stored = 0;
+  let failed = 0;
+  // One event that keeps failing must not hold back the others: each runs on its own, and a failure is reported at the
+  // end so Meta retries the batch (the events that worked skip what they already did).
   for (const ev of events) {
+    try { stored += await one(ev); }
+    catch (e) { failed++; console.error("whatsapp event", ev.kind, "waId" in ev ? ev.waId : "", errLine(e)); }
+  }
+  if (failed) throw new Error(`${failed} of ${events.length} WhatsApp events failed`);
+  return { stored };
+
+  async function one(ev: WaEvent): Promise<number> {
+    let stored = 0;
     if (ev.kind === "removed") {
-      await db.update(N).set({ status: "disconnected", disconnectedAt: new Date(), tokenEnc: null }).where(and(eq(N.wabaId, ev.wabaId), eq(N.status, "connected")));
-      continue;
+      const gone = await db.update(N).set({ status: "disconnected", disconnectedAt: new Date(), tokenEnc: null })
+        .where(and(eq(N.wabaId, ev.wabaId), eq(N.status, "connected"))).returning({ id: N.id, workspaceId: N.workspaceId, memberId: N.memberId, display: N.display });
+      for (const g of gone) await dbTx.transaction((tx) => notify(tx, {
+        workspaceId: g.workspaceId, memberId: g.memberId, kind: "whatsapp", title: "WhatsApp number disconnected",
+        body: `Meta removed Pursuit's access to ${g.display ?? "your number"}. Messages stop arriving until an admin connects it again.`, dedupeKey: `wa-removed:${g.id}:${Date.now() >> 16}`,
+      }));
+      return stored;
     }
     const n = await numberOf(ev.phoneNumberId);
-    if (!n) continue;
+    if (!n) return stored;
     if (ev.kind === "status") {
       // Updates can arrive out of order: never move "read" back to "delivered". A failure always wins.
       const order = ["sent", "delivered", "read"];
       const lower = order.slice(0, Math.max(order.indexOf(ev.status), 0));
-      await db.update(W).set({ status: ev.status, error: ev.error }).where(and(eq(W.waId, ev.waId), eq(W.numberId, n.id),
-        ev.status === "failed" ? undefined : sql`coalesce(${W.status}, 'sent') <> 'failed' and coalesce(${W.status}, 'sent') in ${lower.length ? sql`(${sql.join(lower.map((x) => sql`${x}`), sql`, `)})` : sql`('')`}`));
-      continue;
+      const [hit] = await db.update(W).set({ status: ev.status, error: ev.error }).where(and(eq(W.waId, ev.waId), eq(W.numberId, n.id),
+        ev.status === "failed" ? sql`coalesce(${W.status}, 'sent') <> 'failed'` : sql`coalesce(${W.status}, 'sent') <> 'failed' and coalesce(${W.status}, 'sent') in ${lower.length ? sql`(${sql.join(lower.map((x) => sql`${x}`), sql`, `)})` : sql`('')`}`))
+        .returning({ leadId: W.leadId, source: W.source });
+      // Meta accepts most sends and reports a failure later: tell whoever sent it from Pursuit, since it was already counted as sent.
+      if (ev.status === "failed" && hit?.source === "pursuit") {
+        const [l] = await db.select({ name: L.name }).from(L).where(eq(L.id, hit.leadId));
+        await dbTx.transaction((tx) => notify(tx, {
+          workspaceId: n.workspaceId, memberId: n.memberId, kind: "whatsapp", title: `Not delivered to ${l?.name ?? "a lead"}`,
+          body: (ev.error ?? "Meta could not deliver the message.").slice(0, 140), leadId: hit.leadId, dedupeKey: `wa-fail:${ev.waId}`,
+        }));
+      }
+      return stored;
     }
     const lead = await leadOf(n.workspaceId, ev.peer);
-    if (!lead) continue; // not a lead: nothing is kept
+    if (!lead) return stored; // not a lead: nothing is kept
     const [row] = await db.insert(W).values({
       workspaceId: n.workspaceId, leadId: lead.id, numberId: n.id, waId: ev.waId, direction: ev.kind, type: ev.type, text: ev.text,
       status: ev.kind === "out" ? "sent" : null, at: ev.at, source: ev.history ? "history" : "live",
     }).onConflictDoNothing().returning({ id: W.id });
     if (row) stored++;
     if (ev.history) {
-      if (!row) continue; // seen before
+      if (!row) return stored; // seen before
       // Past chats only fill in the thread and the last reply time: no alerts, no new plan for messages from months ago.
       if (ev.kind === "in") await db.update(L).set({ lastReplyAt: ev.at }).where(and(eq(L.id, lead.id), sql`(${L.lastReplyAt} is null or ${L.lastReplyAt} < ${ev.at})`));
-      continue;
+      return stored;
     }
 
     const { ctx, flow } = await setupOf(n);
@@ -128,6 +158,6 @@ export async function handleEvents(events: WaEvent[]): Promise<{ stored: number 
         await recordSent(ctx, { leadId: lead.id, requestId: `wa:${ev.waId}`, text: shown, draftId: match ? draft.id : null }).catch(quiet);
       }
     }
+    return stored;
   }
-  return { stored };
 }

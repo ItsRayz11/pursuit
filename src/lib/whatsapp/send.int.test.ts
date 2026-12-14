@@ -175,4 +175,25 @@ d("WhatsApp sending (database)", () => {
     await inbox.handleEvents([{ kind: "in", phoneNumberId: pid, peer: l.phoneNorm!, waId, at: new Date(), type: "text", text: "Jawab" }]);
     expect(await db.select().from(schema.notification).where(orm.eq(schema.notification.leadId, l.id))).toHaveLength(1);
   });
+
+  it("a send Meta later reports failed alerts the sender; a timeout keeps its place and says check first", async () => {
+    const l = await mk();
+    await wrote(l, "hi");
+    await db.update(schema.workspace).set({ settings: { milestones: true, waDailyCap: 1000 } }).where(orm.eq(schema.workspace.id, ctx.workspaceId));
+    const { id } = await send.sendFromPursuit(ctx, { leadId: l.id, text: "will fail later" });
+    await inbox.handleEvents([{ kind: "status", phoneNumberId: pid, waId: id, status: "failed", error: "Message undeliverable" }]);
+    const alerts = await db.select().from(schema.notification).where(orm.and(orm.eq(schema.notification.leadId, l.id), orm.eq(schema.notification.kind, "whatsapp")));
+    expect(alerts.map((a) => a.title)).toEqual(["Not delivered to Muhammad Imran"]);
+    meta = () => { throw Object.assign(new Error("timeout"), { name: "TimeoutError" }); };
+    await expect(send.sendFromPursuit(ctx, { leadId: l.id, text: "slow" })).rejects.toThrow(/may have been sent/);
+    const [row] = await db.select().from(schema.waMessage).where(orm.and(orm.eq(schema.waMessage.leadId, l.id), orm.eq(schema.waMessage.text, "slow")));
+    expect(row.status).toBe("unknown");
+  });
+
+  it("one broken event does not stop the rest of the batch", async () => {
+    const a = await mk(), b = await mk();
+    const bad = { kind: "in", phoneNumberId: pid, peer: a.phoneNorm!, waId: `wamid.bad.${Math.random()}`, at: new Date("invalid"), type: "text", text: "x" } as const;
+    await expect(inbox.handleEvents([bad, { kind: "in", phoneNumberId: pid, peer: b.phoneNorm!, waId: `wamid.ok.${Math.random()}`, at: new Date(), type: "text", text: "ok" }])).rejects.toThrow(/1 of 2/);
+    expect(await db.select().from(schema.waMessage).where(orm.eq(schema.waMessage.leadId, b.id))).toHaveLength(1);
+  });
 });

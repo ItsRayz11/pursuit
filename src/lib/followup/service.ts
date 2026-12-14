@@ -116,7 +116,9 @@ async function contextOf(c: Ctx, l: LeadRow, now: Date) {
     db.select({ text: C.text }).from(C).where(and(eq(C.leadId, l.id), eq(C.status, "confirmed"))).orderBy(desc(C.createdAt)).limit(3),
     db.select().from(M).where(and(eq(M.leadId, l.id), eq(M.status, "sent"))).orderBy(desc(M.sentAt)).limit(12),
     db.select({ direction: schema.waMessage.direction, text: schema.waMessage.text, type: schema.waMessage.type, at: schema.waMessage.at })
-      .from(schema.waMessage).where(eq(schema.waMessage.leadId, l.id)).orderBy(desc(schema.waMessage.at)).limit(20),
+      // Only messages Meta confirmed: a send still waiting or never confirmed may not have reached them.
+      .from(schema.waMessage).where(and(eq(schema.waMessage.leadId, l.id), sql`coalesce(${schema.waMessage.status}, '') not in ('sending', 'unknown', 'failed')`))
+      .orderBy(desc(schema.waMessage.at)).limit(20),
   ]);
   const pasted = convs.reverse().map((v) => { const p = readText(l, names, v.text, c.tz, now); return redact(transcript(p, v.text, c.tz, 4000), people(l, names, p)); });
   // The connected WhatsApp chat itself, newest last, in the same LEAD/US form and through the same privacy step.

@@ -13,7 +13,9 @@ export function WaThread({ rows, tz }: { rows: Msg[]; tz: string }) {
         {[...rows].reverse().map((m) => (
           <li key={m.id} className={`wa-msg ${m.direction === "in" ? "in" : "out"}`}>
             <span className="wa-text">{m.text ?? <i>{m.type === "audio" ? "Voice note" : m.type === "image" ? "Photo" : m.type === "video" ? "Video" : m.type === "document" ? "File" : "Message"}</i>}</span>
-            <span className="wa-meta">{fmt(m.at)}{m.direction === "out" && m.status === "failed" ? ` · Not delivered${m.error ? `: ${m.error}` : ""}` : m.direction === "out" && m.status === "read" ? " · Read" : ""}</span>
+            <span className="wa-meta">{fmt(m.at)}{m.direction !== "out" ? "" : m.status === "failed" ? ` · Not delivered${m.error ? `: ${m.error}` : ""}`
+              : m.status === "read" ? " · Read"
+              : m.status === "unknown" || m.status === "sending" ? " · Not confirmed by Meta yet" : ""}</span>
           </li>
         ))}
       </ol>

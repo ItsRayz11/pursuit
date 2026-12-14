@@ -13,7 +13,7 @@ export function ActionForm({
   action, children, className, resetOnOk = false, onOk,
 }: {
   action: (prev: R, fd: FormData) => Promise<R>;
-  children: React.ReactNode; className?: string; resetOnOk?: boolean; onOk?: () => void;
+  children: React.ReactNode; className?: string; resetOnOk?: boolean; onOk?: (r: NonNullable<R>) => void;
 }) {
   const ref = useRef<HTMLFormElement>(null);
   const sent = useRef<FormData | null>(null);
@@ -28,7 +28,7 @@ export function ActionForm({
     if (r?.ok) {
       reqId.current = rid();
       if (resetOnOk) ref.current?.reset();
-      onOk?.();
+      onOk?.(r);
     }
     return r;
   }, undefined);

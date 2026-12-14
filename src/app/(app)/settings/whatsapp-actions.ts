@@ -81,9 +81,10 @@ export async function embeddedSignupAction(i: { code: string; phoneNumberId: str
   const r = await saveNumber(c, { phoneNumberId: p.data.phoneNumberId, wabaId: p.data.wabaId, display: null, memberId: p.data.phoneOf, token: t.token });
   if (!r?.ok) return r ?? { error: "Could not save the number." };
   const [contacts, history] = await Promise.all([startSync(p.data.phoneNumberId, t.token, "smb_app_state_sync"), startSync(p.data.phoneNumberId, t.token, "history")]);
-  void contacts;
+  if (!history.ok || !contacts.ok) console.error("whatsapp sync", `history ${history.ok ? "ok" : `${history.code ?? ""} ${history.error}`}`, `contacts ${contacts.ok ? "ok" : `${contacts.code ?? ""} ${contacts.error}`}`);
   revalidatePath("/settings");
-  return { ok: true, history: history.ok, message: history.ok ? "Connected. Past chats with leads are being imported." : "Connected. Meta did not start the chat import, so only new messages will show." };
+  return { ok: true, history: history.ok, message: history.ok ? "Connected. Past chats with leads are being imported."
+    : `Connected. Meta did not start the chat import (${history.error}), so only new messages will show. Meta allows the import only in the first 24 hours after signup.` };
 }
 
 /** Copies the approved templates from Meta, so sending outside the 24 hours never waits on Meta while a page loads. */

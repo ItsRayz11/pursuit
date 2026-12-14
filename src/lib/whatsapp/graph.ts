@@ -6,7 +6,8 @@ const ver = () => process.env.WHATSAPP_GRAPH_VERSION || "v27.0";
 const url = (path: string) => `${base()}/${ver()}/${path}`;
 const DIGITS = /^\d{5,30}$/;
 
-type Fail = { ok: false; error: string; code?: number };
+/** `unknown`: Meta did not answer a send in time (or answered without an id), so the message may have gone out. */
+type Fail = { ok: false; error: string; code?: number; unknown?: boolean };
 type Json = Record<string, unknown>;
 
 async function call(path: string, token: string, init: { method?: "GET" | "POST"; body?: Json } = {}): Promise<{ ok: true; body: Json } | Fail> {
@@ -21,7 +22,9 @@ async function call(path: string, token: string, init: { method?: "GET" | "POST"
     const err = (body.error ?? {}) as { message?: unknown; code?: unknown; error_user_msg?: unknown };
     const msg = typeof err.error_user_msg === "string" ? err.error_user_msg : typeof err.message === "string" ? err.message : `Meta answered ${res.status}`;
     return { ok: false, error: msg.slice(0, 300), code: typeof err.code === "number" ? err.code : undefined };
-  } catch {
+  } catch (e) {
+    // A send that timed out may still have reached Meta: saying "try again" would send it twice.
+    if (init.method === "POST" && e instanceof Error && e.name === "TimeoutError") return { ok: false, error: "Meta did not answer in time.", unknown: true };
     return { ok: false, error: "Could not reach Meta. Try again." };
   }
 }
@@ -33,6 +36,9 @@ async function call(path: string, token: string, init: { method?: "GET" | "POST"
 export async function checkNumber(phoneNumberId: string, token: string): Promise<{ ok: true; display: string | null } | Fail> {
   if (!DIGITS.test(phoneNumberId)) return { ok: false, error: "Use the number ID Meta shows: digits only." };
   const r = await call(`${phoneNumberId}?fields=display_phone_number`, token);
+  // Say why when it is the token or the connection; any other refusal means the number is not this token's.
+  if (!r.ok && r.code === 190) return { ok: false, error: "That token has expired or was revoked. Make a new one in Meta.", code: 190 };
+  if (!r.ok && r.code === undefined && r.error.startsWith("Could not reach")) return r;
   if (!r.ok || String(r.body.id ?? "") !== phoneNumberId) {
     return { ok: false, error: "Meta did not confirm this number for that token. Check the Phone number ID, and that the token has WhatsApp access to it." };
   }
@@ -46,8 +52,10 @@ export async function exchangeCode(code: string): Promise<{ ok: true; token: str
   try {
     const q = new URLSearchParams({ client_id: id, client_secret: secret, code });
     const res = await fetch(`${url("oauth/access_token")}?${q}`, { cache: "no-store", signal: AbortSignal.timeout(10_000) });
-    const body = (await res.json().catch(() => ({}))) as { access_token?: unknown };
-    return res.ok && typeof body.access_token === "string" ? { ok: true, token: body.access_token } : { ok: false, error: "Meta refused the signup code. Run the signup again." };
+    const body = (await res.json().catch(() => ({}))) as { access_token?: unknown; error?: { message?: unknown } };
+    if (res.ok && typeof body.access_token === "string") return { ok: true, token: body.access_token };
+    const why = typeof body.error?.message === "string" ? ` (${body.error.message.slice(0, 200)})` : "";
+    return { ok: false, error: `Meta refused the signup code${why}. Codes last 5 minutes: run the signup again.` };
   } catch {
     return { ok: false, error: "Could not reach Meta. Try again." };
   }
@@ -67,7 +75,7 @@ export async function startSync(phoneNumberId: string, token: string, type: "his
 const sentId = (r: { ok: true; body: Json } | Fail): { ok: true; id: string } | Fail => {
   if (!r.ok) return r;
   const id = (r.body.messages as { id?: unknown }[] | undefined)?.[0]?.id;
-  return typeof id === "string" ? { ok: true, id } : { ok: false, error: "Meta did not return a message id." };
+  return typeof id === "string" ? { ok: true, id } : { ok: false, error: "Meta did not return a message id.", unknown: true };
 };
 
 /** A normal message. Meta only delivers it while the 24 hours since the lead's last message are running. */

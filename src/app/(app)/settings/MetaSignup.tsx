@@ -35,14 +35,16 @@ export function MetaSignup({ appId, configId, version, members, me }: { appId: s
     if (!phone) { setMsg({ ok: false, text: "Meta did not say which number. Connect it with the form below instead." }); return; }
     got.current = {};
     start(async () => {
-      const r = await embeddedSignupAction({ code, phoneNumberId: phone, wabaId: waba, phoneOf: member });
-      setMsg({ ok: Boolean(r?.ok), text: r?.message ?? r?.error ?? "Done." });
+      try {
+        const r = await embeddedSignupAction({ code, phoneNumberId: phone, wabaId: waba, phoneOf: member });
+        setMsg({ ok: Boolean(r?.ok), text: r?.message ?? r?.error ?? "Done." });
+      } catch { setMsg({ ok: false, text: "The server could not finish the connection. Try again in a minute." }); }
     });
   };
 
   useEffect(() => {
     const on = (e: MessageEvent) => {
-      if (!/(^|\.)facebook\.com$/.test(new URL(e.origin).hostname)) return;
+      if (!/^https:\/\/([a-z0-9-]+\.)*facebook\.com$/.test(e.origin)) return;
       let d: { type?: string; event?: string; data?: Record<string, string> };
       try { d = typeof e.data === "string" ? JSON.parse(e.data) : e.data; } catch { return; }
       if (d?.type !== "WA_EMBEDDED_SIGNUP") return;
@@ -59,7 +61,12 @@ export function MetaSignup({ appId, configId, version, members, me }: { appId: s
     setMsg(null); got.current = {};
     try {
       const fb = await loadSdk(appId, version);
-      fb.login((r) => { if (r.authResponse?.code) { got.current.code = r.authResponse.code; finish(); } }, {
+      fb.login((r) => {
+        if (!r.authResponse?.code) { setMsg({ ok: false, text: "Signup closed before the end. Nothing was connected." }); return; }
+        got.current.code = r.authResponse.code; finish();
+        // The number normally arrives with the code; if Meta never sends it, say so instead of waiting silently.
+        setTimeout(() => { if (got.current.code) { got.current = {}; setMsg({ ok: false, text: "Meta did not say which number was picked. Run the signup again, or connect it with the form below." }); } }, 15_000);
+      }, {
         config_id: configId, response_type: "code", override_default_response_type: true,
         extras: { setup: {}, featureType: "whatsapp_business_app_onboarding", sessionInfoVersion: "3" },
       });

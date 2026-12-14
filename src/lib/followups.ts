@@ -123,10 +123,12 @@ export async function missedHistory(c: Ctx) {
  * Recording a message plans the next follow-up, so a sent lead leaves the queue by itself.
  */
 export async function sendQueue(c: Ctx) {
-  return db.select({ leadId: L.id, dueAt: T.dueAt, replied: sql<boolean>`${L.nowState} = 'your_turn' and ${L.lastReplyAt} is not null`.as("replied") })
+  // Replied: they wrote in the last 14 days and nothing went to them since. Not just "Your turn", which new leads start on.
+  const replied = sql<boolean>`coalesce(${L.nowState} = 'your_turn' and ${L.lastReplyAt} > now() - interval '14 days' and ${L.lastReplyAt} > coalesce(${L.lastContactedAt}, '-infinity'::timestamptz), false)`;
+  return db.select({ leadId: L.id, dueAt: T.dueAt, replied: replied.as("replied") })
     .from(L).innerJoin(T, and(eq(T.leadId, L.id), eq(T.status, "pending")))
-    .where(and(scope(c), isNull(L.closedAt), eq(L.ownerId, c.memberId), sql`${L.phoneRaw} is not null and ${L.phoneRaw} <> ''`,
+    .where(and(scope(c), isNull(L.closedAt), eq(L.ownerId, c.memberId), sql`${L.phoneNorm} is not null`,
       sql`${localDay(T.dueAt, c.tz)} <= ${todayDay(c.tz)}`))
     // People who wrote back come first: they are waiting, and the 24 hours for a normal message are running.
-    .orderBy(sql`${L.nowState} = 'your_turn' and ${L.lastReplyAt} is not null desc`, asc(T.dueAt)).limit(200);
+    .orderBy(sql`${replied} desc`, asc(T.dueAt)).limit(200);
 }
