@@ -43,6 +43,17 @@ describe("parseWebhook", () => {
     expect(ev).toEqual([{ kind: "out", phoneNumberId: "555", peer: "923001234567", waId: "wamid.E", at: new Date(1739321024000), type: "text", text: "Ji, link bhej raha hoon" }]);
   });
 
+  it("reads the imported chat history, both directions, as history", () => {
+    const ev = parseWebhook(wrap("history", { metadata: meta, history: [{ metadata: { phase: 0, chunk_order: 1, progress: 100 }, threads: [{ id: "923001234567", messages: [
+      { from: "923001234567", id: "h1", timestamp: "1700000000", type: "text", text: { body: "Card chahiye" }, history_context: { status: "read" } },
+      { from: "923000000000", id: "h2", timestamp: "1700000100", type: "text", text: { body: "Ji zaroor" }, history_context: { status: "read" } },
+      { from: "923001234567", id: "h3", timestamp: "1700000200", type: "media_placeholder" },
+    ] }] }] }));
+    expect(ev.map((e) => e.kind === "in" || e.kind === "out" ? [e.kind, e.peer, e.text, e.history] : [])).toEqual([
+      ["in", "923001234567", "Card chahiye", true], ["out", "923001234567", "Ji zaroor", true],
+    ]);
+  });
+
   it("notices a disconnected account and ignores everything else", () => {
     expect(parseWebhook(wrap("account_update", { event: "PARTNER_REMOVED", waba_info: { waba_id: "980" } }))).toEqual([{ kind: "removed", wabaId: "980" }]);
     expect(parseWebhook(wrap("account_update", { event: "PARTNER_ADDED", waba_info: { waba_id: "980" } }))).toEqual([]);

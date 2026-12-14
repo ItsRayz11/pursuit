@@ -1,4 +1,5 @@
 import "server-only";
+import { nearlySame } from "@/lib/followup/similar";
 import { and, count, eq, gt, isNull, max, sql } from "drizzle-orm";
 import { formatInTimeZone } from "date-fns-tz";
 import { schema } from "@/db";
@@ -646,11 +647,15 @@ export async function recordSent(ctx: Ctx, i: { leadId: string; requestId: strin
     const key = `sent:${i.requestId}`;
     if (await seen(tx, lead.id, key)) return { duplicate: true as const };
     // One message seen twice: by "Yes, sent" and by the WhatsApp connection (wa: request ids), in either order.
+    // Matched by text, also when it was edited a little in WhatsApp. Sent from Pursuit itself it is never the other copy.
     const recent = sql`now() - interval '2 hours'`;
-    const [same] = i.requestId.startsWith("wa:")
-      ? await tx.select({ id: M.id }).from(M).where(and(eq(M.leadId, lead.id), eq(M.status, "sent"), eq(M.text, text), sql`${M.sentAt} > ${recent}`)).limit(1)
-      : await tx.select({ id: schema.waMessage.id }).from(schema.waMessage).where(and(eq(schema.waMessage.leadId, lead.id), eq(schema.waMessage.direction, "out"), eq(schema.waMessage.text, text), sql`${schema.waMessage.at} > ${recent}`)).limit(1);
-    if (same) return { duplicate: true as const };
+    const wa = i.requestId.startsWith("wa:");
+    const [own] = wa ? await tx.select({ s: schema.waMessage.source }).from(schema.waMessage).where(eq(schema.waMessage.waId, i.requestId.slice(3))).limit(1) : [];
+    const others = own?.s === "pursuit" ? []
+      : wa ? await tx.select({ text: M.text }).from(M).where(and(eq(M.leadId, lead.id), eq(M.status, "sent"), sql`${M.sentAt} > ${recent}`)).limit(10)
+      : (await tx.select({ text: schema.waMessage.text }).from(schema.waMessage).where(and(eq(schema.waMessage.leadId, lead.id), eq(schema.waMessage.direction, "out"), eq(schema.waMessage.source, "live"), sql`${schema.waMessage.at} > ${recent}`)).limit(10))
+        .map((r) => ({ text: r.text ?? "" }));
+    if (others.some((o) => o.text.trim() === text || nearlySame({ text: o.text, name: lead.name }, { text, name: lead.name }))) return { duplicate: true as const };
     if (lead.closedAt) throw new EngineError("This lead is closed. Reopen it first.");
     if (lead.kind !== "client" || !(await cardFlowOf(tx, ctx.workspaceId))) throw new EngineError("Turn on activation milestones in Settings to use follow-up messages.");
     const now = new Date();

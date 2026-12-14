@@ -13,8 +13,9 @@ export function validSignature(raw: string, header: string | null, secret: strin
 
 /** What Pursuit needs from one webhook, flattened. Everything else Meta sends is ignored. */
 export type WaEvent =
-  | { kind: "in"; phoneNumberId: string; peer: string; waId: string; at: Date; type: string; text: string | null }
-  | { kind: "out"; phoneNumberId: string; peer: string; waId: string; at: Date; type: string; text: string | null }
+  /** history: a past chat from the phone app, imported once after connecting. It is stored, but changes nothing on the lead. */
+  | { kind: "in"; phoneNumberId: string; peer: string; waId: string; at: Date; type: string; text: string | null; history?: boolean }
+  | { kind: "out"; phoneNumberId: string; peer: string; waId: string; at: Date; type: string; text: string | null; history?: boolean }
   | { kind: "status"; phoneNumberId: string; waId: string; status: string; error: string | null }
   | { kind: "removed"; wabaId: string };
 
@@ -60,6 +61,17 @@ export function parseWebhook(body: unknown): WaEvent[] {
         if (!waId || !status) continue;
         const err = obj(arr(st.errors)[0]);
         out.push({ kind: "status", phoneNumberId, waId, status, error: status === "failed" ? (str(err.title) ?? str(err.message) ?? "Failed")?.slice(0, 200) ?? null : null });
+      }
+    } else if (c.field === "history") {
+      for (const h of arr(v.history)) for (const th of arr(obj(h).threads)) {
+        const t = obj(th), lead = str(t.id)?.replace(/\D/g, "");
+        if (!lead) continue;
+        for (const m of arr(t.messages)) {
+          const mo = obj(m), from = str(mo.from)?.replace(/\D/g, "");
+          const kind = from === lead ? "in" : "out";
+          const ev = message({ ...mo, to: lead, from: from ?? "" }, kind, phoneNumberId);
+          if (ev && (ev.kind === "in" || ev.kind === "out") && ev.type !== "media_placeholder") out.push({ ...ev, peer: lead, history: true });
+        }
       }
     } else if (c.field === "smb_message_echoes") {
       for (const m of arr(v.message_echoes)) { const ev = message(obj(m), "out", phoneNumberId); if (ev) out.push(ev); }

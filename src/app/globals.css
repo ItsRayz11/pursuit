@@ -457,3 +457,5 @@ a.chip.primary,a.btn{color:var(--accent-ink)}
 .wa-numbers{list-style:none;margin:0;padding:0;display:grid;gap:8px}
 .set-row code{overflow-wrap:anywhere;white-space:normal}
 
+.sendq-said{margin:8px 0 0;max-width:100%}
+.sendq-lead h2 .pill{margin-left:8px;vertical-align:middle}

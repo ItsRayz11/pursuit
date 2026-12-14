@@ -18,6 +18,7 @@ import { JourneyPanel, JourneyPills } from "@/components/Journey";
 import { Conversations, NextMessage } from "@/components/followup/FollowUpPanels";
 import { followUpPanel } from "@/lib/followup/service";
 import { WaThread } from "@/components/followup/WaThread";
+import { sendInfo } from "@/lib/whatsapp/send";
 
 const MS = [
   ["appDownloadedAt", "App downloaded"], ["referralSharedAt", "Referral shared"], ["cardPurchasedAt", "Card purchased"], ["spendingStartedAt", "Spending started"],
@@ -102,7 +103,7 @@ export async function LeadView({ id, modal = false }: { id: string; modal?: bool
         {l.notes && <p className="prose notes">{l.notes}</p>}
       </section>
 
-      {followUp && write && !l.closedAt && <NextMessage lead={l} panel={followUp} tz={c.tz} />}
+      {followUp && write && !l.closedAt && <NextMessage lead={l} panel={followUp} tz={c.tz} send={await sendInfo(c, l)} />}
       <WaThread rows={wa} tz={c.tz} />
       {followUp && <Conversations lead={l} panel={followUp} tz={c.tz} write={write} />}
 

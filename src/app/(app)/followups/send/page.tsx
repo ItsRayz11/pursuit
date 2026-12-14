@@ -1,5 +1,5 @@
 import Link from "next/link";
-import { and, eq } from "drizzle-orm";
+import { and, desc, eq } from "drizzle-orm";
 import { ArrowRight, ExternalLink } from "lucide-react";
 import { db, schema } from "@/db";
 import { canWrite, requireCtx } from "@/lib/session";
@@ -8,6 +8,7 @@ import { followUpPanel } from "@/lib/followup/service";
 import { workspaceSettings } from "@/lib/workspace-settings";
 import { isCardFlow } from "@/lib/journey-db";
 import { NextMessage } from "@/components/followup/FollowUpPanels";
+import { sendInfo } from "@/lib/whatsapp/send";
 import { LeadLink } from "@/components/LeadLink";
 import { Tip } from "@/components/Tip";
 
@@ -42,21 +43,26 @@ export default async function SendQueue({ searchParams }: { searchParams: Promis
 
   const [l] = await db.select().from(schema.lead).where(and(eq(schema.lead.id, cur.leadId), eq(schema.lead.workspaceId, c.workspaceId))).limit(1);
   const panel = await followUpPanel(c, l);
+  const [said] = await db.select({ text: schema.waMessage.text, type: schema.waMessage.type, at: schema.waMessage.at }).from(schema.waMessage)
+    .where(and(eq(schema.waMessage.leadId, l.id), eq(schema.waMessage.direction, "in"))).orderBy(desc(schema.waMessage.at)).limit(1);
+  const replies = all.filter((r) => r.replied).length;
   const pos = all.length - rest.length + 1;
   const skipHref = `/followups/send?skip=${[...skipped, l.id].join(",")}`;
   return (
     <>
-      {head(<span className="sub">{pos} of {all.length}</span>)}
+      {head(<span className="sub">{pos} of {all.length}{replies ? ` · ${replies} replied` : ""}</span>)}
       <section className="panel glass sendq-lead">
         <div className="panel-head">
-          <div><h2>{l.name}</h2><p className="sub">{[l.company, l.phoneRaw].filter(Boolean).join(" · ")}</p></div>
+          <div><h2>{l.name}{cur.replied && <span className="pill acc">Replied</span>}</h2><p className="sub">{[l.company, l.phoneRaw].filter(Boolean).join(" · ")}</p></div>
           <div className="acts">
             <LeadLink id={l.id} className="chip"><ExternalLink size={15} aria-hidden />Open lead</LeadLink>
             <Link className="chip" href={skipHref}>Skip<ArrowRight size={15} aria-hidden /></Link>
           </div>
         </div>
+        {said && <p className="wa-msg in sendq-said"><span className="wa-text">{said.text ?? `(${said.type})`}</span>
+          <span className="wa-meta">{said.at.toLocaleString("en-GB", { timeZone: c.tz, day: "numeric", month: "short", hour: "numeric", minute: "2-digit", hour12: true })}</span></p>}
       </section>
-      <NextMessage key={l.id} lead={l} panel={panel} tz={c.tz} autoDraft />
+      <NextMessage key={l.id} lead={l} panel={panel} tz={c.tz} autoDraft send={await sendInfo(c, l)} />
     </>
   );
 }

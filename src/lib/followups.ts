@@ -119,13 +119,14 @@ export async function missedHistory(c: Ctx) {
 }
 
 /**
- * The WhatsApp send queue: your own open leads with a phone and a follow-up due by the end of today, oldest first.
+ * The WhatsApp send queue: your own open leads with a phone and a follow-up due by the end of today, replies first, then oldest.
  * Recording a message plans the next follow-up, so a sent lead leaves the queue by itself.
  */
 export async function sendQueue(c: Ctx) {
-  return db.select({ leadId: L.id, dueAt: T.dueAt })
+  return db.select({ leadId: L.id, dueAt: T.dueAt, replied: sql<boolean>`${L.nowState} = 'your_turn' and ${L.lastReplyAt} is not null`.as("replied") })
     .from(L).innerJoin(T, and(eq(T.leadId, L.id), eq(T.status, "pending")))
     .where(and(scope(c), isNull(L.closedAt), eq(L.ownerId, c.memberId), sql`${L.phoneRaw} is not null and ${L.phoneRaw} <> ''`,
       sql`${localDay(T.dueAt, c.tz)} <= ${todayDay(c.tz)}`))
-    .orderBy(asc(T.dueAt)).limit(200);
+    // People who wrote back come first: they are waiting, and the 24 hours for a normal message are running.
+    .orderBy(sql`${L.nowState} = 'your_turn' and ${L.lastReplyAt} is not null desc`, asc(T.dueAt)).limit(200);
 }

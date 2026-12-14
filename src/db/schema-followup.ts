@@ -71,6 +71,8 @@ export const waNumber = pgTable("wa_number", {
   status: text("status").notNull().default("connected"), // connected | disconnected
   connectedAt: ts("connected_at").notNull().defaultNow(),
   disconnectedAt: ts("disconnected_at"),
+  templates: jsonb("templates"), // approved templates (lib/whatsapp/graph Template[]), copied from Meta when an admin refreshes them
+  templatesAt: ts("templates_at"),
 }, (t) => [uniqueIndex("wa_number_phone_uq").on(t.phoneNumberId), index("wa_number_ws_idx").on(t.workspaceId)]);
 
 /** One WhatsApp message between a connected number and a lead. Messages with people who are not leads are not stored. */
@@ -83,6 +85,7 @@ export const waMessage = pgTable("wa_message", {
   direction: text("direction").notNull(), // in (from the lead) | out (sent from the phone or Pursuit)
   type: text("type").notNull(), // text | image | audio | ...
   text: text("text"),
+  source: text("source").notNull().default("live"), // live (webhook) | history (the phone's past chats) | pursuit (sent from Pursuit)
   status: text("status"), // out only: sent | delivered | read | failed
   error: text("error"),
   at: ts("at").notNull(),

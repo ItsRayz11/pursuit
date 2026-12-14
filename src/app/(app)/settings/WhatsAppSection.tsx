@@ -5,7 +5,10 @@ import { Fold } from "@/components/Fold";
 import { ActionForm, Submit } from "@/components/ActionForm";
 import { CopyButton } from "@/components/CopyButton";
 import { Tip } from "@/components/Tip";
-import { connectWhatsAppAction, disconnectWhatsAppAction } from "./whatsapp-actions";
+import { connectWhatsAppAction, disconnectWhatsAppAction, refreshTemplatesAction, waCapAction } from "./whatsapp-actions";
+import { workspaceSettings } from "@/lib/workspace-settings";
+import { DEFAULT_DAILY_CAP } from "@/lib/whatsapp/send";
+import { MetaSignup } from "./MetaSignup";
 
 const appUrl = () => (process.env.BETTER_AUTH_URL || "https://pursuit-orcin.vercel.app").replace(/\/$/, "");
 
@@ -20,8 +23,13 @@ export async function WhatsAppSection({ c }: { c: Ctx }) {
       .where(and(eq(schema.workspaceMember.workspaceId, c.workspaceId), eq(schema.workspaceMember.active, true))) : [],
   ]);
   const live = numbers.filter((r) => r.n.status === "connected");
+  const capSet = Number((await workspaceSettings(c.workspaceId)).waDailyCap);
+  const cap = Number.isFinite(capSet) && capSet >= 0 ? capSet : DEFAULT_DAILY_CAP;
   const ready = Boolean(process.env.WHATSAPP_APP_SECRET && process.env.WHATSAPP_VERIFY_TOKEN);
   const hook = `${appUrl()}/api/whatsapp/webhook`;
+  // Meta's signup button needs the app and its Embedded Signup configuration; without them only the manual form shows.
+  const signup = process.env.WHATSAPP_APP_ID && process.env.WHATSAPP_CONFIG_ID
+    ? { appId: process.env.WHATSAPP_APP_ID, configId: process.env.WHATSAPP_CONFIG_ID, version: process.env.WHATSAPP_GRAPH_VERSION || "v27.0" } : null;
   return (
     <Fold id="whatsapp" title="WhatsApp" meta={live.length ? `${live.length} number${live.length > 1 ? "s" : ""} connected` : "Not connected"}>
       <p className="sub title-tip">Messages with leads arrive on their lead by themselves, and messages you send from the phone are recorded.
@@ -32,21 +40,33 @@ export async function WhatsAppSection({ c }: { c: Ctx }) {
             <b>{n.display ?? `Number ID ${n.phoneNumberId}`}</b>
             <span className="sub">{who ?? "Removed teammate"}</span>
             <span className={`pill ${n.status === "connected" ? "ok" : "mute"}`}>{n.status === "connected" ? "Connected" : "Disconnected"}</span>
+            {n.status === "connected" && (c.role === "admin" || c.role === "manager") && (
+              <ActionForm action={refreshTemplatesAction}><input type="hidden" name="id" value={n.id} />
+                <Submit className="chip sm" pendingText="Checking">{Array.isArray(n.templates) ? `Templates: ${(n.templates as unknown[]).length}` : "Get templates"}</Submit></ActionForm>
+            )}
             {admin && n.status === "connected" && (
               <ActionForm action={disconnectWhatsAppAction}><input type="hidden" name="id" value={n.id} /><Submit className="chip sm" pendingText="Working">Disconnect</Submit></ActionForm>
             )}
           </li>))}</ul>
       )}
+      {admin && live.length > 0 && (
+        <ActionForm action={waCapAction} className="set-row">
+          <div>Messages from Pursuit, per person per day<small>Meta bills each message sent from Pursuit. Open in WhatsApp stays free and has no limit here.</small></div>
+          <div className="acts"><input type="number" name="cap" aria-label="Daily limit" min={0} max={1000} defaultValue={cap} style={{ width: 90 }} /><Submit className="chip">Save</Submit></div>
+        </ActionForm>
+      )}
       {admin && (
         <details className="reveal" open={numbers.length === 0}>
           <summary>Connect a number</summary>
+          {signup && <MetaSignup appId={signup.appId} configId={signup.configId} version={signup.version} members={members} me={c.memberId} />}
+          {signup && <p className="sub">Or enter the IDs by hand:</p>}
           {!ready && <p className="warn-line">The server is missing WHATSAPP_APP_SECRET or WHATSAPP_VERIFY_TOKEN. Add both in Vercel before Meta can send messages here.</p>}
-          <div className="set-row"><div>Webhook address for Meta<small>In your Meta app: WhatsApp &gt; Configuration. Subscribe to messages, smb_message_echoes and account_update.</small></div>
+          <div className="set-row"><div>Webhook address for Meta<small>In your Meta app: WhatsApp &gt; Configuration. Subscribe to messages, smb_message_echoes, history and account_update.</small></div>
             <div className="acts"><code className="num">{hook}</code><CopyButton text={hook} /></div></div>
           <ActionForm action={connectWhatsAppAction} className="fbar fbar-lt" resetOnOk>
-            <label className="field"><span>Phone number ID</span><input name="phoneNumberId" inputMode="numeric" required placeholder="From WhatsApp > API setup" /></label>
-            <label className="field"><span>Business account ID</span><input name="wabaId" inputMode="numeric" placeholder="WABA ID, optional" /></label>
-            <label className="field"><span>Shown as</span><input name="display" maxLength={30} placeholder="Taken from Meta if empty" /></label>
+            <label className="field"><span>Phone number ID</span><input type="text" name="phoneNumberId" inputMode="numeric" required placeholder="From WhatsApp > API setup" /></label>
+            <label className="field"><span>Business account ID</span><input type="text" name="wabaId" inputMode="numeric" placeholder="WABA ID, for templates" /></label>
+            <label className="field"><span>Shown as</span><input type="text" name="display" maxLength={30} placeholder="Taken from Meta if empty" /></label>
             <label className="field"><span>Whose phone</span><select name="memberId" defaultValue={c.memberId} required>{members.map((m) => <option key={m.id} value={m.id}>{m.name}</option>)}</select></label>
             <label className="field"><span>Access token</span><input name="token" type="password" autoComplete="new-password" placeholder="From WhatsApp > API setup" data-1p-ignore data-lpignore="true" /></label>
             <div className="fit"><Submit className="btn">Connect</Submit></div>

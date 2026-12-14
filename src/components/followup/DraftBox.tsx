@@ -1,10 +1,12 @@
 "use client";
 import { useEffect, useRef, useState, useSyncExternalStore, useTransition } from "react";
-import { MessageCircle, Mic, RefreshCw } from "lucide-react";
+import { MessageCircle, Mic, RefreshCw, Send } from "lucide-react";
 import { ActionForm, Submit } from "@/components/ActionForm";
 import { CopyButton } from "@/components/CopyButton";
 import { nearlySame } from "@/lib/followup/similar";
-import { draftAction, sentAction } from "@/app/(app)/leads/followup-actions";
+import { draftAction, sendNowAction, sentAction } from "@/app/(app)/leads/followup-actions";
+import type { SendInfo } from "@/lib/whatsapp/send";
+import { TemplateSend } from "./TemplateSend";
 import { Warn } from "@/components/Warn";
 
 /** The message that was opened in WhatsApp and not answered for yet. Kept for this tab, because a phone may reload the page on return. */
@@ -23,7 +25,9 @@ function useOpened(leadId: string) {
 }
 
 /** One message to check, change and send. Opening WhatsApp proves nothing, so the person is asked afterwards whether it went out. */
-export function DraftBox({ leadId, name, recent, digits, draft, canDraft, autoDraft = false }: {
+export function DraftBox({ leadId, name, recent, digits, draft, canDraft, autoDraft = false, send = null }: {
+  /** Set when this person's WhatsApp number is connected: one-click sending through Meta. */
+  send?: SendInfo | null;
   /** Write the first draft as soon as this shows (the send queue), so the person only has to read and send. */
   autoDraft?: boolean;
   /** What this person sent to other leads lately. */
@@ -34,6 +38,7 @@ export function DraftBox({ leadId, name, recent, digits, draft, canDraft, autoDr
   const [text, setText] = useState(draft?.text ?? "");
   const [own, setOwn] = useState(false);
   const [opened, setOpened] = useOpened(leadId);
+  const [notice, setNotice] = useState<string | null>(null);
   const hid = <input type="hidden" name="leadId" value={leadId} />;
   const ready = text.trim();
   const [drafting, startDraft] = useTransition();
@@ -59,9 +64,12 @@ export function DraftBox({ leadId, name, recent, digits, draft, canDraft, autoDr
   );
 
   const writing = Boolean(draft) || own;
+  // Sending from Pursuit: only inside the 24 hours, with a message written and today's limit not reached.
+  const direct = Boolean(send?.window && send.left > 0 && ready);
   const twin = writing && ready ? recent.find((r) => nearlySame({ text: ready, name }, r)) : undefined;
   return (
     <div className="panel-in">
+      {notice && <p className="ok-msg" role="status">{notice}</p>}
       {drafting && <p className="sub" role="status">Writing a message…</p>}
       {autoErr && <p className="err" role="alert">{autoErr}</p>}
       {draft?.needsAnswer && <p className="jreview" role="note"><b>They asked something the offer facts do not cover:</b> {draft.needsAnswer} Add the answer yourself.</p>}
@@ -71,9 +79,15 @@ export function DraftBox({ leadId, name, recent, digits, draft, canDraft, autoDr
       )}
       {twin && <Warn why="Sending the same text to many people can get your number reported.">Almost the same as your message to {twin.name}. Reword it.</Warn>}
       <div className="acts">
+        {writing && digits && direct && (
+          <ActionForm action={sendNowAction} onOk={() => { setOwn(false); setText(""); setNotice("Sent from your WhatsApp number."); }}>
+            {hid}<input type="hidden" name="draftId" value={draft?.id ?? ""} /><input type="hidden" name="text" value={ready} />
+            <Submit className="chip primary" pendingText="Sending"><Send size={16} aria-hidden />Send now</Submit>
+          </ActionForm>
+        )}
         {writing && digits && (
-          <a className="chip primary" aria-disabled={!ready} href={ready ? `https://wa.me/${digits}?text=${encodeURIComponent(ready)}` : undefined} target="_blank" rel="noopener noreferrer" onClick={() => { if (ready) setOpened(ready); }}>
-            <MessageCircle size={16} aria-hidden />Send in WhatsApp
+          <a className={direct ? "chip" : "chip primary"} aria-disabled={!ready} href={ready ? `https://wa.me/${digits}?text=${encodeURIComponent(ready)}` : undefined} target="_blank" rel="noopener noreferrer" onClick={() => { if (ready) setOpened(ready); }}>
+            <MessageCircle size={16} aria-hidden />{direct ? "Open in WhatsApp" : "Send in WhatsApp"}
           </a>
         )}
         {writing && !digits && <><CopyButton text={text} /><button type="button" className="chip" disabled={!ready} onClick={() => setOpened(ready)}>I sent it</button></>}
@@ -85,6 +99,8 @@ export function DraftBox({ leadId, name, recent, digits, draft, canDraft, autoDr
         {!writing && <button type="button" className="chip" onClick={() => setOwn(true)}>Write it myself</button>}
       </div>
       {writing && !digits && <p className="sub">No phone number. Add one under Details.</p>}
+      {send?.window && digits && <p className="sub">Send now goes from your number through Meta, which bills each message. {send.left} of {send.cap} left today.</p>}
+      {send && !send.window && digits && <TemplateSend key={send.templates.map((x) => `${x.name}:${x.language}:${x.params}`).join("|")} leadId={leadId} send={send} />}
       {draft?.voice && (
         <details className="reveal"><summary><Mic size={16} aria-hidden />Record it yourself</summary>
           <p>{draft.voice}</p>

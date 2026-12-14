@@ -111,12 +111,17 @@ const problems = (text: string, angle: string | null, x: Context) => checkDraft(
 async function contextOf(c: Ctx, l: LeadRow, now: Date) {
   const profile = (l.chatProfile ?? {}) as ChatProfile;
   const names = await team(c);
-  const [facts, convs, sent] = await Promise.all([
+  const [facts, convs, sent, wa] = await Promise.all([
     liveFacts(c, profile.account, now),
     db.select({ text: C.text }).from(C).where(and(eq(C.leadId, l.id), eq(C.status, "confirmed"))).orderBy(desc(C.createdAt)).limit(3),
     db.select().from(M).where(and(eq(M.leadId, l.id), eq(M.status, "sent"))).orderBy(desc(M.sentAt)).limit(12),
+    db.select({ direction: schema.waMessage.direction, text: schema.waMessage.text, type: schema.waMessage.type, at: schema.waMessage.at })
+      .from(schema.waMessage).where(eq(schema.waMessage.leadId, l.id)).orderBy(desc(schema.waMessage.at)).limit(20),
   ]);
-  const said = convs.reverse().map((v) => { const p = readText(l, names, v.text, c.tz, now); return redact(transcript(p, v.text, c.tz, 4000), people(l, names, p)); }).join("\n---\n").slice(-8000);
+  const pasted = convs.reverse().map((v) => { const p = readText(l, names, v.text, c.tz, now); return redact(transcript(p, v.text, c.tz, 4000), people(l, names, p)); });
+  // The connected WhatsApp chat itself, newest last, in the same LEAD/US form and through the same privacy step.
+  const live = wa.reverse().map((m) => `[${m.at.toLocaleString("sv-SE", { timeZone: c.tz }).slice(0, 16)}] ${m.direction === "in" ? "LEAD" : "US"}: ${m.text ?? `(${m.type})`}`).join("\n");
+  const said = [...pasted, ...(live ? [redact(live.slice(-4000), people(l, names))] : [])].join("\n---\n").slice(-8000);
   const notes = redact(l.notes ?? "", people(l, names)).slice(0, 1500);
   return { profile, names, facts, said, notes, sent: sent.reverse(), check: { facts, said: `${said}\n${notes}`, name: callName(l.name), bhai: Boolean(profile.bhai) } satisfies Context };
 }

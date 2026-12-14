@@ -12,6 +12,8 @@ export type WorkspaceSettings = {
   services?: string[];
   milestones?: boolean;
   sheetsServiceAccount?: boolean;
+  /** Messages one teammate may send from Pursuit through the WhatsApp API in a day (Meta bills each one). */
+  waDailyCap?: number;
   [k: string]: unknown;
 };
 

@@ -6,6 +6,7 @@ import { EngineError, recordSent, setJourney } from "@/lib/engine";
 import { notify } from "@/lib/notify";
 import { isCardFlow } from "@/lib/journey-db";
 import type { Ctx } from "@/lib/session";
+import { nearlySame } from "@/lib/followup/similar";
 import { isStop, type WaEvent } from "./webhook";
 
 const N = schema.waNumber, W = schema.waMessage, L = schema.lead;
@@ -40,7 +41,8 @@ const quiet = (e: unknown) => { if (!(e instanceof EngineError)) throw e; };
 
 /**
  * Applies Meta's events. Every step is safe to repeat: a message is stored once (by Meta's id), and the lead
- * changes reuse that id as their request id, so a retried webhook changes nothing twice.
+ * changes reuse that id as their request id. A retry after a failure runs the lead changes again (they skip what is done),
+ * so a database error halfway never leaves a reply stored but unanswered.
  */
 export async function handleEvents(events: WaEvent[]): Promise<{ stored: number }> {
   const numbers = new Map<string, NumberRow | null>();
@@ -48,10 +50,24 @@ export async function handleEvents(events: WaEvent[]): Promise<{ stored: number 
     if (!numbers.has(pid)) numbers.set(pid, (await db.select().from(N).where(and(eq(N.phoneNumberId, pid), eq(N.status, "connected"))).limit(1))[0] ?? null);
     return numbers.get(pid)!;
   };
+  // One history batch can hold hundreds of messages from the same few chats: look each lead and setting up once.
+  const leads = new Map<string, Awaited<ReturnType<typeof leadFor>>>();
+  const leadOf = async (ws: string, peer: string) => {
+    if (!leads.has(`${ws}:${peer}`)) leads.set(`${ws}:${peer}`, await leadFor(ws, peer));
+    return leads.get(`${ws}:${peer}`)!;
+  };
+  const ctxs = new Map<string, { ctx: Ctx | null; flow: boolean }>();
+  const setupOf = async (n: NumberRow) => {
+    if (!ctxs.has(n.id)) {
+      const [ws] = await db.select({ s: schema.workspace.settings }).from(schema.workspace).where(eq(schema.workspace.id, n.workspaceId));
+      ctxs.set(n.id, { ctx: await ctxFor(n), flow: isCardFlow(ws?.s) });
+    }
+    return ctxs.get(n.id)!;
+  };
   let stored = 0;
   for (const ev of events) {
     if (ev.kind === "removed") {
-      await db.update(N).set({ status: "disconnected", disconnectedAt: new Date() }).where(and(eq(N.wabaId, ev.wabaId), eq(N.status, "connected")));
+      await db.update(N).set({ status: "disconnected", disconnectedAt: new Date(), tokenEnc: null }).where(and(eq(N.wabaId, ev.wabaId), eq(N.status, "connected")));
       continue;
     }
     const n = await numberOf(ev.phoneNumberId);
@@ -64,23 +80,31 @@ export async function handleEvents(events: WaEvent[]): Promise<{ stored: number 
         ev.status === "failed" ? undefined : sql`coalesce(${W.status}, 'sent') <> 'failed' and coalesce(${W.status}, 'sent') in ${lower.length ? sql`(${sql.join(lower.map((x) => sql`${x}`), sql`, `)})` : sql`('')`}`));
       continue;
     }
-    const lead = await leadFor(n.workspaceId, ev.peer);
+    const lead = await leadOf(n.workspaceId, ev.peer);
     if (!lead) continue; // not a lead: nothing is kept
     const [row] = await db.insert(W).values({
       workspaceId: n.workspaceId, leadId: lead.id, numberId: n.id, waId: ev.waId, direction: ev.kind, type: ev.type, text: ev.text,
-      status: ev.kind === "out" ? "sent" : null, at: ev.at,
+      status: ev.kind === "out" ? "sent" : null, at: ev.at, source: ev.history ? "history" : "live",
     }).onConflictDoNothing().returning({ id: W.id });
-    if (!row) continue; // seen before
-    stored++;
+    if (row) stored++;
+    if (ev.history) {
+      if (!row) continue; // seen before
+      // Past chats only fill in the thread and the last reply time: no alerts, no new plan for messages from months ago.
+      if (ev.kind === "in") await db.update(L).set({ lastReplyAt: ev.at }).where(and(eq(L.id, lead.id), sql`(${L.lastReplyAt} is null or ${L.lastReplyAt} < ${ev.at})`));
+      continue;
+    }
 
-    const ctx = await ctxFor(n);
-    const [ws] = await db.select({ s: schema.workspace.settings }).from(schema.workspace).where(eq(schema.workspace.id, n.workspaceId));
-    const followUps = ctx && lead.kind === "client" && !lead.closedAt && isCardFlow(ws?.s);
+    const { ctx, flow } = await setupOf(n);
+    const followUps = ctx && lead.kind === "client" && !lead.closedAt && flow;
     const shown = ev.text ?? `(${ev.type})`;
 
     if (ev.kind === "in") {
       // A reply is a reply even when the lead already shows "Your turn": the count of unanswered messages starts again from here.
       await db.update(L).set({ lastReplyAt: ev.at }).where(and(eq(L.id, lead.id), sql`(${L.lastReplyAt} is null or ${L.lastReplyAt} < ${ev.at})`));
+      // A draft written before they answered no longer fits: the next one is written with their message in view.
+      // On a retry, only drafts older than the message: one written since then already saw it.
+      await db.update(schema.leadMessage).set({ status: "replaced" }).where(and(eq(schema.leadMessage.leadId, lead.id), eq(schema.leadMessage.status, "draft"),
+        row ? undefined : sql`${schema.leadMessage.createdAt} < ${ev.at}`));
       if (followUps) {
         const stop = isStop(ev.text);
         await setJourney(ctx, { leadId: lead.id, requestId: `wa:${ev.waId}`, now: stop ? "said_no" : "your_turn", reason: stop ? "Asked on WhatsApp to stop" : "Wrote on WhatsApp" }).catch(quiet);
@@ -90,10 +114,19 @@ export async function handleEvents(events: WaEvent[]): Promise<{ stored: number 
         workspaceId: n.workspaceId, memberId: to, kind: "reply", title: `${lead.name} wrote on WhatsApp`, body: shown.slice(0, 140), leadId: lead.id, dedupeKey: `wa:${ev.waId}`,
       }));
     } else if (followUps) {
-      // Sent from the phone (or from Pursuit): record it like "Yes, sent", against the open draft if there is one.
-      const [draft] = await db.select({ id: schema.leadMessage.id }).from(schema.leadMessage)
-        .where(and(eq(schema.leadMessage.leadId, lead.id), eq(schema.leadMessage.status, "draft"))).orderBy(asc(schema.leadMessage.createdAt)).limit(1);
-      await recordSent(ctx, { leadId: lead.id, requestId: `wa:${ev.waId}`, text: shown, draftId: draft?.id ?? null }).catch(quiet);
+      // Sent from the phone: record it like "Yes, sent". Several messages typed in a row (within 30 minutes, with no reply
+      // between) are one follow-up, not several, so a burst of texts does not mark the lead as gone quiet.
+      const [last] = await db.select({ at: schema.leadMessage.sentAt }).from(schema.leadMessage)
+        .where(and(eq(schema.leadMessage.leadId, lead.id), eq(schema.leadMessage.status, "sent"))).orderBy(desc(schema.leadMessage.sentAt)).limit(1);
+      const burst = last?.at && ev.at.getTime() - last.at.getTime() < 30 * 60e3 && ev.at.getTime() >= last.at.getTime() - 60e3
+        && (!lead.lastReplyAt || last.at > lead.lastReplyAt);
+      if (!burst) {
+        // Against the open draft only when this is that draft (perhaps edited); otherwise it is a message of its own.
+        const [draft] = await db.select({ id: schema.leadMessage.id, text: schema.leadMessage.text }).from(schema.leadMessage)
+          .where(and(eq(schema.leadMessage.leadId, lead.id), eq(schema.leadMessage.status, "draft"))).orderBy(asc(schema.leadMessage.createdAt)).limit(1);
+        const match = draft && (draft.text.trim() === shown.trim() || nearlySame({ text: draft.text, name: lead.name }, { text: shown, name: lead.name }));
+        await recordSent(ctx, { leadId: lead.id, requestId: `wa:${ev.waId}`, text: shown, draftId: match ? draft.id : null }).catch(quiet);
+      }
     }
   }
   return { stored };

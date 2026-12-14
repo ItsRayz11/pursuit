@@ -32,6 +32,7 @@ test("an admin connects a number and a lead's WhatsApp reply shows on the lead",
   await page.goto("/settings#whatsapp");
   const s = page.locator("#whatsapp");
   await s.getByLabel("Phone number ID").fill(PID);
+  await s.getByLabel("Business account ID").fill("123456");
   // Meta must confirm the number: a wrong token is refused.
   await s.getByLabel("Access token").fill("stolen-or-wrong");
   await s.getByRole("button", { name: "Connect" }).click();
@@ -47,4 +48,37 @@ test("an admin connects a number and a lead's WhatsApp reply shows on the lead",
   await expect(page.locator("#whatsapp").getByText("Card ka link bhej dein")).toBeVisible();
   await page.goto("/notifications");
   await expect(page.getByText("Wasim Reply wrote on WhatsApp")).toBeVisible();
+});
+
+test("Send now goes from Pursuit inside the 24 hours, a template outside them", async ({ page, request }) => {
+  const [{ ws, me }] = await q<{ ws: string; me: string }>(`select m.workspace_id ws, m.id me from workspace_member m join "user" u on u.id = m.user_id where u.email = $1`, [OWNER.email]);
+  await page.goto("/settings#whatsapp");
+  await page.locator("#whatsapp").getByRole("button", { name: "Get templates" }).click();
+  await expect(page.getByText("1 approved template.")).toBeVisible();
+
+  const [{ id: fresh }] = await q<{ id: string }>(`insert into lead(workspace_id,owner_id,name,phone_raw,phone_norm,source,acquired_at)
+    values($1,$2,'Faisal Fresh','0300 2220002','923002220002','ig',now()) returning id`, [ws, me]);
+  expect((await post(request, msg("923002220002", `wamid.e2e.f.${Date.now()}`, "Fee kitni hai?"))).status()).toBe(200);
+  await page.goto(`/leads/${fresh}`);
+  const n = page.locator("#next");
+  await n.getByRole("button", { name: "Write it myself" }).click();
+  await expect(async () => {
+    await n.getByRole("textbox").fill("Faisal bhai, fee 5 dollar hai, wapas mil jati hai.");
+    await expect(n.getByRole("button", { name: "Send now" })).toBeEnabled({ timeout: 1000 });
+  }).toPass({ timeout: 15_000 });
+  await n.getByRole("button", { name: "Send now" }).click();
+  await expect(page.getByText("Sent from your WhatsApp number.")).toBeVisible();
+  await expect(page.locator("#whatsapp").getByText("Faisal bhai, fee 5 dollar hai, wapas mil jati hai.")).toBeVisible();
+
+  const [{ id: old }] = await q<{ id: string }>(`insert into lead(workspace_id,owner_id,name,phone_raw,phone_norm,source,acquired_at)
+    values($1,$2,'Owais Old','0300 2220003','923002220003','ig',now()) returning id`, [ws, me]);
+  await q(`insert into wa_message(workspace_id,lead_id,number_id,wa_id,direction,type,text,at)
+    select $1,$2,id,'wamid.e2e.old.'||extract(epoch from now()),'in','text','purana message',now() - interval '30 hours' from wa_number where phone_number_id = $3`, [ws, old, PID]);
+  await page.goto(`/leads/${old}`);
+  const t = page.locator("#next");
+  await expect(t.getByLabel("Blank 1")).toHaveValue("Owais");
+  await expect(t.getByText("Salam Owais, card ke baare mein koi sawal ho to batayen.")).toBeVisible();
+  await t.getByRole("button", { name: "Send template" }).click();
+  await expect(page.getByText("Sent from your WhatsApp number.")).toBeVisible();
+  await expect(page.locator("#whatsapp").getByText("Salam Owais, card ke baare mein koi sawal ho to batayen.")).toBeVisible();
 });

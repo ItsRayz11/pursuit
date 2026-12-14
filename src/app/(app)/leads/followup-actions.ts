@@ -7,6 +7,7 @@ import { EngineError, recordSent } from "@/lib/engine";
 import { NOWS, STAGES } from "@/lib/journey";
 import { confirmConversation, deleteConversation, saveConversation, writeDraft } from "@/lib/followup/service";
 import { pushLeadNow } from "@/lib/sheetwrite";
+import { sendFromPursuit } from "@/lib/whatsapp/send";
 import type { R } from "../actions";
 
 const uuid = z.string().uuid();
@@ -83,5 +84,23 @@ export async function sentAction(_p: R, fd: FormData): Promise<R> {
     const r = await recordSent(c, { ...p.data, draftId: p.data.draftId || null });
     if (!r.duplicate) after(() => pushLeadNow(p.data.leadId));
     return done(r.duplicate ? "Already recorded." : "Recorded. The next follow-up is planned.");
+  } catch (e) { return fail(e); }
+}
+
+/** One click: sends through the connected WhatsApp number (Meta bills it) and records it. Template fields send a template. */
+export async function sendNowAction(_p: R, fd: FormData): Promise<R> {
+  const o = obj(fd);
+  const p = z.object({ leadId: uuid, text: z.string().max(2000).optional(), draftId: uuid.or(z.literal("")).optional(),
+    tname: z.string().max(512).optional(), tlang: z.string().max(20).optional() }).safeParse(o);
+  if (!p.success) return { error: "Invalid request." };
+  const params = Object.keys(o).filter((k) => /^p\d+$/.test(k)).sort((a, b) => Number(a.slice(1)) - Number(b.slice(1))).map((k) => o[k]);
+  try {
+    const c = await requireCtx();
+    await sendFromPursuit(c, {
+      leadId: p.data.leadId, text: p.data.text, draftId: p.data.draftId || null,
+      template: p.data.tname ? { name: p.data.tname, language: p.data.tlang ?? "", params } : undefined,
+    });
+    after(() => pushLeadNow(p.data.leadId));
+    return done("Sent from your WhatsApp number.");
   } catch (e) { return fail(e); }
 }

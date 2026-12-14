@@ -10,7 +10,7 @@ import { newNonce, pageCsp } from "@/lib/csp";
  */
 export function proxy(req: NextRequest) {
   const nonce = newNonce();
-  const csp = pageCsp(nonce, process.env.NODE_ENV === "development");
+  const csp = pageCsp(nonce, process.env.NODE_ENV === "development", Boolean(process.env.WHATSAPP_APP_ID && process.env.WHATSAPP_CONFIG_ID));
   const headers = new Headers(req.headers);
   headers.set("x-nonce", nonce);
   headers.set("Content-Security-Policy", csp);

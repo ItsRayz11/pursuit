@@ -13,6 +13,8 @@ test("the send queue walks through due leads one at a time", async ({ page }) =>
     const [{ id }] = await q<{ id: string }>(`insert into lead(workspace_id,owner_id,name,phone_raw,phone_norm,source,acquired_at)
       values($1,$2,$3,$4,$5,'ig',now() - interval '2 days') returning id`, [ws, me, name, phone, phone.replace(/\D/g, "").replace(/^0/, "92")]);
     await q(`insert into follow_up_task(workspace_id,lead_id,step,due_at,dedupe_key) values($1,$2,'h24',now() - $3::interval,$4)`, [ws, id, ago, `q-${id}`]);
+    // Leads who wrote back come first in the queue; these two are such leads, and the oldest due of them.
+    await q(`update lead set now_state = 'your_turn', last_reply_at = now() - interval '2 days' where id = $1`, [id]);
     ids.push(id);
   }
   await page.goto("/followups");
