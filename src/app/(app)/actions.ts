@@ -31,6 +31,7 @@ export async function logOutcomeAction(_p: R, fd: FormData): Promise<R> {
   const p = z.object({
     leadId: uuid, requestId: req, notes: z.string().max(2000).optional(), nextAt: isoDate,
     outcome: z.enum(schema.interactionOutcomeEnum.enumValues), channel: z.enum(schema.channelEnum.enumValues),
+    resultLabel: z.string().trim().max(60).optional(), channelLabel: z.string().trim().max(40).optional(),
   }).safeParse(obj(fd));
   if (!p.success) return { error: "Choose a channel and a result." };
   try {

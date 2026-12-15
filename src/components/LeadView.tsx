@@ -23,6 +23,8 @@ import { TheyReplied } from "@/components/followup/TheyReplied";
 import { followUpPanel } from "@/lib/followup/service";
 import { WaThread } from "@/components/followup/WaThread";
 import { sendInfo } from "@/lib/whatsapp/send";
+import { AiDraftButton } from "@/components/AiDraft";
+import { outreachChannelOf } from "@/lib/workspace-settings-shared";
 
 const MS = [
   ["appDownloadedAt", "App downloaded"], ["referralSharedAt", "Referral shared"], ["cardPurchasedAt", "Card purchased"], ["spendingStartedAt", "Spending started"],
@@ -171,7 +173,7 @@ export async function LeadView({ id, modal = false }: { id: string; modal?: bool
         <div><h1>{heading}</h1><p className="num">{(!app && !l.company && company ? [company, subhead].filter(Boolean).join(" · ") : subhead) || l.source || ""}</p></div>
         <div className="acts">
           {app && <Link className="chip" href={`/documents/new?lead=${l.id}`}><Sparkles size={16} aria-hidden />Apply kit</Link>}
-          {!app && <Link className="chip" href={`/documents/new?lead=${l.id}&kind=outreach`}><Sparkles size={16} aria-hidden />Draft outreach</Link>}
+          {!app && write && <AiDraftButton leadId={l.id} name={l.name} phone={l.phoneRaw} email={l.email} channel={showMilestones ? "whatsapp" : outreachChannelOf(ws?.s as Record<string, unknown> | undefined)} />}
           {link && <a className="chip" href={link} target="_blank" rel="noopener noreferrer nofollow"><ExternalLink size={16} aria-hidden />Job post</a>}
           {siteHref && <a className="chip" href={siteHref} target="_blank" rel="noopener noreferrer nofollow"><ExternalLink size={16} aria-hidden />Website</a>}
           {!app && safeHref(l.sourceUrl) && <a className="chip" href={safeHref(l.sourceUrl)!} target="_blank" rel="noopener noreferrer nofollow"><ExternalLink size={16} aria-hidden />Sheet</a>}
@@ -193,24 +195,33 @@ export async function LeadView({ id, modal = false }: { id: string; modal?: bool
         </div>
         {write && !l.closedAt && (
           <div data-keep>
-            <QuickActions leadId={l.id} name={l.name} phone={l.phoneRaw} kind={kind} inline>
+            <QuickActions leadId={l.id} name={l.name} phone={l.phoneRaw} email={l.email} kind={kind} inline>
               <RescheduleButton leadId={l.id} name={l.name} />
               {followUp && <TheyReplied leadId={l.id} name={l.name} />}
             </QuickActions>
           </div>
         )}
-        <dl className="facts">
-          {!app && <div className="wide"><dt>Owner</dt><dd>{mgr ? <AssignControl leadId={l.id} ownerId={l.ownerId} owners={owners} /> : owner?.n ?? "Unassigned"}</dd></div>}
-          {app && l.name && l.name !== l.company && <div><dt>Contact</dt><dd>{l.name}</dd></div>}
-          <div><dt>{app ? "Saved" : "Acquired"}</dt><dd>{fmt(l.acquiredAt)}</dd></div>
-          <div><dt>Attempts</dt><dd className="num">{l.followUpAttempts}</dd></div>
-          <div><dt>First contact</dt><dd>{l.firstContactedAt ? fmt(l.firstContactedAt) : "Not yet"}</dd></div>
-          <div><dt>Last contact</dt><dd>{l.lastContactedAt ? fmt(l.lastContactedAt) : "Not yet"}</dd></div>
-          <div><dt>Last result</dt><dd>{l.lastResult?.replace(/_/g, " ") ?? "None"}</dd></div>
-          <div><dt>Source</dt><dd>{l.source ?? "None"}</dd></div>
-          {l.email && !subhead.includes(l.email) && <div className="wide"><dt>Email</dt><dd>{l.email}</dd></div>}
-          {l.closureReason && <div className="wide"><dt>Closure reason</dt><dd>{l.closureReason}</dd></div>}
-        </dl>
+        {!app && <div className="facts-owner"><span className="label">Owner</span>{mgr ? <AssignControl leadId={l.id} ownerId={l.ownerId} owners={owners} /> : <b>{owner?.n ?? "Unassigned"}</b>}</div>}
+        <div className="tblwrap facts-tbl"><table>
+          <thead><tr>
+            {app && l.name && l.name !== l.company && <th>Contact</th>}
+            <th>{app ? "Saved" : "Acquired"}</th><th>Attempts</th><th>First contact</th><th>Last contact</th><th>Last result</th><th>Source</th>
+          </tr></thead>
+          <tbody><tr>
+            {app && l.name && l.name !== l.company && <td>{l.name}</td>}
+            <td>{fmt(l.acquiredAt)}</td><td className="num">{l.followUpAttempts}</td>
+            <td>{l.firstContactedAt ? fmt(l.firstContactedAt) : <span className="sub">Not yet</span>}</td>
+            <td>{l.lastContactedAt ? fmt(l.lastContactedAt) : <span className="sub">Not yet</span>}</td>
+            <td>{l.lastResult ? l.lastResult.replace(/_/g, " ") : <span className="sub">None</span>}</td>
+            <td>{l.source ?? <span className="sub">None</span>}</td>
+          </tr></tbody>
+        </table></div>
+        {(l.email && !subhead.includes(l.email)) || l.closureReason ? (
+          <dl className="facts">
+            {l.email && !subhead.includes(l.email) && <div className="wide"><dt>Email</dt><dd>{l.email}</dd></div>}
+            {l.closureReason && <div className="wide"><dt>Closure reason</dt><dd>{l.closureReason}</dd></div>}
+          </dl>
+        ) : null}
         {l.notes && <p className="prose notes">{l.notes}</p>}
       </section>
 

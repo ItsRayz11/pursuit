@@ -3,9 +3,11 @@ import { useActionState, useEffect, useRef } from "react";
 import { useFormStatus } from "react-dom";
 import type { R } from "@/app/(app)/actions";
 
-export function Submit({ children, className = "btn", pendingText = "Saving" }: { children: React.ReactNode; className?: string; pendingText?: string }) {
+export function Submit({ children, className = "btn", pendingText = "Saving", "aria-label": label, title }: {
+  children: React.ReactNode; className?: string; pendingText?: string; "aria-label"?: string; title?: string;
+}) {
   const { pending } = useFormStatus();
-  return <button className={className} disabled={pending} aria-busy={pending}>{pending ? pendingText : children}</button>;
+  return <button className={className} disabled={pending} aria-busy={pending} aria-label={label} title={title ?? label}>{pending ? pendingText : children}</button>;
 }
 
 /** A form wired to a server action, with an inline result message. `resetOnOk` clears inputs after success. */

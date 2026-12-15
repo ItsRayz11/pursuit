@@ -6,7 +6,9 @@ import { TabFilter } from "@/components/TabFilter";
 import { and, eq, ne } from "drizzle-orm";
 import { db, schema } from "@/db";
 import { canManage, canWrite, type Ctx } from "@/lib/session";
-import { AssignControl } from "@/components/FollowUpActions";
+import { AssignControl, QuickActions } from "@/components/FollowUpActions";
+import { AiDraftButton } from "@/components/AiDraft";
+import { outreachChannelOf } from "@/lib/workspace-settings-shared";
 import { cookies } from "next/headers";
 import { LeadsTable } from "@/components/LeadsTable";
 import { LEAD_COLUMNS_COOKIE, shownColumns, type LeadColumn } from "@/lib/lead-columns";
@@ -59,6 +61,8 @@ export async function LeadsList({ c, sp }: { c: Ctx; sp: Record<string, string |
     r.closedAt ? <span className="pill ok">{r.outcome ? outcomeLabel(kind, r.outcome) : "Closed"}</span>
     : r.nextFollowUpAt ? <span className={`pill ${r.nextFollowUpAt.getTime() < now ? "crit" : "acc"}`}>{relTime(r.nextFollowUpAt, now)}</span>
     : <span className="pill">No follow-up</span>;
+  const draftChannel = card ? "whatsapp" : outreachChannelOf(settings);
+  const act = (r: (typeof rows)[number]) => !r.closedAt && canWrite(c) && (canManage(c) || r.ownerId === c.memberId);
   const label = (r: (typeof rows)[number]) => (app ? r.title || r.name : r.name);
   const subline = (r: (typeof rows)[number]) => (app ? [r.company, r.location].filter(Boolean).join(", ") : [r.company, r.phone ?? r.email].filter(Boolean).join(" · "));
 
@@ -105,7 +109,7 @@ export async function LeadsList({ c, sp }: { c: Ctx; sp: Record<string, string |
               <thead><tr>
                 {mgr && <th style={{ width: 36 }}><input className="chk" type="checkbox" aria-label="Select all shown" data-selall /></th>}
                 <th>{app ? "Role" : "Name"}</th>{!app && <th data-col="owner">Owner</th>}<th data-col="stage">Stage</th><th data-col="due">Next follow-up</th>{!app && <th data-col="score">Score</th>}<th data-col="source">Source</th>{!app && tabs.length > 0 && <th data-col="tab">Sheet tab</th>}
-                {!app && <><th data-col="phone">Phone</th><th data-col="email">Email</th><th data-col="company">Company</th></>}<th data-col="added">Date added</th>
+                {!app && <><th data-col="phone">Phone</th><th data-col="email">Email</th><th data-col="company">Company</th></>}<th data-col="added">Date added</th>{!app && <th>Actions</th>}
               </tr></thead>
               <tbody>{rows.map((r) => (
                 <tr key={r.id}>
@@ -119,6 +123,10 @@ export async function LeadsList({ c, sp }: { c: Ctx; sp: Record<string, string |
                   {!app && tabs.length > 0 && <td data-col="tab" className="tabcell" title={r.tabTitle ? visibleTabTitle(r.tabTitle) : undefined}>{r.tabTitle ? visibleTabTitle(r.tabTitle) : "–"}</td>}
                   {!app && <><td data-col="phone" className="num">{r.phone ?? "–"}</td><td data-col="email">{r.email ?? "–"}</td><td data-col="company">{r.company ?? "–"}</td></>}
                   <td data-col="added" className="num">{day(r.acquiredAt)}</td>
+                  {!app && <td>{act(r) ? (
+                    <QuickActions leadId={r.id} name={r.name} phone={r.phone} email={r.email} kind={kind} compact>
+                      <AiDraftButton leadId={r.id} name={r.name} phone={r.phone} email={r.email} channel={draftChannel} iconOnly />
+                    </QuickActions>) : <span className="sub">{r.closedAt ? "Closed" : "View only"}</span>}</td>}
                 </tr>))}</tbody>
             </table></div></div>
             <div className="cards m">{rows.map((r) => (

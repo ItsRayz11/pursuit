@@ -5,10 +5,11 @@ import { ActionForm, Submit } from "@/components/ActionForm";
 import { AssignControl, QuickActions, RescheduleButton } from "@/components/FollowUpActions";
 import { bulkAction } from "@/app/(app)/actions";
 import { TheyReplied } from "@/components/followup/TheyReplied";
+import { AiDraftButton } from "@/components/AiDraft";
 import { Noun, resultLabel, stepLabel, type Kind } from "@/lib/labels";
 
 export type TaskRowDTO = {
-  leadId: string; name: string; phone: string | null; source: string | null; ownerId: string | null; owner: string | null;
+  leadId: string; name: string; phone: string | null; email?: string | null; source: string | null; ownerId: string | null; owner: string | null;
   step: string | null; leadStep: string; dueAt: string | null; attempts: number; taskAttempts: number | null;
   missedAt: string | null; escalatedAt: string | null; priority: string; lastResult: string | null;
   /** Why the follow-up is due, when someone or something said so. */
@@ -35,8 +36,8 @@ function Due({ r, now }: { r: TaskRowDTO; now: number }) {
   );
 }
 
-export function TaskList({ rows, owners, canManage, canWrite, selfId, kind = "client", card = false }: {
-  rows: TaskRowDTO[]; owners: { id: string; name: string }[]; canManage: boolean; canWrite: boolean; selfId: string; kind?: Kind; card?: boolean;
+export function TaskList({ rows, owners, canManage, canWrite, selfId, kind = "client", card = false, draftChannel = "email" }: {
+  rows: TaskRowDTO[]; owners: { id: string; name: string }[]; canManage: boolean; canWrite: boolean; selfId: string; kind?: Kind; card?: boolean; draftChannel?: string;
 }) {
   const [sel, setSel] = useState<string[]>([]);
   const [now] = useState(() => Date.now());
@@ -62,7 +63,7 @@ export function TaskList({ rows, owners, canManage, canWrite, selfId, kind = "cl
             <td>{stepLabel(kind, r.step ?? r.leadStep, card)}{r.why && <div className="sub why-cell">{r.why}</div>}</td>
             <td><Due r={r} now={now} /></td>
             <td className="num">{r.attempts}</td>
-            <td>{canAct(r) ? <QuickActions leadId={r.leadId} name={r.name} phone={r.phone} kind={kind} compact><RescheduleButton leadId={r.leadId} name={r.name} iconOnly />{replies && <TheyReplied leadId={r.leadId} name={r.name} iconOnly />}</QuickActions> : <span className="sub">View only</span>}</td>
+            <td>{canAct(r) ? <QuickActions leadId={r.leadId} name={r.name} phone={r.phone} email={r.email} kind={kind} compact>{kind === "client" && <AiDraftButton leadId={r.leadId} name={r.name} phone={r.phone} email={r.email} channel={draftChannel} iconOnly />}<RescheduleButton leadId={r.leadId} name={r.name} iconOnly />{replies && <TheyReplied leadId={r.leadId} name={r.name} iconOnly />}</QuickActions> : <span className="sub">View only</span>}</td>
           </tr>))}</tbody>
       </table></div></div>
 
@@ -72,7 +73,7 @@ export function TaskList({ rows, owners, canManage, canWrite, selfId, kind = "cl
             <LeadLink id={r.leadId} style={{ color: "inherit", textDecoration: "none" }}><b>{r.name}</b><div className="sub">{stepLabel(kind, r.step ?? r.leadStep, card)} · {r.owner ?? "Unassigned"}</div>{r.why && <div className="sub">{r.why}</div>}</LeadLink>
             <Due r={r} now={now} />
           </div>
-          {canAct(r) && <QuickActions leadId={r.leadId} name={r.name} phone={r.phone} kind={kind}><RescheduleButton leadId={r.leadId} name={r.name} />{replies && <TheyReplied leadId={r.leadId} name={r.name} />}</QuickActions>}
+          {canAct(r) && <QuickActions leadId={r.leadId} name={r.name} phone={r.phone} email={r.email} kind={kind}>{kind === "client" && <AiDraftButton leadId={r.leadId} name={r.name} phone={r.phone} email={r.email} channel={draftChannel} />}<RescheduleButton leadId={r.leadId} name={r.name} />{replies && <TheyReplied leadId={r.leadId} name={r.name} />}</QuickActions>}
           {canManage && <AssignControl leadId={r.leadId} ownerId={r.ownerId} owners={owners} />}
         </article>))}
       </div>

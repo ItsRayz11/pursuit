@@ -192,6 +192,8 @@ async function reopenFields(tx: Tx, ctx: Ctx, lead: LeadRow, now: Date): Promise
 
 export async function recordOutcome(ctx: Ctx, i: {
   leadId: string; requestId: string; outcome: Outcome; channel: Channel; notes?: string; nextAt?: Date | null;
+  /** The words the person picked ("Busy, cut the call", a custom channel): shown in the history; the outcome drives the schedule. */
+  resultLabel?: string | null; channelLabel?: string | null;
 }) {
   return dbTx.transaction(async (tx) => {
     const lead = await loadLead(tx, ctx, i.leadId);
@@ -211,9 +213,9 @@ export async function recordOutcome(ctx: Ctx, i: {
       upd.lastReplyAt = now;
     }
     const anchor = (upd.firstContactedAt as Date | undefined) ?? lead.firstContactedAt ?? now;
-    const via = CHANNEL_LABEL[i.channel];
+    const via = i.channelLabel?.trim() || CHANNEL_LABEL[i.channel];
     const notes = i.notes?.trim() || null;
-    let summary = `${OUTCOME_LABEL[i.outcome]} (${via})`;
+    let summary = `${i.resultLabel?.trim() || OUTCOME_LABEL[i.outcome]} (${via})`;
     let type: "contacted" | "no_answer" | "closed" = i.outcome === "no_answer" ? "no_answer" : "contacted";
 
     const journey = journeyOf(i.outcome, lead);
@@ -295,7 +297,7 @@ export async function recordOutcome(ctx: Ctx, i: {
     if (i.outcome === "converted" && !lead.spendingStartedAt && card) upd.spendingStartedAt = now;
     Object.assign(upd, await recordJourney(tx, lead, { ...journey, at: now, source: "crm", actorId: ctx.userId, reason: i.outcome === "not_interested" || i.outcome === "callback_requested" ? notes : null }));
     await saveLead(tx, ctx, lead, upd, now);
-    await log(tx, ctx, lead, { type, summary, key, channel: i.channel, outcome: i.outcome, data: { notes, taskId: task?.id ?? null } });
+    await log(tx, ctx, lead, { type, summary, key, channel: i.channel, outcome: i.outcome, data: { notes, taskId: task?.id ?? null, ...(i.resultLabel ? { result: i.resultLabel } : {}), ...(i.channelLabel ? { via: i.channelLabel } : {}) } });
     return { duplicate: false as const, nextAt: (upd.nextFollowUpAt as Date | null | undefined) ?? lead.nextFollowUpAt };
   });
 }

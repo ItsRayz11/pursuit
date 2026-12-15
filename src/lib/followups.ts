@@ -43,7 +43,7 @@ function viewFilter(view: View, c: Ctx): SQL | undefined {
 /** Open leads joined to their single pending task. Overdue is derived from the clock, not stored. */
 const openBase = () =>
   db.select({
-    leadId: L.id, name: L.name, phone: L.phoneRaw, source: L.source, ownerId: L.ownerId, owner: M.displayName,
+    leadId: L.id, name: L.name, phone: L.phoneRaw, email: L.email, source: L.source, ownerId: L.ownerId, owner: M.displayName,
     leadStep: L.followUpStep, status: L.status, attempts: L.followUpAttempts, lastResult: L.lastResult, priority: L.priority,
     taskId: T.id, step: T.step, dueAt: T.dueAt, why: T.notes, taskAttempts: T.attempts, missedAt: T.firstMissedAt, escalatedAt: T.escalatedAt,
   })

@@ -35,9 +35,12 @@ test("adds a lead by hand, logs a reached call, and a follow-up is scheduled", a
   await page.getByRole("button", { name: "Save lead" }).click();
   await expect(page.getByRole("heading", { name: "Sara Buyer" })).toBeVisible();
   await page.getByRole("button", { name: /Log result/ }).first().click();
-  await page.getByRole("radio", { name: "Spoke to lead" }).check();
+  await expect(page.getByRole("link", { name: /Call \+923001234567/ })).toBeVisible(); // direct call from the log form
+  await page.getByRole("radio", { name: "Spoke to them" }).check();
+  await page.getByLabel(/What they said/).fill("Wants a call next week");
   await page.getByRole("button", { name: "Save result" }).click();
-  await expect(page.locator(".tl")).toContainText("Spoke to lead (call)");
+  await page.getByRole("button", { name: /Activity/ }).click();
+  await expect(page.locator(".tl")).toContainText("Spoke to them (call)");
   await expect(page.locator(".pill.warn, .pill.crit").first()).toContainText(/24H follow-up|follow-up/);
 });
 

@@ -1,15 +1,24 @@
 "use client";
 import { useState } from "react";
-import { useSavedTarget } from "@/components/followup/useWaTarget";
+import { usePhoneApp, useSavedTarget } from "@/components/followup/useWaTarget";
 import { Tip } from "@/components/Tip";
 
 /** Where Open in WhatsApp opens on this computer. Saved in this browser only, because it depends on the device. */
 export function WaTargetSetting() {
   const [target, setTarget] = useSavedTarget();
   const [err, setErr] = useState(false);
+  const [app, setApp] = usePhoneApp();
   return (
     <>
-    <p className="sub touch-only">On this phone, Open in WhatsApp opens the WhatsApp app.</p>
+    <div className="set-row touch-only">
+      <div className="title-tip">On this phone, open
+        <Tip>WhatsApp Business can be picked on Android. On iPhone, links open whichever WhatsApp app the phone uses.</Tip></div>
+      <div className="opt sm" role="radiogroup" aria-label="WhatsApp app on this phone">
+        {([["app", "WhatsApp"], ["business", "WhatsApp Business"]] as const).map(([v, l]) => (
+          <label key={v}><input type="radio" name="wa-phone-app" value={v} checked={app === v} onChange={() => setErr(!setApp(v))} /><span>{l}</span></label>
+        ))}
+      </div>
+    </div>
     <div className="set-row mouse-only">
       <div className="title-tip">On this computer, open WhatsApp in
         <Tip>Phones always open the WhatsApp app. WhatsApp Desktop opens only if it is installed on this computer.</Tip></div>

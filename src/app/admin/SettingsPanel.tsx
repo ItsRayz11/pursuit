@@ -2,7 +2,7 @@ import { ActionForm, Submit } from "@/components/ActionForm";
 import { ModelPicker } from "@/components/ModelPicker";
 import { encryptionReady, last4 } from "@/lib/crypto";
 import { SETTING_GROUPS, settingDef, settingSource, type SettingKey } from "@/lib/platform-config";
-import { Bot, LogIn, Mail, MessageCircle, Rss, Sheet, Webhook } from "lucide-react";
+import { Bot, ChevronDown, LogIn, Mail, MessageCircle, Rss, Sheet, Webhook } from "lucide-react";
 import { Tiles, type TileItem } from "@/components/Tiles";
 import { GenerateToken, PlatformAiRow, TestButton } from "./ConfigControls";
 import { DEFAULT_MODEL, KEY_URL, PLATFORM_KEY_ENV, PLATFORM_MODEL_ENV, PROVIDER_LABEL } from "@/lib/ai/providers";
@@ -11,10 +11,11 @@ const AI_ORDER = ["anthropic", "openai", "google", "openrouter"] as const;
 import { saveSettingsAction } from "./actions";
 import { SecretField } from "./SecretField";
 import { Tip } from "@/components/Tip";
+import { Ext, Guide, Steps } from "@/components/Guide";
 
 const appUrl = () => (process.env.BETTER_AUTH_URL || "https://pursuit-orcin.vercel.app").replace(/\/$/, "");
 
-const A = ({ href, children }: { href: string; children: React.ReactNode }) => <a href={href} target="_blank" rel="noreferrer">{children}</a>;
+const A = Ext;
 
 /** Where to get each group's values, and anything the other service needs from us, as short numbered steps. */
 function HelpBody({ id }: { id: string }) {
@@ -53,12 +54,13 @@ function HelpBody({ id }: { id: string }) {
       <>Receiving messages is free. Only sending from Pursuit is billed by Meta, and it is off unless a workspace turns it on.</>,
     ],
     ai: [
+      <>Used when a workspace has no key of its own, up to the daily limit per workspace. Providers are tried in the order shown.</>,
       <>Get keys at <A href="https://console.anthropic.com/settings/keys">Anthropic</A>, <A href="https://platform.openai.com/api-keys">OpenAI</A>, <A href="https://aistudio.google.com/apikey">Google AI Studio</A> or <A href="https://openrouter.ai/keys">OpenRouter</A>.</>,
       <>Each key is tested with its model before it is saved. Leave the model empty for the default.</>,
       <>These keys are spent by every workspace without its own key, so keep the daily limit low.</>,
     ],
   };
-  return <ol className="cfg-steps">{(steps[id] ?? []).map((x, i) => <li key={i}>{x}</li>)}</ol>;
+  return <Steps items={steps[id] ?? []} />;
 }
 
 function Field({ k }: { k: SettingKey }) {
@@ -105,6 +107,9 @@ const ICON: Record<string, React.ReactNode> = {
   email: <Mail size={17} />, google: <LogIn size={17} />, sheets: <Sheet size={17} />, feeds: <Rss size={17} />, webhook: <Webhook size={17} />,
   whatsapp: <MessageCircle size={17} />, ai: <Bot size={17} />,
 };
+const CARD: Record<string, string> = {
+  email: "Resend", google: "Google OAuth client", sheets: "Service account", feeds: "Feed keys", webhook: "Webhook endpoint", whatsapp: "Meta app",
+};
 const TEST_NOTE: Record<string, string> = {
   feeds: "Runs one search per saved key (Jooble's free key counts it).", email: "Sends a test email to you.", webhook: "Sends a test reminder to your address.",
 };
@@ -120,8 +125,7 @@ export function SettingsPanel() {
     if (g.id === "ai") {
       return { id: `cfg-${g.id}`, title: g.title, meta: text, tone, icon: ICON[g.id], content: (
         <>
-          <p className="cfg-what">{g.what}</p>
-          <HelpBody id="ai" />
+          <Guide what={g.what}><HelpBody id="ai" /></Guide>
           <div className="key-list">
             {AI_ORDER.map((p) => {
               const kName = PLATFORM_KEY_ENV[p] as SettingKey, mName = PLATFORM_MODEL_ENV[p] as SettingKey;
@@ -145,10 +149,10 @@ export function SettingsPanel() {
     }
     return { id: `cfg-${g.id}`, title: g.title, meta: text, tone, icon: ICON[g.id], content: (
       <>
-        <p className="cfg-what">{g.what}</p>
-        <HelpBody id={g.id} />
-        <ActionForm action={saveSettingsAction} className="cfg-form">
+        <Guide what={g.what}><HelpBody id={g.id} /></Guide>
+        <ActionForm action={saveSettingsAction} className="cfg-form cfg-card key-card cfg-box">
           <input type="hidden" name="group" value={g.id} />
+          <div className="ai-row-head"><h3>{CARD[g.id] ?? g.title}</h3><span className={`pill ${tone === "ok" ? "ok" : tone === "warn" ? "warn" : "mute"}`}>{tone === "ok" ? "Connected" : tone === "warn" ? "Incomplete" : "Not set"}</span></div>
           <div className="cfg-fields">{g.keys.map((k) => <Field key={k} k={k} />)}</div>
           <div className="acts">
             {ready && g.keys.some((k) => settingSource(k) !== "host") && <Submit className="btn" pendingText={g.id === "email" || g.id === "sheets" || g.id === "whatsapp" ? "Checking..." : "Saving..."}>Save</Submit>}
@@ -159,11 +163,15 @@ export function SettingsPanel() {
     ) };
   });
   return (
-    <section className="panel glass" id="config">
-      <div className="panel-head"><h2>Configuration</h2>
-        <span className="fold-meta title-tip">{on} of {SETTING_GROUPS.length} services on · stored encrypted <Tip>Values are encrypted in the database. A variable set on the host (Vercel) always wins and can only be changed there.</Tip></span></div>
-      {!ready && <p className="note-warn">TOKEN_ENCRYPTION_KEY is not set on the server, so settings cannot be saved here. Set it in the host&apos;s environment first.</p>}
-      <Tiles id="admin-config" label="Services" items={items} />
-    </section>
+    <details className="panel glass fold" id="config" open>
+      <summary><h2>Configuration</h2>
+        <span className="fold-meta">{on} of {SETTING_GROUPS.length} services on · stored encrypted</span>
+        <Tip label="About configuration">Values are encrypted in the database. A variable set on the host (Vercel) always wins and can only be changed there.</Tip>
+        <ChevronDown size={18} className="chev" aria-hidden /></summary>
+      <div className="fold-body">
+        {!ready && <p className="note-warn">TOKEN_ENCRYPTION_KEY is not set on the server, so settings cannot be saved here. Set it in the host&apos;s environment first.</p>}
+        <Tiles id="admin-config" label="Services" items={items} />
+      </div>
+    </details>
   );
 }

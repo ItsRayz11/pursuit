@@ -6,6 +6,7 @@ import type { Ctx } from "@/lib/session";
 import { ActionForm, Submit } from "@/components/ActionForm";
 import { CopyButton } from "@/components/CopyButton";
 import { Tip } from "@/components/Tip";
+import { Ext, Guide, Steps } from "@/components/Guide";
 import { connectWhatsAppAction, disconnectWhatsAppAction, refreshTemplatesAction, waCapAction, waSendAction } from "./whatsapp-actions";
 import { workspaceSettings } from "@/lib/workspace-settings";
 import { DEFAULT_DAILY_CAP, sendingOn } from "@/lib/whatsapp/send";
@@ -28,8 +29,11 @@ export async function whatsAppMeta(c: Ctx): Promise<{ text: string; tone: "ok" |
 function Manual() {
   return (
     <>
-      <p className="sub title-tip"><b>Manual sending (free).</b> You send from your own WhatsApp; Pursuit writes the message and reminds you who is due.
-        <Tip>Open in WhatsApp opens the chat with the message typed, and you press Send. Or copy the message and paste it. Afterwards Pursuit asks whether you sent it. When someone answers, press They replied on the lead.</Tip></p>
+      <Guide what={<><b>Manual sending (free).</b> You send from your own WhatsApp.</>} label="How it works"><Steps items={[
+        <>Pursuit writes the message and reminds you who is due.</>,
+        <>Open in WhatsApp opens the chat with the message typed, and you press Send. Or copy the message and paste it.</>,
+        <>Afterwards Pursuit asks whether you sent it. When someone answers, press They replied on the lead.</>,
+      ]} /></Guide>
       <WaTargetSetting />
     </>
   );
@@ -61,12 +65,11 @@ export async function WhatsAppSection({ c }: { c: Ctx }) {
   return (
     <>
       <WaTargetSetting />
-      <p className="sub title-tip">Messages with leads arrive on their lead by themselves, and messages you send from the phone are recorded.
-        <Tip>Uses Meta&apos;s official WhatsApp Business Platform. Your number stays on the WhatsApp Business app. Messages with people who are not leads are not kept.</Tip></p>
-      <div className="wa-cost">
-        <span className="pill ok">Free</span><span>Receiving messages, recording what you send from the phone, importing chat history, and Open in WhatsApp (you press Send on the phone).</span>
-        <span className="pill warn">Paid by Meta</span><span>Only &ldquo;Send from Pursuit&rdquo; (Send now and templates), which stays off unless an admin turns it on. <a href="https://developers.facebook.com/docs/whatsapp/pricing" target="_blank" rel="noreferrer">Meta&apos;s prices</a></span>
-      </div>
+      <Guide what="Lead messages arrive on their lead; messages you send from the phone are recorded." label="How it works and costs"><Steps items={[
+        <>Uses Meta&apos;s official WhatsApp Business Platform. Your number stays on the WhatsApp Business app. Messages with people who are not leads are not kept.</>,
+        <><b>Free:</b> receiving messages, recording what you send from the phone, importing chat history, and Open in WhatsApp (you press Send on the phone).</>,
+        <><b>Paid by Meta:</b> only &ldquo;Send from Pursuit&rdquo; (Send now and templates), which stays off unless an admin turns it on. See <Ext href="https://developers.facebook.com/docs/whatsapp/pricing">Meta&apos;s prices</Ext>.</>,
+      ]} /></Guide>
       {numbers.length > 0 && (
         <ul className="wa-numbers">{numbers.map(({ n, who }) => (
           <li key={n.id} className="key-saved">
@@ -84,15 +87,13 @@ export async function WhatsAppSection({ c }: { c: Ctx }) {
       )}
       {admin && live.length > 0 && (
         <ActionForm action={waSendAction} className="set-row">
-          <div>Send from Pursuit: {paid ? "On" : "Off"}<small>{paid
-            ? "Send now and templates go through Meta, which bills every message. Turn off to keep WhatsApp free."
-            : "Free: you send by hand with Open in WhatsApp. Replies still arrive here. Turning this on adds Send now, which Meta bills per message."}</small></div>
+          <div>Send from Pursuit: {paid ? "On" : "Off"}<small>{paid ? "Meta bills every message sent from Pursuit." : "Off keeps WhatsApp free. On adds Send now, billed by Meta."}</small></div>
           <div className="acts"><input type="hidden" name="on" value={paid ? "0" : "1"} /><Submit className="chip">{paid ? "Turn off" : "Turn on"}</Submit></div>
         </ActionForm>
       )}
       {admin && paid && live.length > 0 && (
         <ActionForm action={waCapAction} className="set-row">
-          <div>Messages from Pursuit, per person per day<small>Meta bills each message sent from Pursuit. Open in WhatsApp stays free and has no limit here.</small></div>
+          <div>Messages from Pursuit, per person per day<small>Open in WhatsApp stays free and unlimited.</small></div>
           <div className="acts"><input type="number" name="cap" aria-label="Daily limit" min={0} max={1000} defaultValue={cap} style={{ width: 90 }} /><Submit className="chip">Save</Submit></div>
         </ActionForm>
       )}

@@ -530,3 +530,80 @@ a.gs-needs:hover{color:var(--fg);border-style:solid}
 .lead-pills{flex:1;min-width:0}
 .from-sheet{font-weight:500;color:var(--accent)}
 .tile-panel[hidden]{display:none}
+/* Guides: one short line, the full steps one click away. */
+.guide-row{display:flex;flex-wrap:wrap;align-items:center;gap:6px 14px}
+.guide-row>.cfg-what{flex:1 1 240px}
+.guide>summary{display:inline-flex;align-items:center;gap:6px;min-height:32px;padding:0 10px;border-radius:9px;font-size:12.5px;font-weight:600;color:var(--accent);cursor:pointer;list-style:none}
+.guide>summary::-webkit-details-marker{display:none}
+.guide>summary:hover,.guide[open]>summary{background:var(--accent-soft)}
+.guide[open]{flex-basis:100%;order:3}
+.guide-body{margin-top:6px;padding:12px 14px;border-radius:12px;border:1px solid var(--edge);background:var(--glass-strong)}
+.guide-body a{color:var(--accent);font-weight:600}
+.cfg-box{padding:12px 14px;display:grid;gap:12px}
+.cfg-box .ai-row-head h3{margin-right:auto}
+#config>summary .tip{margin-left:-4px}
+.adm .tiles{grid-template-columns:repeat(auto-fill,minmax(min(100%,190px),1fr))}
+/* Knowledge base (Settings > Workspace) */
+.kb-head{display:grid;gap:4px;padding-top:12px;border-top:1px solid var(--edge)}
+.kb-head h3{font-size:15px;margin:0}
+.kb{display:grid;gap:10px}
+.kb-add{display:grid;gap:8px;grid-template-columns:repeat(auto-fit,minmax(min(100%,190px),1fr))}
+.kb-add .chip{justify-content:center}
+.kb-form{display:grid;gap:10px;grid-template-columns:repeat(auto-fill,minmax(min(100%,220px),1fr));padding:12px 14px;border-radius:12px;border:1px solid var(--edge);background:var(--glass-strong)}
+.kb-wide{grid-column:1/-1}
+.kb-list{list-style:none;margin:0;padding:0;display:grid;gap:6px}
+.kb-list>li{border:1px solid var(--edge);border-radius:12px;background:var(--glass-strong);padding:8px 10px;display:grid;gap:8px}
+.kb-row{display:flex;align-items:center;gap:8px 10px;flex-wrap:wrap}
+.kb-ic{flex:none;width:30px;height:30px;display:grid;place-items:center;border-radius:9px;background:var(--accent-soft);color:var(--accent)}
+.kb-txt{display:grid;gap:1px;min-width:0;flex:1 1 200px}
+.kb-txt b{font-size:14px;overflow-wrap:anywhere}
+.kb-txt .sub{font-size:12px;overflow-wrap:anywhere}
+.kb-txt a{color:var(--accent)}
+.kb-acts{display:flex;gap:6px;align-items:center}
+.kb-empty{margin:0;padding:12px 14px;border:1px dashed var(--edge);border-radius:12px}
+/* Log result: contact first, then the answer. */
+.log-contact{display:flex;flex-wrap:wrap;gap:8px;padding-bottom:10px;border-bottom:1px solid var(--edge)}
+.opt label.opt-edit span{padding-right:30px}
+.opt-x{position:absolute;top:50%;right:6px;translate:0 -50%;z-index:2;width:20px;height:20px;display:grid;place-items:center;border-radius:50%;border:0;background:var(--crit);color:#fff;padding:0;cursor:pointer}
+.opt-add{display:flex;flex-wrap:wrap;gap:6px;align-items:center;flex-basis:100%}
+.opt-add input[type=text]{min-height:36px;flex:1 1 150px}
+.opt-add select{min-height:36px;flex:1 1 180px}
+.opt-add .check{display:flex;gap:6px;align-items:center;font-size:12.5px;color:var(--muted)}
+.opt-add .err{flex-basis:100%;margin:0}
+.log-edit{justify-self:start;display:inline-flex;align-items:center;gap:5px;font-size:12.5px}
+.ai-draft{display:grid;gap:12px}
+.ai-draft textarea{min-height:140px}
+/* Lead facts as one table row */
+.facts-owner{display:flex;align-items:center;gap:10px;flex-wrap:wrap;padding-top:12px;border-top:1px solid var(--edge)}
+.facts-owner .label{font-size:11.5px;color:var(--muted)}
+.facts-tbl{border:1px solid var(--edge);border-radius:12px}
+.facts-tbl table{min-width:560px}
+.facts-tbl th{font-size:11.5px;font-weight:600;color:var(--muted);white-space:nowrap}
+.facts-tbl td{font-size:13.5px;font-weight:600;white-space:nowrap}
+/* Settings > Log results */
+.lo{display:grid;gap:14px}
+.lo-block{display:grid;gap:8px}
+.lo-block h3{font-size:14px;margin:0}
+.lo-chips{display:flex;flex-wrap:wrap;gap:6px}
+.lo-chip{display:inline-flex;align-items:center;gap:4px}
+.lo-x{width:18px;height:18px;display:grid;place-items:center;border:0;border-radius:50%;background:transparent;color:var(--muted);padding:0;cursor:pointer}
+.lo-x:hover{background:var(--crit);color:#fff}
+.lo-add{display:flex;flex-wrap:wrap;gap:8px;align-items:center}
+.lo-add input{flex:1 1 220px;min-height:40px}
+.lo-add select{flex:0 1 220px;min-height:40px}
+.lo-reset{justify-self:start}
+/* Discover cards: name and site, a stats strip, roles, signals, actions at the bottom. */
+.co{grid-template-rows:auto auto auto 1fr auto}
+.co-domain{font-size:12.5px;color:var(--accent);text-decoration:none;overflow-wrap:anywhere}
+.co-domain:hover{text-decoration:underline}
+.co-stats{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));margin:0;border:1px solid var(--edge);border-radius:12px;overflow:hidden}
+.co-stats>div{padding:7px 9px;min-width:0;border-left:1px solid var(--edge)}
+.co-stats>div:first-child{border-left:0}
+.co-stats dt{font-size:10.5px;color:var(--muted);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.co-stats dd{margin:2px 0 0;font-size:13.5px;font-weight:650;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.co-stats dd .pill{font-size:11px;padding:1px 7px}
+.co-why{display:flex;flex-wrap:wrap;gap:6px;align-content:flex-start}
+.co-tag{font-size:11.5px;padding:3px 8px;border-radius:8px;background:var(--accent-soft);color:var(--fg)}
+.co-acts{padding-top:10px;border-top:1px solid var(--edge)}
+.co-acts>*{flex:1 1 auto;justify-content:center}
+@media(max-width:420px){.co-stats{grid-template-columns:repeat(2,minmax(0,1fr))}.co-stats>div:nth-child(3){border-left:0}.co-stats>div:nth-child(n+3){border-top:1px solid var(--edge)}}

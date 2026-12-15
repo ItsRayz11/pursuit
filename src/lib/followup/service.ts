@@ -1,4 +1,5 @@
 import "server-only";
+import { knowledgeFor, tabOfLead } from "@/lib/knowledge";
 import { createHash } from "node:crypto";
 import { and, asc, desc, eq, gt, gte, isNull, ne, or, sql } from "drizzle-orm";
 import { fromZonedTime } from "date-fns-tz";
@@ -166,6 +167,7 @@ export async function writeDraft(c: Ctx, leadId: string): Promise<{ ok: true } |
   });
   const services = (await workspaceSettings(c.workspaceId)).services;
   const samples = await ownVoice(c, x.names, l.id);
+  const knowledge = await knowledgeFor(c.workspaceId, { use: "followup", tab: tabOfLead(l), budget: 5000 });
   const hide = (s: string) => redact(s, people(l, x.names));
   const profile: ChatProfile = { ...x.profile, summary: x.profile.summary && hide(x.profile.summary), objection: x.profile.objection && hide(x.profile.objection), currentCard: x.profile.currentCard && hide(x.profile.currentCard) };
 
@@ -175,7 +177,7 @@ export async function writeDraft(c: Ctx, leadId: string): Promise<{ ok: true } |
   for (let i = 0; i < 2 && (i === 0 || Date.now() - started < 25_000); i++) {
     const q = draftPrompt({
       angle, today, stage: STAGE_LABEL[l.stage as Stage], now: NOW_LABEL[l.nowState as Now], sells: Array.isArray(services) ? services.join(", ") : "", profile, facts: x.facts,
-      conversation: x.said, notes: x.notes, sent: x.sent.filter((m) => m.text).slice(-6).map((m) => hide(m.text).slice(0, 400)), samples, fix,
+      conversation: x.said, notes: x.notes, sent: x.sent.filter((m) => m.text).slice(-6).map((m) => hide(m.text).slice(0, 400)), samples, fix, knowledge,
     });
     const r = await generate({ workspaceId: c.workspaceId, userId: c.userId, useCase: "follow_up", system: q.system, prompt: q.prompt, maxTokens: 4000, creative: true });
     if (!r.ok) return r;

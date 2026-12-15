@@ -1,3 +1,4 @@
+import { outreachChannelOf } from "@/lib/workspace-settings-shared";
 import Link from "next/link";
 import { Tip } from "@/components/Tip";
 import { MessageCircle } from "lucide-react";
@@ -25,12 +26,13 @@ export default async function FollowUps({ searchParams }: { searchParams: Promis
   const view = (views.find((v) => v.key === one(sp.view))?.key ?? (mgr ? "overdue" : "mine")) as View;
   const q = one(sp.q), sort = one(sp.sort), ownerId = mgr ? one(sp.owner) : "";
 
-  const [counts, card, owners] = await Promise.all([
+  const [counts, ws, owners] = await Promise.all([
     viewCounts(c),
-    workspaceSettings(c.workspaceId).then(isCardFlow),
+    workspaceSettings(c.workspaceId),
     db.select({ id: schema.workspaceMember.id, name: schema.workspaceMember.displayName }).from(schema.workspaceMember)
       .where(and(eq(schema.workspaceMember.workspaceId, c.workspaceId), eq(schema.workspaceMember.active, true))),
   ]);
+  const card = isCardFlow(ws);
   const ownerOpts = owners;
 
   let body: React.ReactNode;
@@ -41,11 +43,11 @@ export default async function FollowUps({ searchParams }: { searchParams: Promis
   } else {
     const rows = await listFollowUps(c, { view, q, sort, ownerId: ownerId || undefined });
     const dto: TaskRowDTO[] = rows.map((r) => ({
-      leadId: r.leadId, name: r.name, phone: r.phone, source: r.source, ownerId: r.ownerId, owner: r.owner, step: r.step, leadStep: r.leadStep,
+      leadId: r.leadId, name: r.name, phone: r.phone, email: r.email, source: r.source, ownerId: r.ownerId, owner: r.owner, step: r.step, leadStep: r.leadStep,
       dueAt: r.dueAt?.toISOString() ?? null, attempts: r.attempts, taskAttempts: r.taskAttempts, missedAt: r.missedAt?.toISOString() ?? null,
       escalatedAt: r.escalatedAt?.toISOString() ?? null, priority: r.priority, lastResult: r.lastResult, why: r.why,
     }));
-    body = <TaskList rows={dto} owners={ownerOpts} canManage={mgr} canWrite={canWrite(c)} selfId={c.memberId} kind={c.kind} card={card} />;
+    body = <TaskList rows={dto} owners={ownerOpts} canManage={mgr} canWrite={canWrite(c)} selfId={c.memberId} kind={c.kind} card={card} draftChannel={card ? "whatsapp" : outreachChannelOf(ws)} />;
   }
 
   const href = (v: string, owner = ownerId) => `/followups?view=${v}${q ? `&q=${encodeURIComponent(q)}` : ""}${owner ? `&owner=${owner}` : ""}${sort ? `&sort=${sort}` : ""}`;

@@ -40,14 +40,14 @@ export const SETTINGS = [
 export const SETTING_KEYS = SETTINGS.map((s) => s.key) as SettingKey[];
 
 export const SETTING_GROUPS = [
-  { id: "email", title: "Email", what: "Account verification, password resets and team invitations.", keys: ["RESEND_API_KEY", "EMAIL_FROM"] },
-  { id: "google", title: "Google sign-in", what: "A \"Continue with Google\" button on sign-in and sign-up.", keys: ["GOOGLE_CLIENT_ID", "GOOGLE_CLIENT_SECRET"] },
-  { id: "sheets", title: "Google Sheets service account", what: "Reads private sheets and writes back to them (two-way sync).", keys: ["GOOGLE_SERVICE_ACCOUNT_EMAIL", "GOOGLE_PRIVATE_KEY"] },
-  { id: "feeds", title: "Job feeds", what: "Extra job sources for Discover. Each one is optional.", keys: ["TWITTERAPI_IO_KEY", "JOOBLE_API_KEY"] },
-  { id: "webhook", title: "Reminder webhook", what: "Forwards reminders to your own endpoint (WhatsApp, email or push relay).", keys: ["WEBHOOK_URL", "WEBHOOK_SECRET"] },
-  { id: "whatsapp", title: "WhatsApp (Meta app)", what: "Lets Meta deliver WhatsApp messages to Pursuit, and shows the Connect with Meta button in Settings.",
+  { id: "email", title: "Email", what: "Verification, password reset and invite emails.", keys: ["RESEND_API_KEY", "EMAIL_FROM"] },
+  { id: "google", title: "Google sign-in", what: "Adds Continue with Google to sign-in.", keys: ["GOOGLE_CLIENT_ID", "GOOGLE_CLIENT_SECRET"] },
+  { id: "sheets", title: "Google Sheets service account", what: "Two-way sync with private Google Sheets.", keys: ["GOOGLE_SERVICE_ACCOUNT_EMAIL", "GOOGLE_PRIVATE_KEY"] },
+  { id: "feeds", title: "Job feeds", what: "Optional extra job sources for Discover.", keys: ["TWITTERAPI_IO_KEY", "JOOBLE_API_KEY"] },
+  { id: "webhook", title: "Reminder webhook", what: "Sends reminders to your own endpoint.", keys: ["WEBHOOK_URL", "WEBHOOK_SECRET"] },
+  { id: "whatsapp", title: "WhatsApp (Meta app)", what: "Receives WhatsApp messages; enables Connect with Meta.",
     keys: ["WHATSAPP_APP_ID", "WHATSAPP_APP_SECRET", "WHATSAPP_VERIFY_TOKEN"] },
-  { id: "ai", title: "Platform AI keys", what: "Used when a workspace has no key of its own, up to the daily limit per workspace. Each provider is optional; they are tried in this order.",
+  { id: "ai", title: "Platform AI keys", what: "Shared AI keys for workspaces without their own.",
     keys: ["ANTHROPIC_API_KEY", "ANTHROPIC_MODEL", "OPENAI_API_KEY", "OPENAI_MODEL", "GOOGLE_AI_API_KEY", "GOOGLE_AI_MODEL", "OPENROUTER_API_KEY", "OPENROUTER_MODEL", "PLATFORM_AI_DAILY_LIMIT"] },
 ] as const satisfies readonly { id: string; title: string; what: string; keys: readonly SettingKey[] }[];
 export type GroupId = (typeof SETTING_GROUPS)[number]["id"];

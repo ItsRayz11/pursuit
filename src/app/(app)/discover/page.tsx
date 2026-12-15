@@ -109,21 +109,21 @@ export default async function DiscoverPage({ searchParams }: { searchParams: Pro
               <div className="co-head">
                 <div>
                   <b className="co-name">{r.company}</b>
-                  <span className="sub">{r.roles} open role{r.roles === 1 ? "" : "s"}{r.fresh7 ? `, ${r.fresh7} this week` : ""}</span>
+                  {r.domain ? <a className="co-domain" href={`https://${r.domain}`} target="_blank" rel="noopener noreferrer nofollow">{r.domain}</a> : <span className="sub">No website found</span>}
                 </div>
                 <span className={`score tier-${r.s.tier.replace(/\W/g, "")}`} title={`Score ${r.s.score} of 100`}><b className="num">{r.s.score}</b><small>{r.s.tier}</small></span>
               </div>
-              <div className="co-live">
-                {(() => { const [tone, label] = freshness(new Date(r.newest), now); return <span className={`pill ${tone}`}>{label}</span>; })()}
-                <span>Posted {ago(new Date(r.newest).toISOString(), now)}</span>
-                <span title="The last time a job board still listed this company's roles. Boards remove filled roles, so a recent time means they are still open.">Still listed {ago(new Date(r.lastSeen).toISOString(), now)}</span>
-              </div>
-              <ul className="co-roles">{r.titles.slice(0, 3).map((t, i) => <li key={i}>{t}</li>)}</ul>
-              <p className="co-why">{r.s.breakdown.slice(0, 3).map((b) => b.label).join(" · ") || "Few signals yet"}</p>
+              <dl className="co-stats">
+                <div><dt>Open roles</dt><dd className="num">{num(r.roles)}</dd></div>
+                <div><dt>This week</dt><dd className="num">{num(r.fresh7)}</dd></div>
+                <div><dt>Newest</dt><dd>{(() => { const [tone, label] = freshness(new Date(r.newest), now); return <span className={`pill ${tone}`} title={`Posted ${ago(new Date(r.newest).toISOString(), now)}`}>{label}</span>; })()}</dd></div>
+                <div title="The last time a job board still listed this company's roles. Boards remove filled roles, so a recent time means they are still open."><dt>Still listed</dt><dd>{ago(new Date(r.lastSeen).toISOString(), now)}</dd></div>
+              </dl>
+              <ul className="co-roles">{r.titles.slice(0, 3).map((t, i) => <li key={i}>{t}</li>)}{r.roles > 3 && <li className="sub">+{num(r.roles - 3)} more</li>}</ul>
+              <div className="co-why">{r.s.breakdown.slice(0, 3).map((x) => <span key={x.id} className="co-tag">{x.label}</span>)}{!r.s.breakdown.length && <span className="sub">Few signals yet</span>}</div>
               <div className="co-acts">
                 <SaveButton action={addCompanyLeadAction.bind(null, r.company)} label="Add as lead" doneLabel="In your leads" saved={have.has(r.key)} savedHref={have.get(r.key) ? `/leads/${have.get(r.key)}` : "/leads"} quiet />
                 <Link className="chip" href={`/jobs?q=${encodeURIComponent(r.company)}`}>See roles</Link>
-                {r.domain && <a className="chip" href={`https://${r.domain}`} target="_blank" rel="noopener noreferrer nofollow">{r.domain}</a>}
               </div>
             </li>
           ))}

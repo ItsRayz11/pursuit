@@ -18,11 +18,17 @@ import { RoleGrid } from "@/components/RolePicker";
 import { roleLabel } from "@/lib/roles";
 import { rolePrefsOf } from "@/lib/workspace-settings";
 import { OUTREACH_CHANNELS, OUTREACH_LABEL } from "@/lib/workspace-settings-shared";
-import { Bell, Briefcase, Building2, CalendarClock, Database, KeyRound, MessageCircle, Send, Smartphone, UserRound } from "lucide-react";
+import { Bell, Briefcase, Building2, CalendarClock, ClipboardCheck, Database, KeyRound, MessageCircle, Send, Smartphone, UserRound } from "lucide-react";
 import { Tip } from "@/components/Tip";
+import { Ext, Guide, Steps } from "@/components/Guide";
 import { AiKeyRow, DataKeyRow } from "./KeyRows";
 import { WhatsAppSection, whatsAppMeta } from "./WhatsAppSection";
 import { MobileApp } from "@/components/InstallApp";
+import { Knowledge, type KnowledgeRow } from "./Knowledge";
+import { LogOptionsEditor } from "./LogOptionsEditor";
+import type { LogOptions } from "@/lib/log-options";
+import { listKnowledge } from "@/lib/knowledge";
+import { trackedTabs } from "@/lib/leads";
 import type { WorkspaceSettings } from "@/lib/workspace-settings";
 import { outreachDefaultsAction, saveRolesAction, workspaceProfileAction } from "./actions";
 import { DATA_PROVIDERS, DATA_PROVIDER_IDS } from "@/lib/datakeys";
@@ -69,44 +75,62 @@ export default async function SettingsPage() {
   const aiSaved = AI_PROVIDERS.filter((p) => keys.some((k) => k.provider === p));
   const dataSaved = DATA_PROVIDER_IDS.filter((p) => keys.some((k) => k.provider === p));
 
+  const [kb, tabs] = await Promise.all([listKnowledge(c.workspaceId), c.kind === "client" ? trackedTabs(c) : Promise.resolve([])]);
+  const kbRows: KnowledgeRow[] = kb.map((k) => ({ ...k, createdAt: k.createdAt.toISOString() }));
   const roles = rolePrefsOf(ws, c.memberId);
+  const lo = (ws.logOptions ?? {}) as Partial<LogOptions>;
+  const logOpts: LogOptions = { channels: Array.isArray(lo.channels) ? lo.channels : [], results: Array.isArray(lo.results) ? lo.results : [], hidden: Array.isArray(lo.hidden) ? lo.hidden : [] };
   const roleCount = roles.roles.length + roles.custom.length;
   const channel = OUTREACH_CHANNELS.find((x) => x === ws.outreachChannel) ?? "email";
   const wa = c.kind === "client" ? await whatsAppMeta(c) : null;
   const ic = (I: typeof Bell) => <I size={17} />;
 
   const items: TileItem[] = [
-    { id: "workspace", title: "Workspace", meta: (ws.services ?? []).length ? `Sells: ${(ws.services ?? []).slice(0, 3).join(", ")}` : "Add what you sell", tone: (ws.services ?? []).length ? undefined : "warn", icon: ic(Building2), content: (
+    { id: "workspace", title: "Workspace & knowledge", meta: kb.length ? `${kb.length} knowledge source${kb.length === 1 ? "" : "s"}` : (ws.services ?? []).length ? `Sells: ${(ws.services ?? []).slice(0, 3).join(", ")}` : "Add what you sell", tone: kb.length || (ws.services ?? []).length ? undefined : "warn", icon: ic(Building2), content: (
       <>
         <ActionForm action={workspaceProfileAction} className="panel">
           <fieldset disabled={!admin} style={{ border: 0, padding: 0, margin: 0, display: "grid", gap: 10 }}>
             <div className="fbar fbar-lt">
               <label className="field"><span>Workspace name</span><input type="text" name="name" defaultValue={w.name} maxLength={80} required /></label>
-              <div className="field"><span><label htmlFor="s-services">What you sell</label><Tip label="About what you sell">Comma separated. Discover uses these to score how well a hiring company fits you.</Tip></span>
+              <div className="field"><span><label htmlFor="s-services">What you sell</label><Tip label="About what you sell">Comma separated. Discover uses these to score how well a hiring company fits you, and AI drafts mention them.</Tip></span>
                 <input id="s-services" type="text" name="services" defaultValue={(ws.services ?? []).join(", ")} placeholder="community management, KOL marketing, design" maxLength={1000} />
               </div>
               {admin && <div className="fit"><Submit>Save workspace</Submit></div>}
             </div>
-            <div className="set-row"><div>WhatsApp drafts and milestones<small>AI follow-up drafts, the WhatsApp send flow and activation milestones on each lead.</small></div><label className="sw"><input type="checkbox" name="milestones" defaultChecked={Boolean(ws.milestones)} /><i></i></label></div>
+            <div className="set-row"><div className="title-tip">WhatsApp drafts and milestones<Tip>AI follow-up drafts, the WhatsApp send flow and activation milestones on each lead.</Tip></div><label className="sw"><input type="checkbox" name="milestones" defaultChecked={Boolean(ws.milestones)} /><i></i></label></div>
             {!admin && <p className="sub">Only the workspace admin can change these.</p>}
           </fieldset>
         </ActionForm>
         {ws.milestones && (
-          <div className="set-row"><div>Offer facts<small>The terms follow-up messages may mention, with their source and end date.{w.timezone !== "Asia/Karachi" ? ` Follow-ups are timed in ${w.timezone.replace(/_/g, " ")}.` : ""}</small></div><Link className="chip" href="/settings/offer">Open offer facts</Link></div>
+          <div className="set-row"><div className="title-tip">Offer facts<Tip>The terms follow-up messages may mention, with their source and end date.{w.timezone !== "Asia/Karachi" ? ` Follow-ups are timed in ${w.timezone.replace(/_/g, " ")}.` : ""}</Tip></div><Link className="chip" href="/settings/offer">Open offer facts</Link></div>
         )}
+        <div className="kb-head" id="knowledge">
+          <h3>Knowledge</h3>
+          <Guide what="What the AI reads before it writes any draft." label="How knowledge works"><Steps items={[
+            <>Add anything about you and your offer: your <b>website</b>, <b>social profiles</b> (X, LinkedIn, YouTube, Telegram), a <b>pitch deck or brochure</b> (PDF), your <b>CV</b>, price lists, FAQs, or a few lines of text.</>,
+            <>Links are read once when you add them (use the refresh button to read again). Many social sites show little text to a server: add a short description with those.</>,
+            <>Only the text is kept; uploaded files are not stored. Up to 60 sources, 4 MB per file.</>,
+            <><b>Use for leads in</b> limits a source to one Google Sheets tab, so each campaign or product gets its own facts. <b>Use in</b> limits it to first outreach, follow-ups or job applications.</>,
+            <>Drafts use the sources for the lead&apos;s own tab first, then the ones for every lead. The AI keys in <a href="#keys">AI keys</a> do the writing.</>,
+          ]} /></Guide>
+        </div>
+        <Knowledge items={kbRows} tabs={tabs.filter((t) => t.state !== "off").map((t) => ({ key: t.key, title: t.title }))} canEdit={mgr} />
       </>
     ) },
     { id: "roles", title: "Roles you want", meta: roleCount ? [...roles.roles.map(roleLabel), ...roles.custom].slice(0, 3).join(", ") + (roleCount > 3 ? ` +${roleCount - 3}` : "") : "All roles", icon: ic(Briefcase), content: (
       <ActionForm action={saveRolesAction} className="panel">
-        <p className="sub title-tip">Discover and Jobs open on these, so you see related jobs first. Your own choice; teammates pick their own.
-          <Tip>Each role matches job titles with its words (hover a role to see them). Add your own words for anything missing. Both pages have &ldquo;Show every role&rdquo; when you need it.</Tip></p>
+        <Guide what="Discover and Jobs show these roles first." label="How roles work"><Steps items={[
+          <>Your own choice; teammates pick their own.</>,
+          <>Each role matches job titles with its words (hover a role to see them). Add your own words for anything missing.</>,
+          <>Discover and Jobs both have &ldquo;Show every role&rdquo; when you need it.</>,
+        ]} /></Guide>
         <RoleGrid selected={roles.roles} words={roles.custom.join(", ")} />
         <div className="acts"><Submit>Save my roles</Submit><Link className="chip" href="/discover">Open Discover</Link></div>
       </ActionForm>
     ) },
     { id: "outreach", title: "Outreach", meta: `Starts on ${OUTREACH_LABEL[channel]}`, icon: ic(Send), content: (
       <ActionForm action={outreachDefaultsAction} className="set-row">
-        <div>Default channel for Draft outreach<small>The message style it writes first: email gets a subject line, WhatsApp and Telegram stay short. You can still switch on each draft.</small></div>
+        <div className="title-tip">Default channel for AI drafts<Tip>Email drafts get a subject line; WhatsApp and Telegram drafts stay short. You can switch on each draft.</Tip></div>
         <div className="acts">
           <select name="channel" defaultValue={channel} aria-label="Default channel" disabled={!mgr}>{OUTREACH_CHANNELS.map((x) => <option key={x} value={x}>{OUTREACH_LABEL[x]}</option>)}</select>
           {mgr && <Submit className="chip">Save</Submit>}
@@ -115,10 +139,11 @@ export default async function SettingsPage() {
     ) },
     { id: "keys", title: "AI keys", meta: aiSaved.length ? `${aiSaved.map((p) => PROVIDER_LABEL[p]).join(", ")} connected` : hasPlatform ? "Shared allowance" : "None connected", tone: aiSaved.length ? "ok" : hasPlatform ? undefined : "warn", icon: ic(KeyRound), content: (
       <>
-        <p className="sub">
-          {aiSaved.length ? "Your own key is used first, with no daily limit." : hasPlatform ? `Without your own key, writing tools use the shared allowance: ${Math.max(0, limit - used)} of ${limit} requests left today (resets at midnight UTC).` : "Add a key to use the writing tools."}
-          {" "}Keys are encrypted and only their first and last characters are shown.
-        </p>
+        <Guide what={aiSaved.length ? "Your own key is used first, with no daily limit." : hasPlatform ? `Shared allowance: ${Math.max(0, limit - used)} of ${limit} requests left today.` : "Add a key to use AI drafts and writing tools."} label="About AI keys"><Steps items={[
+          <>Get a key from <Ext href="https://console.anthropic.com/settings/keys">Anthropic</Ext>, <Ext href="https://platform.openai.com/api-keys">OpenAI</Ext>, <Ext href="https://aistudio.google.com/apikey">Google AI Studio</Ext> or <Ext href="https://openrouter.ai/keys">OpenRouter</Ext>, and paste it in its row. It is tested before it is saved.</>,
+          <>Your own key is used first, with no daily limit. Without one, the shared allowance resets at midnight UTC.</>,
+          <>Keys are encrypted; only their first and last characters are shown.</>,
+        ]} /></Guide>
         {!encryptionReady() && <p className="note-warn">This server has no TOKEN_ENCRYPTION_KEY, so keys cannot be saved.</p>}
         <div className="key-list">
           {AI_PROVIDERS.map((p) => {
@@ -131,7 +156,10 @@ export default async function SettingsPage() {
     ) },
     { id: "data-keys", title: "Data keys", meta: dataSaved.length ? `${dataSaved.length} of ${DATA_PROVIDER_IDS.length} connected` : "Optional", tone: dataSaved.length ? "ok" : undefined, icon: ic(Database), content: (
       <>
-        <p className="sub">Paid sources for Discover and contacts. Uses your own credits.</p>
+        <Guide what="Optional paid sources for Discover and contacts." label="About data keys"><Steps items={[
+          <>Each key uses your own credits with that provider. Leave them empty to use only the free sources.</>,
+          <>Each row links to where you get its key.</>,
+        ]} /></Guide>
         <div className="data-list">
           {DATA_PROVIDER_IDS.map((p) => {
             const k = keys.find((x) => x.provider === p);
@@ -145,7 +173,7 @@ export default async function SettingsPage() {
     { id: "account", title: "Your account", meta: c.email, icon: ic(UserRound), content: (
       <>
         <AccountSecurity email={c.email} hasPassword={Boolean(acct)} />
-        <div className="set-row"><div>How records open<small>Your own choice, remembered in this browser.</small></div><LeadViewToggle /></div>
+        <div className="set-row"><div className="title-tip">How records open<Tip>Your own choice, remembered in this browser.</Tip></div><LeadViewToggle /></div>
       </>
     ) },
     { id: "mobile-app", title: "Mobile app", meta: "Install on your phone", icon: ic(Smartphone), content: <MobileApp /> },
@@ -188,6 +216,17 @@ export default async function SettingsPage() {
           {admin && <div><Submit>Save schedule</Submit></div>}
         </fieldset>
       </ActionForm>
+    ) });
+    items.push({ id: "log-options", title: "Log results", meta: "Channels and results", icon: ic(ClipboardCheck), content: (
+      <>
+        <Guide what="What Log result offers for each channel." label="How results work"><Steps items={[
+          <>Each channel (Call, WhatsApp, Email…) offers its own results, so a call can be &ldquo;Busy&rdquo; and a WhatsApp &ldquo;Seen, no reply&rdquo;.</>,
+          <>Every result counts as one of the follow-up outcomes. That decides what happens next: a retry, a call-back time, or closing the lead.</>,
+          <>Removing a built-in option hides it; Restore the defaults brings them back. You can also edit them from the Log result sheet.</>,
+          <>Past entries keep the words they were saved with.</>,
+        ]} /></Guide>
+        <LogOptionsEditor initial={logOpts} canEdit={mgr} />
+      </>
     ) });
     items.push({ id: "delivery", title: "Reminder delivery", meta: ext.length ? "In-app and webhook" : "In-app only", icon: ic(Bell), content: (
       <dl className="kv" style={{ gridTemplateColumns: "190px 1fr" }}>

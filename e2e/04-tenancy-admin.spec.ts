@@ -56,8 +56,8 @@ test("the admin panel lists users and can disable one, which ends their session"
   await p.goto("/admin");
   await expect(p.getByRole("heading", { name: "Admin" })).toBeVisible();
   await expect(p.getByText("E2E Board").first()).toBeVisible({ timeout: 5000 }).catch(() => {}); // sources table fills after a refresh
-  await p.locator("#users > summary").click();
-  const row = p.locator("#users").locator("tr").filter({ hasText: BEN.email });
+  await p.locator("button#users").click();
+  const row = p.locator("#tile-admin-sections-users").locator("tr").filter({ hasText: BEN.email });
   await row.getByRole("button", { name: "Disable" }).click();
   await expect(row).toContainText("Disabled");
   await owner.close();

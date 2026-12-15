@@ -39,3 +39,14 @@ describe("waLink", () => {
     expect(waLink("+92 300-1234567", "x", "app").href).toBe("https://wa.me/923001234567?text=x");
   });
 });
+
+describe("WhatsApp Business on Android", () => {
+  it("names the Business app in an intent link", () => {
+    expect(waLink("+92 300 1234567", "Salam", "business").href).toBe("intent://send/?phone=923001234567&text=Salam#Intent;scheme=whatsapp;package=com.whatsapp.w4b;end");
+  });
+  it("is only picked on an Android phone that chose it", () => {
+    expect(pickTarget(true, null, "business", true)).toBe("business");
+    expect(pickTarget(true, null, "business", false)).toBe("app");
+    expect(pickTarget(false, null, "business", true)).toBe("web");
+  });
+});

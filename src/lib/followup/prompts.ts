@@ -87,6 +87,8 @@ export type DraftContext = {
   samples: string[];
   /** Why the previous try was refused. */
   fix?: string[];
+  /** The workspace knowledge base for this lead's tab: background only, never a source of offer terms. */
+  knowledge?: string;
 };
 
 export function draftPrompt(c: DraftContext) {
@@ -122,7 +124,7 @@ ${c.facts.length ? c.facts.map((f) => `- ${f}`).join("\n") : "(no confirmed offe
 <conversation>
 ${c.conversation || "(none saved)"}
 </conversation>
-${c.notes ? `<notes>\n${c.notes}\n</notes>\n` : ""}${c.sent.length ? `<already_sent>\n${c.sent.map((s) => `- ${s}`).join("\n")}\n</already_sent>\n` : ""}${c.samples.length ? `Messages this person wrote themselves. Match their tone, not their content:\n<style>\n${c.samples.map((s) => `- ${s}`).join("\n")}\n</style>\n` : ""}${c.fix?.length ? `Your last try was refused. Fix this:\n${c.fix.map((f) => `- ${f}`).join("\n")}\n` : ""}
+${c.notes ? `<notes>\n${c.notes}\n</notes>\n` : ""}${c.knowledge ? `Background about our side and the product. Use it to answer and stay accurate; offer terms still only from <facts>:\n<knowledge>\n${c.knowledge}\n</knowledge>\n` : ""}${c.sent.length ? `<already_sent>\n${c.sent.map((s) => `- ${s}`).join("\n")}\n</already_sent>\n` : ""}${c.samples.length ? `Messages this person wrote themselves. Match their tone, not their content:\n<style>\n${c.samples.map((s) => `- ${s}`).join("\n")}\n</style>\n` : ""}${c.fix?.length ? `Your last try was refused. Fix this:\n${c.fix.map((f) => `- ${f}`).join("\n")}\n` : ""}
 Answer with one JSON object, nothing else:
 {"message": "the message", "voice": "the same point as a 10 second voice note script, at most 35 words, spoken style", "needs_answer": "a question from the lead that the facts cannot answer, in English" or null}`,
   };

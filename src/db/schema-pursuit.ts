@@ -110,3 +110,23 @@ export const document = pgTable("document", {
   signalId: uuid("signal_id").references(() => signal.id, { onDelete: "set null" }),
   createdAt: ts("created_at").notNull().defaultNow(),
 }, (t) => [index("document_user_idx").on(t.userId, t.createdAt), index("document_ws_idx").on(t.workspaceId, t.createdAt)]);
+
+/* ---------- Knowledge: what the workspace tells the AI about itself (files, links, text). Feeds every AI draft. ---------- */
+export const knowledgeItem = pgTable("knowledge_item", {
+  id: id(),
+  workspaceId: uuid("workspace_id").notNull().references(() => workspace.id, { onDelete: "cascade" }),
+  createdBy: text("created_by").references(() => user.id, { onDelete: "set null" }),
+  kind: text("kind").notNull(), // file | link | text
+  title: text("title").notNull(),
+  /** The file name or the address it came from. */
+  source: text("source"),
+  /** Extracted plain text, capped. The file itself is not kept. */
+  content: text("content").notNull(),
+  /** What the person typed about a link; kept apart so reading the page again does not lose it. */
+  note: text("note"),
+  /** "all", or one sheet tab as "<connectionId>:<gid>" so only that tab's leads use it. */
+  scope: text("scope").notNull().default("all"),
+  /** all | outreach | followup | applications */
+  use: text("use").notNull().default("all"),
+  createdAt: ts("created_at").notNull().defaultNow(),
+}, (t) => [index("knowledge_ws_idx").on(t.workspaceId, t.createdAt)]);
