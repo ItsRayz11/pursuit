@@ -3,7 +3,7 @@ import type { ParsedChat } from "./chat";
 /** What a lead said and how our side answered: drafts learn the approach from leads who went on to install the app. */
 export type Pair = { lead: string; us: string };
 
-export const MAX_PAIRS = 60;
+const MAX_PAIRS = 60;
 const SIDE = 300;
 const GAP = 48 * 3_600_000;
 

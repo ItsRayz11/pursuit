@@ -4,7 +4,7 @@
  */
 export type ChatFile = { fileName: string; text: string; audio: number } | { fileName: string; error: string };
 
-export const MAX_CHAT_BYTES = 5_000_000;
+const MAX_CHAT_BYTES = 5_000_000;
 const NOT_CHAT = "Not a WhatsApp chat export";
 const TOO_BIG = "Chat file too large";
 const AUDIO = /\.(opus|m4a|ogg|mp3)$/i;

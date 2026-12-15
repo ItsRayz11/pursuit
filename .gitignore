@@ -68,3 +68,9 @@ next-env.d.ts
 /docs/PLAN.md
 /docs/ENV_CHECKLIST.md
 /docs/superpowers/
+
+# WhatsApp exports and voice note transcripts never go to git (scripts/transcribe)
+*.opus
+chat-exports/
+scripts/transcribe/.cache/
+__pycache__/
