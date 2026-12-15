@@ -13,6 +13,11 @@ import { atsPrompt, coverLetterPrompt, cvPrompt, outreachPrompt, parseAts, type 
 import { loadCareer, workspaceServices } from "@/lib/workspace-settings";
 import { PROMPT_TEMPLATES } from "@/lib/career/templates";
 import { knowledgeFor, tabOfLead } from "@/lib/knowledge";
+import { desc } from "drizzle-orm";
+import { workspaceSettings } from "@/lib/workspace-settings";
+import { isCardFlow } from "@/lib/journey-db";
+import { writeDraft } from "@/lib/followup/service";
+import { EngineError } from "@/lib/engine";
 
 export type GenResult = { ok: true; docs: { id: string; kind: string; title: string; content: string }[]; ats?: AtsResult | null; note?: string } | { ok: false; error: string; needsKey?: boolean };
 
@@ -140,6 +145,20 @@ export async function aiDraftAction(leadId: string, channel: string, mode: "auto
   const [l] = await db.select().from(schema.lead).where(and(scopeAny(c), eq(schema.lead.id, leadId))).limit(1);
   if (!l) return { ok: false, error: "That lead was not found." };
   const followUp = mode === "followup" || (mode === "auto" && (l.followUpAttempts > 0 || Boolean(l.lastContactedAt)));
+  // Card leads on WhatsApp: the follow-up writer (short Roman Urdu, reads the chat and offer facts) instead of the job-outreach template.
+  if (ch.data === "whatsapp" && l.kind === "client" && !l.closedAt && isCardFlow(await workspaceSettings(c.workspaceId))) {
+    try {
+      const w = await writeDraft(c, l.id);
+      if (!w.ok) return w;
+    } catch (e) {
+      if (e instanceof EngineError) return { ok: false, error: e.message };
+      throw e;
+    }
+    const [d] = await db.select({ text: schema.leadMessage.text }).from(schema.leadMessage)
+      .where(and(eq(schema.leadMessage.leadId, l.id), eq(schema.leadMessage.status, "draft"))).orderBy(desc(schema.leadMessage.createdAt)).limit(1);
+    if (!d?.text) return { ok: false, error: "No draft came back. Try again." };
+    return { ok: true, text: d.text, subject: null, followUp };
+  }
   const r = await generate({ workspaceId: c.workspaceId, userId: c.userId, useCase: "outreach", maxTokens: 1500, creative: true, ...outreachPrompt({
     sender: c.name, services: await workspaceServices(c.workspaceId), company: l.company || l.name, contact: l.company && l.name !== l.company ? l.name : null,
     roles: l.notes ?? l.title ?? "", notes: null, channel: ch.data,

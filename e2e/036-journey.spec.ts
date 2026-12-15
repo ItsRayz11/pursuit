@@ -32,8 +32,8 @@ test("the list shows how far each lead got and what is happening now", async ({ 
 });
 
 test("a quiet lead who pays keeps the whole story", async ({ page }) => {
-  await page.goto(`/leads/${quiet}`);
-  const j = page.locator("section", { has: page.getByRole("heading", { name: "Journey" }) });
+  await page.goto(`/leads/${quiet}#journey`);
+  const j = page.locator("#journey");
   await expect(j.getByRole("listitem")).toHaveCount(4);
   await expect(j.getByText("Date unknown")).toBeVisible();
   await j.getByLabel("Stage: how far they got").selectOption("first_payment");
@@ -51,7 +51,7 @@ test("a quiet lead who pays keeps the whole story", async ({ page }) => {
 });
 
 test("said no stops the follow-ups", async ({ page }) => {
-  await page.goto(`/leads/${plain}`);
+  await page.goto(`/leads/${plain}#journey`);
   expect(await page.getByRole("link", { name: /^WhatsApp/ }).getAttribute("href")).toBe("https://web.whatsapp.com/send?phone=923001234567"); // a computer skips the wa.me landing page
   expect(await page.getByRole("link", { name: /^Call/ }).first().getAttribute("href")).toBe("tel:+923001234567");
   await page.getByLabel("Now: what is happening").selectOption("said_no");
@@ -61,7 +61,7 @@ test("said no stops the follow-ups", async ({ page }) => {
 
 test("a page left open does not undo a newer stage", async ({ page }) => {
   const [{ id }] = await q<{ id: string }>(`insert into lead(workspace_id,owner_id,name,acquired_at) values($1,$2,'Journey Stale',now()) returning id`, [ws, me]);
-  await page.goto(`/leads/${id}`);
+  await page.goto(`/leads/${id}#journey`);
   await q(`update lead set stage = 'card_active', card_purchased_at = now() where id = $1`, [id]); // the sheet moved it meanwhile
   await page.getByLabel("Now: what is happening").selectOption("busy");
   await page.getByRole("button", { name: "Update journey" }).click();

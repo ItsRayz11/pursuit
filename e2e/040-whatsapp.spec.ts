@@ -44,7 +44,7 @@ test("an admin connects a number and a lead's WhatsApp reply shows on the lead",
 
   const res = await post(request, msg("923002220001", `wamid.e2e.${Date.now()}`, "Card ka link bhej dein"));
   expect(res.status()).toBe(200);
-  await page.goto(`/leads/${lead}`);
+  await page.goto(`/leads/${lead}#whatsapp`);
   await expect(page.locator("#whatsapp").getByText("Card ka link bhej dein")).toBeVisible();
   await page.goto("/notifications");
   await expect(page.getByText("Wasim Reply wrote on WhatsApp")).toBeVisible();
@@ -64,7 +64,7 @@ test("Send now goes from Pursuit inside the 24 hours, a template outside them", 
   const [{ id: fresh }] = await q<{ id: string }>(`insert into lead(workspace_id,owner_id,name,phone_raw,phone_norm,source,acquired_at)
     values($1,$2,'Faisal Fresh','0300 2220002','923002220002','ig',now()) returning id`, [ws, me]);
   expect((await post(request, msg("923002220002", `wamid.e2e.f.${Date.now()}`, "Fee kitni hai?"))).status()).toBe(200);
-  await page.goto(`/leads/${fresh}`);
+  await page.goto(`/leads/${fresh}#next`);
   const n = page.locator("#next");
   await n.getByRole("button", { name: "Write it myself" }).click();
   await expect(async () => {
@@ -73,18 +73,20 @@ test("Send now goes from Pursuit inside the 24 hours, a template outside them", 
   }).toPass({ timeout: 15_000 });
   await n.getByRole("button", { name: "Send now" }).click();
   await expect(page.getByText("Sent from your WhatsApp number.")).toBeVisible();
+  await page.getByRole("button", { name: /^WhatsApp\b.*messages/ }).click();
   await expect(page.locator("#whatsapp").getByText("Faisal bhai, fee 5 dollar hai, wapas mil jati hai.")).toBeVisible();
 
   const [{ id: old }] = await q<{ id: string }>(`insert into lead(workspace_id,owner_id,name,phone_raw,phone_norm,source,acquired_at)
     values($1,$2,'Owais Old','0300 2220003','923002220003','ig',now()) returning id`, [ws, me]);
   await q(`insert into wa_message(workspace_id,lead_id,number_id,wa_id,direction,type,text,at)
     select $1,$2,id,'wamid.e2e.old.'||extract(epoch from now()),'in','text','purana message',now() - interval '30 hours' from wa_number where phone_number_id = $3`, [ws, old, PID]);
-  await page.goto(`/leads/${old}`);
+  await page.goto(`/leads/${old}#next`);
   const t = page.locator("#next");
   await expect(t.getByLabel("Blank 1")).toHaveValue("Owais");
   await expect(t.getByText("Salam Owais, card ke baare mein koi sawal ho to batayen.")).toBeVisible();
   await t.getByRole("button", { name: "Send template" }).click();
   await expect(page.getByText("Sent from your WhatsApp number.")).toBeVisible();
+  await page.getByRole("button", { name: /^WhatsApp\b.*messages/ }).click();
   await expect(page.locator("#whatsapp").getByText("Salam Owais, card ke baare mein koi sawal ho to batayen.")).toBeVisible();
 });
 

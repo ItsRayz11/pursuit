@@ -22,7 +22,7 @@ test("imports WhatsApp chat exports onto the matching leads", async ({ page }) =
   const zip = makeZip([{ name: "_chat.txt", data: `[${d}, 10:00:00] +92 300 1220002: salam card chahiye\n[${d}, 10:05:00] Olivia Owner: ji zaroor`, deflate: true }, { name: "PTT-1.opus", data: "x" }]);
 
   await page.goto("/followups");
-  await page.getByRole("link", { name: "Import chats" }).click();
+  await page.getByRole("link", { name: "Import WhatsApp chats" }).click();
   await expect(page).toHaveURL(/\/followups\/import$/);
   await page.locator('input[type="file"]').setInputFiles([
     { name: "WhatsApp Chat with +92 300 1220001.txt", mimeType: "text/plain", buffer: Buffer.from(chat("+92 300 1220001")) },
@@ -54,7 +54,7 @@ test("imports WhatsApp chat exports onto the matching leads", async ({ page }) =
 
   // On the lead: the imported chat is listed, and Read with AI (no key in this run) still leaves it to check by hand.
   await page.setViewportSize({ width: 1440, height: 900 });
-  await page.goto(`/leads/${ids[0]}`);
+  await page.goto(`/leads/${ids[0]}#conversations`);
   await page.locator("#conversations summary", { hasText: "Imported chats (1)" }).click();
   if (shots) await page.locator("#conversations").screenshot({ path: `${shots}/lead-imported.png` });
   await page.getByRole("button", { name: "Read with AI" }).click();

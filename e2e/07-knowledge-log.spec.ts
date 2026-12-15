@@ -36,10 +36,10 @@ test("Log result: a custom result can be added, used and removed", async ({ page
   await expect(page.getByRole("heading", { name: "Kamran Custom" })).toBeVisible();
   await page.getByRole("button", { name: /Log result/ }).first().click();
   await page.getByRole("radio", { name: "WhatsApp", exact: true }).check();
-  await page.getByRole("radio", { name: "Asked for price list" }).check();
-  await page.getByRole("button", { name: "Save result" }).click();
+  await page.getByRole("radio", { name: "Asked for price list" }).check(); // one tap saves
+  await expect(page.getByRole("region", { name: /Log result for/ })).toHaveCount(0);
   await page.getByRole("button", { name: /Activity/ }).click();
-  await expect(page.locator(".tl")).toContainText("Asked for price list (WhatsApp)");
+  await expect(page.locator("#tile-lead-lead-activity .tl")).toContainText("Asked for price list (WhatsApp)");
 
   await page.goto("/settings#log-options");
   await page.getByRole("button", { name: "Remove Asked for price list" }).click();
@@ -48,9 +48,8 @@ test("Log result: a custom result can be added, used and removed", async ({ page
 
 test("AI draft opens in place on the lead and asks for a key when there is none", async ({ page }) => {
   await page.goto("/leads");
-  await page.getByRole("link", { name: /Kamran Custom/ }).first().click();
-  // The lead opens in a pop-up over the list; the list row has its own "AI draft for …" button underneath it.
-  await page.getByRole("dialog", { name: "Lead details" }).getByRole("button", { name: "AI draft", exact: true }).click();
+  // With activation milestones on, the lead's own drafts live in Next message; the list row keeps an AI draft button.
+  await page.getByRole("button", { name: "AI draft for Kamran Custom" }).first().click();
   const sheet = page.getByRole("dialog", { name: /AI draft/ });
   await expect(sheet.getByRole("radiogroup", { name: "Channel" })).toBeVisible();
   await sheet.getByRole("button", { name: "Write draft" }).click();

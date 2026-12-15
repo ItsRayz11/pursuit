@@ -17,14 +17,13 @@ export function JourneyPills({ stage, now }: { stage: string; now: string }) {
 const days = (n: number) => (n === 0 ? "same day" : n === 1 ? "1 day after the form" : `${n} days after the form`);
 
 /** The dated story of a lead, plus a form to correct either label. Corrections are added to the story, never written over it. */
-export function JourneyPanel({ leadId, stage, now, reviewNote, history, acquiredAt, tz, write }: {
-  leadId: string; stage: string; now: string; reviewNote: string | null; history: JourneyEvent[]; acquiredAt: Date | null; tz: string; write: boolean;
+export function JourneyPanel({ leadId, stage, now, reviewNote, history, acquiredAt, tz, write, bare = false }: {
+  leadId: string; stage: string; now: string; reviewNote: string | null; history: JourneyEvent[]; acquiredAt: Date | null; tz: string; write: boolean; bare?: boolean;
 }) {
   const story = moments(history, acquiredAt);
   const fmt = (d: Date) => d.toLocaleDateString("en-GB", { timeZone: tz, day: "numeric", month: "short", year: "numeric" });
-  return (
-    <section className="panel glass" data-collapsible>
-      <div className="sec-head" data-keep><h2>Journey</h2><CollapseButton id="lead-journey" label="journey" /></div>
+  const body = (
+    <>
       {reviewNote && <p className="jreview" role="note"><b>Please check:</b> {reviewNote}{write ? " Fix the stage or status below." : ""}</p>}
       <ol className="tl">{story.map((m, i) => (
         <li key={i}><div>{m.label}{m.manual && <span className="sub"> (corrected)</span>}
@@ -43,6 +42,12 @@ export function JourneyPanel({ leadId, stage, now, reviewNote, history, acquired
           <div><Submit className="chip primary">Update journey</Submit></div>
         </ActionForm>
       )}
+    </>
+  );
+  return bare ? <div className="tile-body" id="journey">{body}</div> : (
+    <section className="panel glass" data-collapsible>
+      <div className="sec-head" data-keep><h2>Journey</h2><CollapseButton id="lead-journey" label="journey" /></div>
+      {body}
     </section>
   );
 }

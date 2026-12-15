@@ -1,7 +1,8 @@
 import { outreachChannelOf } from "@/lib/workspace-settings-shared";
 import Link from "next/link";
 import { Tip } from "@/components/Tip";
-import { MessageCircle } from "lucide-react";
+import { MessageCircle, Search, Upload } from "lucide-react";
+import { AutoSubmitSelect } from "@/components/AutoSubmitSelect";
 import { and, eq } from "drizzle-orm";
 import { db, schema } from "@/db";
 import { canManage, canWrite, requireCtx } from "@/lib/session";
@@ -56,25 +57,27 @@ export default async function FollowUps({ searchParams }: { searchParams: Promis
 
   return (
     <>
-      <header className="top"><div><div className="top-title"><h1>Follow-ups</h1><Tip>Overdue tasks stay here until someone resolves them.</Tip></div>
+      <header className="top fu-top"><div><div className="top-title"><h1>Follow-ups</h1><Tip>Overdue tasks stay here until someone resolves them.</Tip></div>
         {today && (today.count >= today.limit
           ? <Warn why="Messaging many new people in one day can get your WhatsApp number reported.">Daily limit reached ({today.count} of {today.limit}). Continue tomorrow.</Warn>
-          : <p>New people messaged today: {today.count} of {today.limit}</p>)}</div>
-        {today && <div className="acts"><Link className="chip" href="/followups/import">Import chats</Link><Link className="btn add" href="/followups/send"><MessageCircle size={18} aria-hidden="true" />Send queue</Link></div>}</header>
-      <section className="panel glass">
-        <div className="seg" role="tablist" aria-label="Follow-up views">
+          : <p className="sub">New people messaged today: {today.count} of {today.limit}</p>)}</div>
+        {today && <div className="acts"><Link className="chip icon-btn" href="/followups/import" aria-label="Import WhatsApp chats" title="Import chats"><Upload size={16} aria-hidden /></Link><Link className="chip primary" href="/followups/send"><MessageCircle size={16} aria-hidden="true" />Send queue</Link></div>}</header>
+      <section className="panel glass fu-panel">
+        <div className="seg seg-wrap fu-tabs" role="tablist" aria-label="Follow-up views">
           {views.map((v) => (
             <Link key={v.key} href={href(v.key)} className={view === v.key ? "on" : ""} role="tab" aria-selected={view === v.key}>
               {v.label} <span className="c">{counts[v.key]}</span>
             </Link>
           ))}
         </div>
-        <form className="fbar fbar-lt" action="/followups">
-          <input type="hidden" name="view" value={view} />
-          <label className="field grow"><span>Search name or phone</span><input type="search" name="q" defaultValue={q} placeholder="Search" /></label>
-          {mgr && <label className="field"><span>Owner</span><select name="owner" defaultValue={ownerId}><option value="">Everyone</option>{ownerOpts.map((o) => <option key={o.id} value={o.id}>{o.name}</option>)}</select></label>}
-          <label className="field"><span>Sort</span><select name="sort" defaultValue={sort}><option value="">Due soonest</option><option value="-due">Due latest</option><option value="name">Name</option>{mgr && <option value="owner">Owner</option>}</select></label>
-          <button className="chip fit">Apply</button>
+        <form className="fu-filter" action="/followups" role="search">
+          <AutoSubmitSelect name="view" defaultValue={view} aria-label="View" className="fu-view">
+            {views.map((v) => <option key={v.key} value={v.key}>{v.label} ({counts[v.key]})</option>)}
+          </AutoSubmitSelect>
+          <label className="fu-q"><Search size={15} aria-hidden /><input type="search" name="q" defaultValue={q} placeholder="Search name or phone" aria-label="Search name or phone" /></label>
+          {mgr && <AutoSubmitSelect name="owner" defaultValue={ownerId} aria-label="Owner"><option value="">Everyone</option>{ownerOpts.map((o) => <option key={o.id} value={o.id}>{o.name}</option>)}</AutoSubmitSelect>}
+          <AutoSubmitSelect name="sort" defaultValue={sort} aria-label="Sort"><option value="">Due soonest</option><option value="-due">Due latest</option><option value="name">Name</option>{mgr && <option value="owner">Owner</option>}</AutoSubmitSelect>
+          <button className="sr-only">Apply</button>
         </form>
 
         {stats.length > 0 && (

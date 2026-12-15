@@ -15,7 +15,7 @@ test("settings: what we sell feeds the fit score", async ({ page }) => {
 test("discover ranks hiring companies and adds one as a scored lead", async ({ page }) => {
   await page.goto("/discover");
   const nebula = page.locator(".co").filter({ hasText: "Nebula Labs" });
-  await expect(nebula).toContainText("3 open roles");
+  await expect(nebula.locator("dt", { hasText: "Open roles" }).locator("+ dd")).toHaveText("3");
   const score = Number(await nebula.locator(".score b").textContent());
   expect(score).toBeGreaterThan(50);
   await expect(page.locator(".co").first()).toContainText("Nebula Labs"); // most fresh roles first
@@ -35,12 +35,13 @@ test("adds a lead by hand, logs a reached call, and a follow-up is scheduled", a
   await page.getByRole("button", { name: "Save lead" }).click();
   await expect(page.getByRole("heading", { name: "Sara Buyer" })).toBeVisible();
   await page.getByRole("button", { name: /Log result/ }).first().click();
-  await expect(page.getByRole("link", { name: /Call \+923001234567/ })).toBeVisible(); // direct call from the log form
-  await page.getByRole("radio", { name: "Spoke to them" }).check();
+  await page.getByRole("radio", { name: "Call", exact: true }).check();
+  await expect(page.getByRole("link", { name: /^Call/ }).first()).toHaveAttribute("href", "tel:+923001234567"); // direct call next to it
   await page.getByLabel(/What they said/).fill("Wants a call next week");
-  await page.getByRole("button", { name: "Save result" }).click();
+  await page.getByRole("radio", { name: "Picked up" }).check(); // one tap saves
+  await expect(page.getByRole("region", { name: /Log result for/ })).toHaveCount(0);
   await page.getByRole("button", { name: /Activity/ }).click();
-  await expect(page.locator(".tl")).toContainText("Spoke to them (call)");
+  await expect(page.locator("#tile-lead-lead-activity .tl")).toContainText("Picked up (call)");
   await expect(page.locator(".pill.warn, .pill.crit").first()).toContainText(/24H follow-up|follow-up/);
 });
 

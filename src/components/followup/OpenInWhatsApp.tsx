@@ -30,7 +30,7 @@ export function OpenInWhatsApp({ digits, text, onOpen, className = "chip", label
             setNote(n); onOpen?.(n);
           });
         }}>
-        <MessageCircle size={16} aria-hidden />{!iconOnly && label}
+        <MessageCircle size={16} aria-hidden />{!iconOnly && <span className="lbl">{label}</span>}
       </a>
       {note && <span className="sub" role="status">{note}</span>}
     </>

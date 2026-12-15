@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { BUILTIN_CHANNELS, mergeOptions, resultsFor } from "./log-options";
+import { BUILTIN_CHANNELS, guessBase, mergeOptions, resultsFor } from "./log-options";
 
 describe("log options", () => {
   it("offers each channel its own results plus the shared ones", () => {
@@ -23,5 +23,22 @@ describe("log options", () => {
 
   it("never leaves the form without a channel", () => {
     expect(mergeOptions({ hidden: BUILTIN_CHANNELS.map((c) => c.id) }).channels).toHaveLength(1);
+  });
+
+  it("offers the WhatsApp steps the team uses", () => {
+    const wa = resultsFor(mergeOptions(null).results, "whatsapp").map((r) => r.label);
+    expect(wa.slice(0, 5)).toEqual(["Message sent", "Seen, no reply", "Seen and replied", "Discussion going on", "Not on WhatsApp"]);
+  });
+
+  it("guesses what a new result means from its name", () => {
+    expect(guessBase("Sent price list")).toBe("no_answer");
+    expect(guessBase("Seen, no response")).toBe("no_answer");
+    expect(guessBase("Seen and replied")).toBe("reached");
+    expect(guessBase("Very interested")).toBe("interested");
+    expect(guessBase("Not interested now")).toBe("not_interested");
+    expect(guessBase("Call back tomorrow")).toBe("callback_requested");
+    expect(guessBase("Card purchased")).toBe("converted");
+    expect(guessBase("Fake number")).toBe("dropped");
+    expect(guessBase("Asked about fees")).toBe("reached");
   });
 });

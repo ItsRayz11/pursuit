@@ -4,7 +4,6 @@ import { useState } from "react";
 import { ActionForm, Submit } from "@/components/ActionForm";
 import { AssignControl, QuickActions, RescheduleButton } from "@/components/FollowUpActions";
 import { bulkAction } from "@/app/(app)/actions";
-import { TheyReplied } from "@/components/followup/TheyReplied";
 import { AiDraftButton } from "@/components/AiDraft";
 import { Noun, resultLabel, stepLabel, type Kind } from "@/lib/labels";
 
@@ -44,7 +43,6 @@ export function TaskList({ rows, owners, canManage, canWrite, selfId, kind = "cl
   const toggle = (id: string) => setSel((s) => (s.includes(id) ? s.filter((x) => x !== id) : [...s, id]));
   const all = sel.length === rows.length && rows.length > 0;
   const canAct = (r: TaskRowDTO) => canWrite && (canManage || r.ownerId === selfId);
-  const replies = card && kind === "client"; // replies are logged for WhatsApp card leads
 
   if (!rows.length) return <div className="empty">Nothing here. New tasks appear when follow-ups come due.</div>;
 
@@ -63,18 +61,22 @@ export function TaskList({ rows, owners, canManage, canWrite, selfId, kind = "cl
             <td>{stepLabel(kind, r.step ?? r.leadStep, card)}{r.why && <div className="sub why-cell">{r.why}</div>}</td>
             <td><Due r={r} now={now} /></td>
             <td className="num">{r.attempts}</td>
-            <td>{canAct(r) ? <QuickActions leadId={r.leadId} name={r.name} phone={r.phone} email={r.email} kind={kind} compact>{kind === "client" && <AiDraftButton leadId={r.leadId} name={r.name} phone={r.phone} email={r.email} channel={draftChannel} iconOnly />}<RescheduleButton leadId={r.leadId} name={r.name} iconOnly />{replies && <TheyReplied leadId={r.leadId} name={r.name} iconOnly />}</QuickActions> : <span className="sub">View only</span>}</td>
+            <td>{canAct(r) ? <QuickActions leadId={r.leadId} name={r.name} phone={r.phone} email={r.email} kind={kind} compact>{kind === "client" && <AiDraftButton leadId={r.leadId} name={r.name} phone={r.phone} email={r.email} channel={draftChannel} card={card} iconOnly />}<RescheduleButton leadId={r.leadId} name={r.name} iconOnly /></QuickActions> : <span className="sub">View only</span>}</td>
           </tr>))}</tbody>
       </table></div></div>
 
       <div className="cards m">{rows.map((r) => (
-        <article key={r.leadId} className={`lead ${r.dueAt && new Date(r.dueAt).getTime() < now ? "overdue" : ""}`}>
+        <article key={r.leadId} className={`lead fu-card ${r.dueAt && new Date(r.dueAt).getTime() < now ? "overdue" : ""}`}>
           <div className="lead-top">
-            <LeadLink id={r.leadId} style={{ color: "inherit", textDecoration: "none" }}><b>{r.name}</b><div className="sub">{stepLabel(kind, r.step ?? r.leadStep, card)} · {r.owner ?? "Unassigned"}</div>{r.why && <div className="sub">{r.why}</div>}</LeadLink>
-            <Due r={r} now={now} />
+            <LeadLink id={r.leadId} style={{ color: "inherit", textDecoration: "none", minWidth: 0 }}><b>{r.name}</b>
+              <div className="sub fu-sub">{stepLabel(kind, r.step ?? r.leadStep, card)}{!canManage && ` · ${r.owner ?? "Unassigned"}`}{r.escalatedAt ? " · escalated" : r.missedAt ? " · missed" : ""}</div></LeadLink>
+            <span suppressHydrationWarning className={`pill ${tone(r.dueAt, now) || (r.leadStep === "completed" ? "warn" : "")}`}>{r.dueAt ? rel(r.dueAt, now) : r.leadStep === "completed" ? "Decide" : "No follow-up"}</span>
           </div>
-          {canAct(r) && <QuickActions leadId={r.leadId} name={r.name} phone={r.phone} email={r.email} kind={kind}>{kind === "client" && <AiDraftButton leadId={r.leadId} name={r.name} phone={r.phone} email={r.email} channel={draftChannel} />}<RescheduleButton leadId={r.leadId} name={r.name} />{replies && <TheyReplied leadId={r.leadId} name={r.name} />}</QuickActions>}
-          {canManage && <AssignControl leadId={r.leadId} ownerId={r.ownerId} owners={owners} />}
+          {r.why && <div className="sub fu-why">{r.why}</div>}
+          <div className="fu-acts">
+            {canAct(r) && <QuickActions leadId={r.leadId} name={r.name} phone={r.phone} email={r.email} kind={kind}>{kind === "client" && <AiDraftButton leadId={r.leadId} name={r.name} phone={r.phone} email={r.email} channel={draftChannel} card={card} iconOnly />}<RescheduleButton leadId={r.leadId} name={r.name} iconOnly /></QuickActions>}
+            {canManage && <AssignControl leadId={r.leadId} ownerId={r.ownerId} owners={owners} />}
+          </div>
         </article>))}
       </div>
 

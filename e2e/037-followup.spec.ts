@@ -20,7 +20,7 @@ const row = async () => (await q<{ stage: string; now_state: string; next_follow
 const draft = (text: string) => q(`insert into lead_message(workspace_id,lead_id,angle,text,voice) values($1,$2,'setup_help',$3,'Salam Imran, setup mein kahin ruk gaye hon to batayen')`, [ws, lead, text]);
 
 test("a pasted chat waits for a check, then plans the next step", async ({ page }) => {
-  await page.goto(`/leads/${lead}`);
+  await page.goto(`/leads/${lead}#conversations`);
   const s = page.locator("#conversations");
   await s.getByLabel("Add a conversation").fill("Me: Salam Imran\nImran Example: mujhe card chahiye, 2 din baad baat karte hain");
   await s.getByRole("button", { name: "Add", exact: true }).click();
@@ -36,9 +36,10 @@ test("a pasted chat waits for a check, then plans the next step", async ({ page 
   await s.getByLabel("Account type").selectOption("ad_spender");
   await s.getByLabel("Card or bank they use now").fill("Old Bank card");
   await s.getByRole("button", { name: "Save to lead" }).click();
-  await expect(page.locator("#next").getByText("Asked for two days")).toBeVisible();
-  expect(await row()).toMatchObject({ stage: "interested", now_state: "busy" });
   await expect(s.getByText("Wants the card, asked to talk in two days").first()).toBeVisible();
+  expect(await row()).toMatchObject({ stage: "interested", now_state: "busy" });
+  await page.getByRole("button", { name: /^Next message/ }).click(); // the lead's sections are closed boxes
+  await expect(page.locator("#next").getByText("Asked for two days")).toBeVisible();
 });
 
 test("opening WhatsApp records nothing until the person says it was sent", async ({ page, context }) => {
@@ -46,7 +47,7 @@ test("opening WhatsApp records nothing until the person says it was sent", async
   await context.route("https://wa.me/**", (r) => r.fulfill({ body: "ok" }));
   await context.route("https://api.whatsapp.com/**", (r) => r.fulfill({ body: "ok" }));
   await context.route("https://web.whatsapp.com/**", (r) => r.fulfill({ body: "ok" }));
-  await page.goto(`/leads/${lead}`);
+  await page.goto(`/leads/${lead}#next`);
   const n = page.locator("#next");
   const link = n.getByRole("link", { name: "Open in WhatsApp" });
   // Typing before the page has hydrated can be lost or merged with the draft, so retry until the link follows the text.
@@ -83,7 +84,7 @@ const spare = async (name: string, phone: string, text: string) => {
 test("the copy icon sits on every message and asks whether it was sent", async ({ page, context }) => {
   await context.grantPermissions(["clipboard-read", "clipboard-write"]);
   const id = await spare("Copy Example", "0300 7650001", "Salam, card aa gaya?");
-  await page.goto(`/leads/${id}`);
+  await page.goto(`/leads/${id}#next`);
   const n = page.locator("#next");
   const copy = n.getByRole("button", { name: "Copy message" });
   await expect(copy).toBeVisible();
@@ -99,7 +100,7 @@ test("the copy icon sits on every message and asks whether it was sent", async (
 
 test("a computer set to WhatsApp Desktop opens the desktop app link", async ({ page }) => {
   const id = await spare("Desktop Example", "0300 7650002", "Salam, koi sawal?");
-  await page.goto(`/leads/${id}`);
+  await page.goto(`/leads/${id}#next`);
   const link = page.locator("#next").getByRole("link", { name: "Open in WhatsApp" });
   await expect(link).toHaveAttribute("href", /^https:\/\/web\.whatsapp\.com\/send/);
   await page.evaluate(() => { localStorage.setItem("wa-target", "desktop"); window.dispatchEvent(new Event("wa-target")); });
@@ -117,7 +118,7 @@ test("a draft with terms shows only while the fact is valid", async ({ page }) =
   await expect(page.getByText("In use", { exact: true })).toBeVisible();
   await expect(page.getByText("To confirm", { exact: true })).toBeVisible();
   await draft("Aap ke ads par 7% cashback hai, try karen?");
-  await page.goto(`/leads/${lead}`);
+  await page.goto(`/leads/${lead}#next`);
   await expect(page.locator("#next").getByRole("textbox")).toHaveValue(/7% cashback/);
   await q(`update offer_fact set ends_on = '2020-01-01' where workspace_id = $1 and account = 'ad_spender'`, [ws]);
   await page.reload();
@@ -135,6 +136,7 @@ test("the form message fills the new lead fields", async ({ page }) => {
   await expect(page.getByLabel("Email", { exact: true })).toHaveValue("hina@mail.example");
   await page.getByRole("button", { name: "Save lead" }).click();
   await expect(page.getByRole("heading", { level: 1, name: "Hina Sample" })).toBeVisible();
+  await page.getByRole("button", { name: /^History/ }).click(); // notes sit in the History box
   await expect(page.getByText("Monthly ad spend: $2,000").first()).toBeVisible();
 });
 
@@ -142,7 +144,7 @@ test("the follow-up list says why, and said no removes the lead from it", async 
   await page.goto("/followups?view=team");
   const r = page.getByRole("row", { name: /Imran Example/ });
   await expect(r.getByText("No answer to the last message yet")).toBeVisible();
-  await page.goto(`/leads/${lead}`);
+  await page.goto(`/leads/${lead}#conversations`);
   const s = page.locator("#conversations");
   await s.getByLabel("Add a conversation").fill("He called and said no");
   await s.getByRole("button", { name: "Add", exact: true }).click();
@@ -168,7 +170,7 @@ test("protects the WhatsApp number: daily count, the same text, and two messages
     await n.getByRole("button", { name: "Write it myself" }).click();
     await n.getByRole("textbox").fill(text);
   };
-  await page.goto(`/leads/${id}`);
+  await page.goto(`/leads/${id}#next`);
   await expect(n.getByText(/Daily limit reached \(\d+ of 1\)|New people messaged today: 0 of 1/)).toBeVisible();
   await write("Bilal, setup kis step par hai abhi?");
   await expect(n.getByText(/Almost the same as your message to Imran Example/)).toBeVisible();
@@ -182,7 +184,7 @@ test("protects the WhatsApp number: daily count, the same text, and two messages
   await expect(n.getByRole("button", { name: "Write it myself" })).toHaveCount(0);
   await page.goto("/followups");
   await expect(page.getByText(/Daily limit reached \(\d+ of 1\)\. Continue tomorrow\./)).toBeVisible();
-  if (SHOTS) { await page.setViewportSize({ width: 375, height: 900 }); await page.goto(`/leads/${id}`); await expect(n.getByText(/No reply after/)).toBeVisible(); await page.screenshot({ path: `${SHOTS}/stop-phone.png`, fullPage: true }); }
+  if (SHOTS) { await page.setViewportSize({ width: 375, height: 900 }); await page.goto(`/leads/${id}#next`); await expect(n.getByText(/No reply after/)).toBeVisible(); await page.screenshot({ path: `${SHOTS}/stop-phone.png`, fullPage: true }); }
   await q(`update workspace set settings = settings || '{"dailyNewLimit":15}'::jsonb where id = $1`, [ws]);
 });
 

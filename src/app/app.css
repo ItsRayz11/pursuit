@@ -627,3 +627,103 @@ a.gs-needs:hover{color:var(--fg);border-style:solid}
 .co-acts{padding-top:10px;border-top:1px solid var(--edge)}
 .co-acts>*{flex:1 1 auto;justify-content:center}
 @media(max-width:420px){.co-stats{grid-template-columns:repeat(2,minmax(0,1fr))}.co-stats>div:nth-child(3){border-left:0}.co-stats>div:nth-child(n+3){border-top:1px solid var(--edge)}}
+
+/* ---- Mobile tidy-up (Dec 2026): one-line choices, one-tap results, closed lead sections, compact follow-ups ---- */
+.sr-only{position:absolute;width:1px;height:1px;padding:0;margin:-1px;overflow:hidden;clip:rect(0,0,0,0);white-space:nowrap;border:0}
+/* Pop-ups live in <body>, above the lead drawer as well. */
+.sheet-scrim.top-sheet{z-index:80}
+.sheet.top-sheet{z-index:81;gap:12px}
+
+/* small choice chips; a "More" menu keeps a long list on one line */
+.opt.xs{gap:6px}
+.opt.xs span{min-height:34px;padding:0 11px;border-radius:9px;font-size:12.5px}
+@media(pointer:coarse){.opt.xs span{min-height:38px}}
+.pick-line{flex-wrap:nowrap;align-items:center;min-width:0}
+.pick-line>label{flex:none}
+.pick-line.wrap{flex-wrap:wrap}
+select.pick-more{width:auto;flex:none;min-width:84px;min-height:34px;height:34px;padding:0 24px 0 10px;border-radius:9px;font-size:12.5px;font-weight:600}
+select.pick-more.on{background-color:var(--accent);color:var(--accent-ink);border-color:transparent}
+@media(pointer:coarse){select.pick-more{min-height:38px;height:38px}}
+
+/* AI draft */
+.draft-go{display:flex;gap:8px;align-items:center;min-width:0}
+.draft-go select{width:auto;flex:1 1 auto;min-width:0;min-height:40px}
+.draft-go .chip{flex:none}
+.draft-go .sub{white-space:nowrap}
+.ai-draft textarea{min-height:96px}
+
+/* Log result */
+.log-notes{min-height:44px}
+textarea.log-notes{min-height:44px}
+.log-cb{display:flex;gap:8px;align-items:flex-end;flex-wrap:wrap}
+.log-cb .field{flex:1 1 200px}
+.log-foot .log-edit{margin-left:auto}
+.add-opt{justify-self:start}
+div.opt-add{display:flex}
+
+/* Contact buttons: icons only on a phone, so the row stays on one line */
+.act-row{flex-wrap:nowrap;gap:6px;min-width:0}
+.act-row>*{flex:none}
+.act-row>.sub{flex:1 1 100%}
+@media(max-width:640px){
+  .act-row .lbl{display:none}
+  .act-row>.chip:not(.log-btn){width:42px;padding:0;justify-content:center}
+  .act-row>.log-btn{flex:1 1 auto;min-width:0;padding:0 10px;justify-content:center}
+}
+
+/* Lead: name with small icon links, one status card, then closed section boxes */
+.lead-title{align-items:flex-start}
+.lead-name{display:flex;flex-wrap:wrap;align-items:center;gap:6px;min-width:0}
+.lead-name h1{margin-right:2px;overflow-wrap:anywhere}
+.lead-name .lead-sub{flex-basis:100%;margin:0}
+.icon-link{display:inline-grid;place-items:center;width:30px;height:30px;border-radius:9px;border:1px solid var(--edge);background:var(--glass-strong);color:var(--muted);flex:none}
+.icon-link:hover{color:var(--accent);border-color:var(--accent)}
+.icon-link:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+@media(pointer:coarse){.icon-link{width:36px;height:36px}}
+.lead-head{gap:10px}
+.lead-head .lead-top-row{align-items:center;flex-wrap:wrap}
+.lead-pills{display:flex;flex-wrap:wrap;gap:4px;align-items:center}
+.owner-mini{flex:none;min-width:0}
+.owner-mini .field{min-width:0!important}
+.owner-mini select{width:auto;max-width:150px;min-height:32px;padding:0 26px 0 10px;font-size:12.5px;border-radius:9px}
+.facts-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(130px,1fr));gap:10px 14px;margin:0}
+.facts-grid dt{font-size:11.5px;color:var(--muted)}
+.facts-grid dd{margin:2px 0 0;font-size:13.5px;font-weight:600}
+.facts-grid .wide{grid-column:1/-1}
+.tile-body{display:grid;gap:12px;min-width:0}
+.tile-tools{justify-content:flex-end}
+
+/* Follow-ups: tabs (a menu on phones), one-line search and sort, short cards */
+.fu-top{align-items:center;flex-wrap:nowrap}
+.fu-top>div:first-child{min-width:0}
+.fu-top .top-title{flex-wrap:nowrap}
+.fu-top p.sub{font-size:12px}
+.fu-top .acts{flex-wrap:nowrap;flex:none;gap:6px}
+.fu-panel{gap:10px}
+.seg.seg-wrap{flex-wrap:wrap;overflow:visible;padding-bottom:0}
+.fu-filter{display:flex;flex-wrap:wrap;gap:8px;align-items:center;min-width:0}
+.fu-q{flex:1 1 140px;min-width:0;display:flex;align-items:center;gap:6px;border:1px solid var(--edge);border-radius:12px;background:var(--glass-strong);padding:0 10px;color:var(--muted)}
+.fu-q input[type=search]{border:0;background:transparent;min-height:40px;padding:0;flex:1;min-width:0;width:auto;border-radius:0}
+.fu-q input[type=search]:focus{outline:none}
+.fu-q:focus-within{outline:2px solid var(--accent);outline-offset:1px}
+.fu-filter select{width:auto;flex:0 1 auto;min-width:0;min-height:40px;padding:0 24px 0 10px;font-size:13px}
+select.fu-view{display:none}
+@media(max-width:699px){
+  .fu-tabs{display:none}
+  select.fu-view{display:block;flex:1 1 100%;font-weight:600}
+  .fu-filter select:not(.fu-view){flex:1 1 0}
+  .fu-q{flex:1 1 100%;order:3}
+  .fu-top h1{font-size:22px}
+  .fu-top .chip{padding:0 10px}
+  .fu-top .chip.icon-btn{width:40px;padding:0}
+}
+.fu-card{gap:8px;padding:10px 12px}
+.fu-card .lead-top .pill{flex:none}
+.fu-sub,.fu-why{font-size:12.5px}
+.fu-why{margin:0}
+.fu-acts{display:flex;gap:6px;align-items:center;flex-wrap:wrap;min-width:0}
+.fu-acts>.acts{flex:1 1 auto}
+.fu-acts>.field{flex:1 1 120px;min-width:0!important}
+.fu-acts select{min-height:38px;font-size:12.5px}
+.act-row>.log-btn{white-space:nowrap}
+@media(max-width:640px){.fu-card .act-row{gap:4px}.fu-card .act-row>.chip:not(.log-btn){width:38px}.fu-card .act-row>.log-btn{padding:0 8px}}

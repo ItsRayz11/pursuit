@@ -125,7 +125,7 @@ export async function LeadsList({ c, sp }: { c: Ctx; sp: Record<string, string |
                   <td data-col="added" className="num">{day(r.acquiredAt)}</td>
                   {!app && <td>{act(r) ? (
                     <QuickActions leadId={r.id} name={r.name} phone={r.phone} email={r.email} kind={kind} compact>
-                      <AiDraftButton leadId={r.id} name={r.name} phone={r.phone} email={r.email} channel={draftChannel} iconOnly />
+                      <AiDraftButton leadId={r.id} name={r.name} phone={r.phone} email={r.email} channel={draftChannel} card={card} iconOnly />
                     </QuickActions>) : <span className="sub">{r.closedAt ? "Closed" : "View only"}</span>}</td>}
                 </tr>))}</tbody>
             </table></div></div>

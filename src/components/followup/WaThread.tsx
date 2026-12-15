@@ -3,12 +3,10 @@ import { CollapseButton } from "@/components/CollapseButton";
 type Msg = { id: string; direction: string; type: string; text: string | null; status: string | null; error: string | null; at: Date };
 
 /** WhatsApp messages with this lead, as Meta delivered them. Newest at the bottom, like the app. */
-export function WaThread({ rows, tz }: { rows: Msg[]; tz: string }) {
+export function WaThread({ rows, tz, bare = false }: { rows: Msg[]; tz: string; bare?: boolean }) {
   if (!rows.length) return null;
   const fmt = (d: Date) => d.toLocaleString("en-GB", { timeZone: tz, day: "numeric", month: "short", hour: "numeric", minute: "2-digit", hour12: true });
-  return (
-    <section className="panel glass" id="whatsapp" data-collapsible>
-      <div className="sec-head" data-keep><h2>WhatsApp</h2><CollapseButton id="lead-whatsapp" label="WhatsApp messages" /></div>
+  const list = (
       <ol className="wa-thread">
         {[...rows].reverse().map((m) => (
           <li key={m.id} className={`wa-msg ${m.direction === "in" ? "in" : "out"}`}>
@@ -19,6 +17,11 @@ export function WaThread({ rows, tz }: { rows: Msg[]; tz: string }) {
           </li>
         ))}
       </ol>
+  );
+  return bare ? <div className="tile-body" id="whatsapp">{list}</div> : (
+    <section className="panel glass" id="whatsapp" data-collapsible>
+      <div className="sec-head" data-keep><h2>WhatsApp</h2><CollapseButton id="lead-whatsapp" label="WhatsApp messages" /></div>
+      {list}
     </section>
   );
 }

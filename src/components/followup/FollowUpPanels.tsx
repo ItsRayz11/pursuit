@@ -21,14 +21,16 @@ type Lead = typeof schema.lead.$inferSelect;
 const PREFERS = { text: "Text", voice: "Voice notes", call: "Calls" } as const;
 
 /** When to write next, why, and one message to check and send. */
-export function NextMessage({ lead, panel, tz, autoDraft = false, send = null, queue = null }: { lead: Lead; panel: Panel; tz: string; autoDraft?: boolean; send?: SendInfo | null; queue?: QueueBar | null }) {
+export function NextMessage({ lead, panel, tz, autoDraft = false, send = null, queue = null, bare = false }: { lead: Lead; panel: Panel; tz: string; autoDraft?: boolean; send?: SendInfo | null; queue?: QueueBar | null;
+  /** Inside a lead tile: no box or heading of its own. */
+  bare?: boolean }) {
   // The send queue keeps its own fold state: folding this box on a lead page must not hide the queue's main content.
   const { draft, task, profile, facts } = panel;
   const when = task?.dueAt.toLocaleString("en-GB", { timeZone: tz, weekday: "short", day: "numeric", month: "short", hour: "numeric", minute: "2-digit", hour12: true });
   const decide = task?.notes?.includes("Decide whether to stop");
+  const Box = bare ? BareBox : NextBox;
   return (
-    <section className="panel glass" id="next" data-collapsible>
-      <div className="panel-head" data-keep><h2>Next message</h2><div className="acts"><RescheduleButton leadId={lead.id} name={lead.name} label="Snooze" /><CollapseButton id={autoDraft ? "sendq-next" : "lead-next"} label="next message" /></div></div>
+    <Box head={<RescheduleButton leadId={lead.id} name={lead.name} label="Snooze" />} foldId={autoDraft ? "sendq-next" : "lead-next"}>
       <p className="why">{when ? <><b>{when}</b>{task?.notes ? ` · ${task.notes}` : ""}</> : "Nothing is planned yet. Send a message or add a conversation, and the next one is planned for you."}</p>
       {decide && <p className="sub title-tip">Stop or send one more? <Tip>To stop, set Now to “Said no” or “Not a fit” under Journey. To keep going, send one more message.</Tip></p>}
       {profile.handoff && <p className="jreview" role="note"><b>Answer this one yourself:</b> {profile.handoff}</p>}
@@ -36,15 +38,25 @@ export function NextMessage({ lead, panel, tz, autoDraft = false, send = null, q
         ? <Warn why="Messaging many new people in one day can get your WhatsApp number reported.">Daily limit reached ({panel.today.count} of {panel.today.limit}). Leave this one for tomorrow.</Warn>
         : <p className="sub">New people messaged today: {panel.today.count} of {panel.today.limit}</p>)}
       {panel.stop > 0 ? <>
-        <Warn why={<>Another message could get your number reported. If they answer the call, log the result. If they wrote to you, press They replied. Otherwise close the lead.</>}>No reply after {panel.stop} messages. Call instead.</Warn>
+        <Warn why={<>Another message could get your number reported. If they answer the call, log the result. If they wrote to you, {queue ? "press They replied" : "log it as Seen and replied"}. Otherwise close the lead.</>}>No reply after {panel.stop} messages. Call instead.</Warn>
         {queue && <div className="acts sendq-bar"><span className="sendq-pos" aria-label={`Lead ${queue.pos} of ${queue.total}`}>{queue.pos}/{queue.total}</span><Link className="chip primary" href={queue.skipHref}>Next lead</Link></div>}
       </>
       : <DraftBox key={draft?.id ?? "none"} leadId={lead.id} name={lead.name} recent={panel.recent} digits={normalizePhone(lead.phoneRaw)} canDraft={!profile.handoff} autoDraft={autoDraft} send={send} queue={queue}
         draft={draft && { id: draft.id, text: draft.text, angle: draft.angle && ANGLE_LABEL[draft.angle as Angle], voice: draft.voice, needsAnswer: draft.needsAnswer }} />}
       {facts.live === 0 && <p className="sub">{facts.total ? "No confirmed offer fact fits this lead, so messages will not mention terms." : "There are no offer facts yet, so messages will not mention terms."} <Link href="/settings/offer">Open offer facts</Link></p>}
-    </section>
+    </Box>
   );
 }
+
+const NextBox = ({ head, foldId, children }: { head: React.ReactNode; foldId: string; children: React.ReactNode }) => (
+  <section className="panel glass" id="next" data-collapsible>
+    <div className="panel-head" data-keep><h2>Next message</h2><div className="acts">{head}<CollapseButton id={foldId} label="next message" /></div></div>
+    {children}
+  </section>
+);
+const BareBox = ({ head, children }: { head: React.ReactNode; foldId: string; children: React.ReactNode }) => (
+  <div className="tile-body" id="next"><div className="acts tile-tools">{head}</div>{children}</div>
+);
 
 /** Who wrote last is read from the chat itself and beats the AI's guess, except for a clear no or a request for time. */
 function suggestedNow(lead: Lead, conv: Conversation): Now {
@@ -100,7 +112,7 @@ const Remove = ({ leadId, id }: { leadId: string; id: string }) => (
 );
 
 /** What the lead told us, and a place to add more. Nothing changes on the lead before the person checks it. */
-export function Conversations({ lead, panel, tz, write }: { lead: Lead; panel: Panel; tz: string; write: boolean }) {
+export function Conversations({ lead, panel, tz, write, bare = false }: { lead: Lead; panel: Panel; tz: string; write: boolean; bare?: boolean }) {
   const { profile: p, conversations } = panel;
   const open = conversations.filter((c) => c.status === "new"), saved = conversations.filter((c) => c.status === "confirmed"), imported = conversations.filter((c) => c.status === "imported");
   const known = ([
@@ -108,8 +120,7 @@ export function Conversations({ lead, panel, tz, write }: { lead: Lead; panel: P
   ] as const).filter(([, v]) => v);
   const fmt = (d: Date) => d.toLocaleDateString("en-GB", { timeZone: tz, day: "numeric", month: "short", year: "numeric" });
   return (
-    <section className="panel glass" id="conversations" data-collapsible>
-      <div className="sec-head" data-keep><h2>Conversation</h2><CollapseButton id="lead-conversation" label="conversation" /></div>
+    <Wrap bare={bare}>
       {p.summary && <p className="prose">{p.summary}</p>}
       {known.length > 0 && <dl className="kv">{known.map(([k, v]) => <div key={k} style={{ display: "contents" }}><dt>{k}</dt><dd>{v}</dd></div>)}</dl>}
       {write && open.map((c) => <div key={c.id} className="split"><Confirm lead={lead} conv={c} tz={tz} /><Remove leadId={lead.id} id={c.id} /></div>)}
@@ -138,6 +149,13 @@ export function Conversations({ lead, panel, tz, write }: { lead: Lead; panel: P
           <ul className="list chats">{saved.map((c) => <li key={c.id}><div><b>{fmt(c.createdAt)}</b><p className="prose chat">{c.text}</p></div>{write && <Remove leadId={lead.id} id={c.id} />}</li>)}</ul>
         </details>
       )}
-    </section>
+    </Wrap>
   );
 }
+
+const Wrap = ({ bare, children }: { bare: boolean; children: React.ReactNode }) => bare ? <div className="tile-body" id="conversations">{children}</div> : (
+  <section className="panel glass" id="conversations" data-collapsible>
+    <div className="sec-head" data-keep><h2>Conversation</h2><CollapseButton id="lead-conversation" label="conversation" /></div>
+    {children}
+  </section>
+);

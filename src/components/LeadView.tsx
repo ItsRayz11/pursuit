@@ -1,8 +1,7 @@
 import Link from "next/link";
-import { CollapseButton } from "@/components/CollapseButton";
 import { notFound } from "next/navigation";
 import { and, desc, eq } from "drizzle-orm";
-import { Activity, BadgeCheck, ClipboardList, ExternalLink, Gauge, Sparkles, UserSearch, XCircle } from "lucide-react";
+import { Activity, BadgeCheck, ClipboardList, ExternalLink, FileSpreadsheet, Gauge, Globe, History, MessageCircle, MessagesSquare, Route, Send, Sparkles, UserSearch, XCircle } from "lucide-react";
 import { Tiles, type TileItem } from "@/components/Tiles";
 import { companyFromRow } from "@/lib/sheetparse";
 import { domainOf } from "@/lib/discovery/enrich";
@@ -18,8 +17,8 @@ import { DIMENSION_HINTS, DIMENSION_LABELS, type Dimension, type ScoreResult } f
 import { requestNow } from "@/lib/time";
 import { FindContacts } from "@/components/FindContacts";
 import { JourneyPanel, JourneyPills } from "@/components/Journey";
+import { NOW_LABEL, STAGE_LABEL, type Now, type Stage } from "@/lib/journey";
 import { Conversations, NextMessage } from "@/components/followup/FollowUpPanels";
-import { TheyReplied } from "@/components/followup/TheyReplied";
 import { followUpPanel } from "@/lib/followup/service";
 import { WaThread } from "@/components/followup/WaThread";
 import { sendInfo } from "@/lib/whatsapp/send";
@@ -61,6 +60,7 @@ export async function LeadView({ id, modal = false }: { id: string; modal?: bool
     .from(schema.waMessage).where(eq(schema.waMessage.leadId, l.id)).orderBy(desc(schema.waMessage.at)).limit(50);
   const mgr = canManage(c);
   const fmt = (d: Date) => d.toLocaleString([], { timeZone: c.tz, month: "short", day: "numeric", hour: "numeric", minute: "2-digit" });
+  const day = (d: Date) => d.toLocaleDateString([], { timeZone: c.tz, month: "short", day: "numeric" });
   const pending = tasks.find((t) => t.status === "pending");
   const hid = <input type="hidden" name="leadId" value={l.id} />;
   const sc = l.scoreBreakdown as ScoreResult | null;
@@ -151,7 +151,7 @@ export async function LeadView({ id, modal = false }: { id: string; modal?: bool
         <Submit className="chip" pendingText="Closing">Close</Submit>
       </ActionForm>
     ) });
-  sections.push({ id: "lead-activity", title: "Activity", icon: ic(Activity), meta: acts[0] ? `${acts.length}${acts.length === 100 ? "+" : ""} entries · ${relTime(acts[0].occurredAt)}` : "No entries yet",
+  sections.push({ id: "lead-activity", title: "Activity", icon: ic(Activity), meta: acts[0] ? `${acts.length}${acts.length === 100 ? "+" : ""} ${acts.length === 1 ? "entry" : "entries"} · ${day(acts[0].occurredAt)}` : "No entries yet",
     content: (
       <>
         {write && (
@@ -167,74 +167,82 @@ export async function LeadView({ id, modal = false }: { id: string; modal?: bool
       </>
     ) });
 
+  // The lead's own sections first, as closed boxes: tap one to open it under the grid.
+  const top: TileItem[] = [];
+  if (followUp && write && !l.closedAt) {
+    const due = followUp.task?.dueAt;
+    top.push({ id: "lead-next", title: "Next message", icon: ic(Send),
+      meta: followUp.stop > 0 ? "Call instead" : followUp.draft ? "Draft ready" : due ? `Due ${relTime(due)}` : "Nothing planned",
+      tone: followUp.stop > 0 ? "warn" : due && due.getTime() < requestNow() ? "crit" : followUp.draft ? "acc" : undefined,
+      content: <NextMessage lead={l} panel={followUp} tz={c.tz} send={await sendInfo(c, l)} bare /> });
+  }
+  if (followUp) {
+    const toCheck = followUp.conversations.filter((x) => x.status === "new").length;
+    top.push({ id: "lead-conversations", title: "Conversation", icon: ic(MessagesSquare),
+      meta: toCheck ? `${toCheck} to check` : followUp.conversations.length ? `${followUp.conversations.length} saved` : "Nothing added yet", tone: toCheck ? "acc" : undefined,
+      content: <Conversations lead={l} panel={followUp} tz={c.tz} write={write} bare /> });
+  }
+  if (showMilestones) top.push({ id: "lead-journey", title: "Journey", icon: ic(Route),
+    meta: `${STAGE_LABEL[l.stage as Stage] ?? l.stage} · ${NOW_LABEL[l.nowState as Now] ?? l.nowState}`, tone: l.reviewNote ? "warn" : undefined,
+    content: <JourneyPanel leadId={l.id} stage={l.stage} now={l.nowState} reviewNote={l.reviewNote} history={history} tz={c.tz} write={write} bare
+      acquiredAt={(l.custom as { acquiredDateMissing?: boolean }).acquiredDateMissing ? null : l.acquiredAt} /> });
+  if (wa.length) top.push({ id: "lead-whatsapp", title: "WhatsApp", icon: ic(MessageCircle), meta: `${wa.length}${wa.length === 50 ? "+" : ""} messages`,
+    content: <WaThread rows={wa} tz={c.tz} bare /> });
+  top.push({ id: "lead-history", title: "History", icon: ic(History),
+    meta: `${l.followUpAttempts} ${l.followUpAttempts === 1 ? "try" : "tries"} · ${l.lastContactedAt ? `last ${day(l.lastContactedAt)}` : "not reached yet"}`,
+    content: (
+      <>
+        <dl className="facts-grid">
+          {app && l.name && l.name !== l.company && <div><dt>Contact</dt><dd>{l.name}</dd></div>}
+          <div><dt>{app ? "Saved" : "Acquired"}</dt><dd>{fmt(l.acquiredAt)}</dd></div>
+          <div><dt>Attempts</dt><dd className="num">{l.followUpAttempts}</dd></div>
+          <div><dt>First contact</dt><dd>{l.firstContactedAt ? fmt(l.firstContactedAt) : <span className="sub">Not yet</span>}</dd></div>
+          <div><dt>Last contact</dt><dd>{l.lastContactedAt ? fmt(l.lastContactedAt) : <span className="sub">Not yet</span>}</dd></div>
+          <div><dt>Last result</dt><dd>{l.lastResult ? l.lastResult.replace(/_/g, " ") : <span className="sub">None</span>}</dd></div>
+          {l.closureReason && <div className="wide"><dt>Closure reason</dt><dd>{l.closureReason}</dd></div>}
+        </dl>
+        {l.notes && <p className="prose notes">{l.notes}</p>}
+      </>
+    ) });
+  const sheetHref = !app ? safeHref(l.sourceUrl) : null;
+
   return (
     <>
-      <header className="top">
-        <div><h1>{heading}</h1><p className="num">{(!app && !l.company && company ? [company, subhead].filter(Boolean).join(" · ") : subhead) || l.source || ""}</p></div>
+      <header className="top lead-title">
+        <div className="lead-name">
+          <h1>{heading}</h1>
+          {siteHref && <a className="icon-link" href={siteHref} target="_blank" rel="noopener noreferrer nofollow" aria-label="Open website" title="Website"><Globe size={16} aria-hidden /></a>}
+          {sheetHref && <a className="icon-link" href={sheetHref} target="_blank" rel="noopener noreferrer nofollow" aria-label="Open in Google Sheet" title="Google Sheet"><FileSpreadsheet size={16} aria-hidden /></a>}
+          {app && subhead && <p className="num lead-sub">{subhead}</p>}
+        </div>
         <div className="acts">
           {app && <Link className="chip" href={`/documents/new?lead=${l.id}`}><Sparkles size={16} aria-hidden />Apply kit</Link>}
-          {!app && write && <AiDraftButton leadId={l.id} name={l.name} phone={l.phoneRaw} email={l.email} channel={showMilestones ? "whatsapp" : outreachChannelOf(ws?.s as Record<string, unknown> | undefined)} />}
           {link && <a className="chip" href={link} target="_blank" rel="noopener noreferrer nofollow"><ExternalLink size={16} aria-hidden />Job post</a>}
-          {siteHref && <a className="chip" href={siteHref} target="_blank" rel="noopener noreferrer nofollow"><ExternalLink size={16} aria-hidden />Website</a>}
-          {!app && safeHref(l.sourceUrl) && <a className="chip" href={safeHref(l.sourceUrl)!} target="_blank" rel="noopener noreferrer nofollow"><ExternalLink size={16} aria-hidden />Sheet</a>}
           {!modal && <Link className="chip" href={listPath(kind)}>Back</Link>}
         </div>
       </header>
 
-      <section className="panel glass lead-head" data-collapsible>
-        <div className="lead-top-row" data-keep>
+      <section className="panel glass lead-head">
+        <div className="lead-top-row">
           <div className="lead-pills">
           {showMilestones ? <JourneyPills stage={l.stage} now={l.nowState} /> : <span className="pill acc">{statusLabel(kind, l.status)}</span>}{" "}
           {l.closedAt ? <span className="pill ok">Closed: {l.outcome ? outcomeLabel(kind, l.outcome) : ""}</span>
             : pending ? <span className={`pill ${pending.dueAt.getTime() < requestNow() ? "crit" : "warn"}`}>{showMilestones ? stepLabel(kind, pending.step, true) : STEP[kind][pending.step]} · {relTime(pending.dueAt)}</span>
             : <span className="pill warn">{l.followUpStep === "completed" ? "Decide outcome" : "No follow-up scheduled"}</span>}
-          {pending?.firstMissedAt && <span className="pill mute" style={{ marginLeft: 4 }}>deadline missed</span>}
-          {l.tier && <span className={`pill tier-${l.tier.replace(/\W/g, "")}`} style={{ marginLeft: 4 }}>{l.tier} · {l.score}</span>}
+          {pending?.firstMissedAt && <span className="pill mute">deadline missed</span>}
+          {l.tier && <span className={`pill tier-${l.tier.replace(/\W/g, "")}`}>{l.tier} · {l.score}</span>}
           </div>
-          <CollapseButton id="lead-top" label="lead facts" />
+          {!app && <div className="owner-mini">{mgr ? <AssignControl leadId={l.id} ownerId={l.ownerId} owners={owners} /> : <span className="sub">{owner?.n ?? "Unassigned"}</span>}</div>}
         </div>
         {write && !l.closedAt && (
-          <div data-keep>
-            <QuickActions leadId={l.id} name={l.name} phone={l.phoneRaw} email={l.email} kind={kind} inline>
-              <RescheduleButton leadId={l.id} name={l.name} />
-              {followUp && <TheyReplied leadId={l.id} name={l.name} />}
-            </QuickActions>
-          </div>
+          <QuickActions leadId={l.id} name={l.name} phone={l.phoneRaw} email={l.email} kind={kind} inline>
+            <RescheduleButton leadId={l.id} name={l.name} />
+            {!app && !followUp && <AiDraftButton leadId={l.id} name={l.name} phone={l.phoneRaw} email={l.email} channel={outreachChannelOf(ws?.s as Record<string, unknown> | undefined)} />}
+          </QuickActions>
         )}
-        {!app && <div className="facts-owner"><span className="label">Owner</span>{mgr ? <AssignControl leadId={l.id} ownerId={l.ownerId} owners={owners} /> : <b>{owner?.n ?? "Unassigned"}</b>}</div>}
-        <div className="tblwrap facts-tbl"><table>
-          <thead><tr>
-            {app && l.name && l.name !== l.company && <th>Contact</th>}
-            <th>{app ? "Saved" : "Acquired"}</th><th>Attempts</th><th>First contact</th><th>Last contact</th><th>Last result</th><th>Source</th>
-          </tr></thead>
-          <tbody><tr>
-            {app && l.name && l.name !== l.company && <td>{l.name}</td>}
-            <td>{fmt(l.acquiredAt)}</td><td className="num">{l.followUpAttempts}</td>
-            <td>{l.firstContactedAt ? fmt(l.firstContactedAt) : <span className="sub">Not yet</span>}</td>
-            <td>{l.lastContactedAt ? fmt(l.lastContactedAt) : <span className="sub">Not yet</span>}</td>
-            <td>{l.lastResult ? l.lastResult.replace(/_/g, " ") : <span className="sub">None</span>}</td>
-            <td>{l.source ?? <span className="sub">None</span>}</td>
-          </tr></tbody>
-        </table></div>
-        {(l.email && !subhead.includes(l.email)) || l.closureReason ? (
-          <dl className="facts">
-            {l.email && !subhead.includes(l.email) && <div className="wide"><dt>Email</dt><dd>{l.email}</dd></div>}
-            {l.closureReason && <div className="wide"><dt>Closure reason</dt><dd>{l.closureReason}</dd></div>}
-          </dl>
-        ) : null}
-        {l.notes && <p className="prose notes">{l.notes}</p>}
       </section>
 
-      {followUp && write && !l.closedAt && <NextMessage lead={l} panel={followUp} tz={c.tz} send={await sendInfo(c, l)} />}
-      <WaThread rows={wa} tz={c.tz} />
-      {followUp && <Conversations lead={l} panel={followUp} tz={c.tz} write={write} />}
-
-      {showMilestones && (
-        <JourneyPanel leadId={l.id} stage={l.stage} now={l.nowState} reviewNote={l.reviewNote} history={history} tz={c.tz} write={write}
-          acquiredAt={(l.custom as { acquiredDateMissing?: boolean }).acquiredDateMissing ? null : l.acquiredAt} />
-      )}
-
-      <Tiles id="lead" label="Lead sections" items={sections} />
+      <Tiles id="lead" label="Lead sections" items={[...top, ...sections]} />
     </>
   );
 }
