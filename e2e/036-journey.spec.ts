@@ -52,7 +52,7 @@ test("a quiet lead who pays keeps the whole story", async ({ page }) => {
 
 test("said no stops the follow-ups", async ({ page }) => {
   await page.goto(`/leads/${plain}`);
-  expect(await page.getByRole("link", { name: /^WhatsApp/ }).getAttribute("href")).toBe("https://wa.me/923001234567");
+  expect(await page.getByRole("link", { name: /^WhatsApp/ }).getAttribute("href")).toBe("https://web.whatsapp.com/send?phone=923001234567"); // a computer skips the wa.me landing page
   expect(await page.getByRole("link", { name: /^Call/ }).first().getAttribute("href")).toBe("tel:+923001234567");
   await page.getByLabel("Now: what is happening").selectOption("said_no");
   await page.getByRole("button", { name: "Update journey" }).click();

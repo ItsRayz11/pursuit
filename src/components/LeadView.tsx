@@ -19,6 +19,7 @@ import { requestNow } from "@/lib/time";
 import { FindContacts } from "@/components/FindContacts";
 import { JourneyPanel, JourneyPills } from "@/components/Journey";
 import { Conversations, NextMessage } from "@/components/followup/FollowUpPanels";
+import { TheyReplied } from "@/components/followup/TheyReplied";
 import { followUpPanel } from "@/lib/followup/service";
 import { WaThread } from "@/components/followup/WaThread";
 import { sendInfo } from "@/lib/whatsapp/send";
@@ -194,6 +195,7 @@ export async function LeadView({ id, modal = false }: { id: string; modal?: bool
           <div data-keep>
             <QuickActions leadId={l.id} name={l.name} phone={l.phoneRaw} kind={kind} inline>
               <RescheduleButton leadId={l.id} name={l.name} />
+              {followUp && <TheyReplied leadId={l.id} name={l.name} />}
             </QuickActions>
           </div>
         )}

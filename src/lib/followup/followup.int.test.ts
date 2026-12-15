@@ -285,6 +285,44 @@ d("follow-up messages (database)", () => {
     expect(await svc.writeDraft(ctx, id)).toEqual({ ok: true });
   });
 
+  it("they replied: Now becomes Your turn, the reply reaches the next draft, and the stop is lifted", async () => {
+    const id = await mk();
+    await send(id, "Salam, aap ne card ka form bhara tha"); await send(id, "Koi sawal ho to batayen");
+    expect((await svc.followUpPanel(ctx, await get(id))).stop).toBe(2);
+    await db.insert(schema.leadMessage).values({ workspaceId: ctx.workspaceId, leadId: id, text: "old draft" });
+    const at = new Date(); // after the two messages
+    const key = rid();
+    await eng.recordReply(ctx, { leadId: id, requestId: key, at, text: "Haan, kal card apply karta hoon" });
+    expect(await eng.recordReply(ctx, { leadId: id, requestId: key, at, text: "Haan, kal card apply karta hoon" })).toEqual({ duplicate: true });
+    const l = await get(id);
+    expect(l.nowState).toBe("your_turn");
+    expect(l.lastReplyAt?.getTime()).toBe(at.getTime());
+    const [q] = (await (await import("@/lib/followups")).sendQueue(ctx)).filter((r) => r.leadId === id);
+    expect(q?.replied).toBe(true); // they come first in the send queue
+    expect((await svc.followUpPanel(ctx, l)).stop).toBe(0);
+    const t = await open(id);
+    expect(t).toHaveLength(1);
+    expect(t[0].dueAt.getTime() - Date.now()).toBeLessThan(0.75 * DAY);
+    expect((await messages(id)).filter((m) => m.status === "draft")).toHaveLength(0); // written before the reply, so it is replaced
+    const convs = await db.select().from(schema.leadConversation).where(orm.eq(schema.leadConversation.leadId, id));
+    expect(convs).toMatchObject([{ status: "confirmed" }]);
+    ai.answers = ['{"message":"Shukriya, kal apply karte waqt koi masla ho to batayen"}'];
+    expect(await svc.writeDraft(ctx, id)).toEqual({ ok: true });
+    expect(ai.asked.at(-1)).toMatch(/kal card apply karta hoon/);
+  });
+
+  it("they replied without text, and never in the future", async () => {
+    const id = await mk({ nowState: "waiting" });
+    await eng.recordReply(ctx, { leadId: id, requestId: rid(), at: new Date(Date.now() + 5 * DAY) });
+    const l = await get(id);
+    expect(l.nowState).toBe("your_turn");
+    expect(l.lastReplyAt!.getTime()).toBeLessThanOrEqual(Date.now());
+    expect(await db.select().from(schema.leadConversation).where(orm.eq(schema.leadConversation.leadId, id))).toHaveLength(0);
+    const closed = await mk({ nowState: "said_no", closedAt: new Date(), status: "not_interested" });
+    await eng.recordReply(ctx, { leadId: closed, requestId: rid(), at: new Date() });
+    expect(await get(closed)).toMatchObject({ nowState: "your_turn", closedAt: null });
+  });
+
   it("counts each new person once a day, for the one who wrote", async () => {
     const before = (await svc.newPeopleToday(ctx)).count;
     const a = await mk(), known = await mk({ firstContactedAt: new Date(Date.now() - 3 * DAY) });

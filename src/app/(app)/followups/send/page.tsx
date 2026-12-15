@@ -1,6 +1,8 @@
 import Link from "next/link";
 import { and, desc, eq } from "drizzle-orm";
-import { ArrowRight, ExternalLink } from "lucide-react";
+import { ExternalLink } from "lucide-react";
+import { NOW_LABEL, STAGE_LABEL, type Now, type Stage } from "@/lib/journey";
+import { TheyReplied } from "@/components/followup/TheyReplied";
 import { db, schema } from "@/db";
 import { canWrite, requireCtx } from "@/lib/session";
 import { sendQueue } from "@/lib/followups";
@@ -31,7 +33,8 @@ export default async function SendQueue({ searchParams }: { searchParams: Promis
   const settings = await workspaceSettings(c.workspaceId);
   if (c.kind !== "client" || !isCardFlow(settings) || !canWrite(c)) return (<>{head()}<section className="panel glass"><p className="empty">
     {!canWrite(c) ? "Your role can view leads but not send messages." : c.kind !== "client" ? "The send queue is for client leads. Switch to Find clients."
-      : <>Turn on <Link href="/settings#workspace">WhatsApp drafts and milestones</Link> in Settings to use the send queue.</>}
+      : c.role === "admin" ? <>Turn on <Link href="/settings#workspace">WhatsApp drafts and milestones</Link> in Settings to use the send queue.</>
+      : "Ask an admin to turn on WhatsApp drafts and milestones in Settings to use the send queue."}
   </p></section></>);
 
   const all = await sendQueue(c);
@@ -48,21 +51,31 @@ export default async function SendQueue({ searchParams }: { searchParams: Promis
   const replies = all.filter((r) => r.replied).length;
   const pos = all.length - rest.length + 1;
   const skipHref = `/followups/send?skip=${[...skipped, l.id].join(",")}`;
+  const day = (d: Date) => d.toLocaleDateString("en-CA", { timeZone: c.tz });
+  const overdue = day(cur.dueAt) < day(new Date());
   return (
     <>
-      {head(<span className="sub">{pos} of {all.length}{replies ? ` · ${replies} replied` : ""}</span>)}
-      <section className="panel glass sendq-lead">
-        <div className="panel-head">
-          <div><h2>{l.name}{cur.replied && <span className="pill acc">Replied</span>}</h2><p className="sub">{[l.company, l.phoneRaw].filter(Boolean).join(" · ")}</p></div>
+      {head(<span className="sub">{pos} of {all.length}{all.length >= 200 ? "+" : ""}{replies ? ` · ${replies} replied` : ""}</span>)}
+      <div className="sendq">
+        <section className="panel glass sendq-lead" aria-label="Lead">
+          <div className="sendq-head">
+            <h2>{l.name}</h2>
+            <div className="sendq-pills">
+              {cur.replied && <span className="pill acc">Replied</span>}
+              <span className={`pill ${overdue ? "crit" : "warn"}`}>{overdue ? "Overdue" : "Due today"}</span>
+            </div>
+          </div>
+          <p className="sub sendq-meta">{[l.company, l.phoneRaw].filter(Boolean).join(" · ")}</p>
+          <dl className="kv sendq-kv"><dt>Stage</dt><dd>{STAGE_LABEL[l.stage as Stage] ?? l.stage}</dd><dt>Now</dt><dd>{NOW_LABEL[l.nowState as Now] ?? l.nowState}</dd></dl>
+          {said && <p className="wa-msg in sendq-said"><span className="wa-text">{said.text ?? `(${said.type})`}</span>
+            <span className="wa-meta">{said.at.toLocaleString("en-GB", { timeZone: c.tz, day: "numeric", month: "short", hour: "numeric", minute: "2-digit", hour12: true })}</span></p>}
           <div className="acts">
             <LeadLink id={l.id} className="chip"><ExternalLink size={15} aria-hidden />Open lead</LeadLink>
-            <Link className="chip" href={skipHref}>Skip<ArrowRight size={15} aria-hidden /></Link>
+            <TheyReplied leadId={l.id} name={l.name} />
           </div>
-        </div>
-        {said && <p className="wa-msg in sendq-said"><span className="wa-text">{said.text ?? `(${said.type})`}</span>
-          <span className="wa-meta">{said.at.toLocaleString("en-GB", { timeZone: c.tz, day: "numeric", month: "short", hour: "numeric", minute: "2-digit", hour12: true })}</span></p>}
-      </section>
-      <NextMessage key={l.id} lead={l} panel={panel} tz={c.tz} autoDraft send={await sendInfo(c, l)} />
+        </section>
+        <NextMessage key={l.id} lead={l} panel={panel} tz={c.tz} autoDraft send={await sendInfo(c, l)} queue={{ pos, total: all.length, skipHref }} />
+      </div>
     </>
   );
 }

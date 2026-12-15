@@ -87,3 +87,14 @@ test("Send now goes from Pursuit inside the 24 hours, a template outside them", 
   await expect(page.getByText("Sent from your WhatsApp number.")).toBeVisible();
   await expect(page.locator("#whatsapp").getByText("Salam Owais, card ke baare mein koi sawal ho to batayen.")).toBeVisible();
 });
+
+test("Settings lets this computer choose WhatsApp Web or the desktop app", async ({ page }) => {
+  await page.goto("/settings#whatsapp");
+  const s = page.locator("#tile-settings-whatsapp");
+  const group = s.getByRole("radiogroup", { name: "Open WhatsApp in" });
+  await expect(group.getByLabel("WhatsApp Web")).toBeChecked();
+  await group.getByRole("radio", { name: "WhatsApp Desktop app" }).check();
+  expect(await page.evaluate(() => localStorage.getItem("wa-target"))).toBe("desktop");
+  await group.getByRole("radio", { name: "WhatsApp Web" }).check();
+  expect(await page.evaluate(() => localStorage.getItem("wa-target"))).toBe("web");
+});

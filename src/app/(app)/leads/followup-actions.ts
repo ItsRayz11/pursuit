@@ -3,7 +3,7 @@ import { revalidatePath } from "next/cache";
 import { after } from "next/server";
 import { z } from "zod";
 import { requireCtx } from "@/lib/session";
-import { EngineError, recordSent } from "@/lib/engine";
+import { EngineError, recordReply, recordSent } from "@/lib/engine";
 import { NOWS, STAGES } from "@/lib/journey";
 import { confirmConversation, deleteConversation, saveConversation, writeDraft } from "@/lib/followup/service";
 import { pushLeadNow } from "@/lib/sheetwrite";
@@ -85,6 +85,24 @@ export async function sentAction(_p: R, fd: FormData): Promise<R> {
     const r = await recordSent(c, { ...p.data, draftId: p.data.draftId || null });
     if (!r.duplicate) after(() => pushLeadNow(p.data.leadId));
     return done(r.duplicate ? "Already recorded." : "Recorded. The next follow-up is planned.");
+  } catch (e) { return fail(e); }
+}
+
+/** They answered on WhatsApp, which Pursuit cannot see: Now becomes Your turn and the next message answers them. */
+export async function theyRepliedAction(_p: R, fd: FormData): Promise<R> {
+  const p = z.object({ leadId: uuid, requestId: req, text: z.string().max(4000).optional(), at: z.string().datetime().or(z.literal("")).optional() }).safeParse(obj(fd));
+  if (!p.success) {
+    const bad = new Set(p.error.issues.map((i) => i.path[0]));
+    return { error: bad.has("text") ? "That is too long. Paste only their last message." : bad.has("at") ? "Pick when they replied." : "Invalid request. Reload the page and try again." };
+  }
+  const at = p.data.at ? new Date(p.data.at) : new Date();
+  if (at.getTime() > Date.now() + 5 * 60_000) return { error: "That time is in the future. Pick when they replied." };
+  if (at.getTime() < Date.now() - 90 * 86_400_000) return { error: "That is more than 90 days ago. Add it as a conversation on the lead instead." };
+  try {
+    const c = await requireCtx();
+    const r = await recordReply(c, { leadId: p.data.leadId, requestId: p.data.requestId, text: p.data.text, at });
+    if (!r.duplicate) after(() => pushLeadNow(p.data.leadId));
+    return done(r.duplicate ? "Already logged." : "Logged. It is your turn: the next message answers them.");
   } catch (e) { return fail(e); }
 }
 

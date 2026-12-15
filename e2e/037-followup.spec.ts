@@ -45,13 +45,15 @@ test("opening WhatsApp records nothing until the person says it was sent", async
   await draft("Imran, setup kis step par hai?");
   await context.route("https://wa.me/**", (r) => r.fulfill({ body: "ok" }));
   await context.route("https://api.whatsapp.com/**", (r) => r.fulfill({ body: "ok" }));
+  await context.route("https://web.whatsapp.com/**", (r) => r.fulfill({ body: "ok" }));
   await page.goto(`/leads/${lead}`);
   const n = page.locator("#next");
-  const link = n.getByRole("link", { name: "Send in WhatsApp" });
+  const link = n.getByRole("link", { name: "Open in WhatsApp" });
   // Typing before the page has hydrated can be lost or merged with the draft, so retry until the link follows the text.
   await expect(async () => {
     await n.getByLabel("Message: Help with setup").fill("Imran, setup kis step par hai abhi?");
-    expect(await link.getAttribute("href")).toBe(`https://wa.me/923007654321?text=${encodeURIComponent("Imran, setup kis step par hai abhi?")}`);
+    // A computer opens WhatsApp Web straight on the chat, without the wa.me landing page.
+    expect(await link.getAttribute("href")).toBe(`https://web.whatsapp.com/send?phone=923007654321&text=${encodeURIComponent("Imran, setup kis step par hai abhi?")}`);
   }).toPass({ timeout: 15_000 });
   const popup = context.waitForEvent("page");
   await link.click();
@@ -62,12 +64,48 @@ test("opening WhatsApp records nothing until the person says it was sent", async
   await n.getByRole("button", { name: "Not sent" }).click();
   await expect(n.getByRole("textbox")).toHaveValue("Imran, setup kis step par hai abhi?");
   const again = context.waitForEvent("page");
-  await n.getByRole("link", { name: "Send in WhatsApp" }).click();
+  await n.getByRole("link", { name: "Open in WhatsApp" }).click();
   await (await again).close();
   await n.getByRole("button", { name: "Yes, sent" }).click();
   await expect(n.getByText("No answer to the last message yet")).toBeVisible();
   expect(await q(`select text, edited from lead_message where lead_id = $1 and status = 'sent'`, [lead])).toEqual([{ text: "Imran, setup kis step par hai abhi?", edited: true }]);
   expect((await row()).now_state).toBe("waiting");
+});
+
+/** A lead of its own, so the messages these tests send do not count against Imran's two-message limit. */
+const spare = async (name: string, phone: string, text: string) => {
+  const [{ id }] = await q<{ id: string }>(`insert into lead(workspace_id,owner_id,name,phone_raw,phone_norm,source,acquired_at)
+    values($1,$2,$3,$4,$5,'ig',now() - interval '1 day') returning id`, [ws, me, name, phone, phone.replace(/\D/g, "").replace(/^0/, "92")]);
+  await q(`insert into lead_message(workspace_id,lead_id,angle,text) values($1,$2,'setup_help',$3)`, [ws, id, text]);
+  return id;
+};
+
+test("the copy icon sits on every message and asks whether it was sent", async ({ page, context }) => {
+  await context.grantPermissions(["clipboard-read", "clipboard-write"]);
+  const id = await spare("Copy Example", "0300 7650001", "Salam, card aa gaya?");
+  await page.goto(`/leads/${id}`);
+  const n = page.locator("#next");
+  const copy = n.getByRole("button", { name: "Copy message" });
+  await expect(copy).toBeVisible();
+  await expect(n.getByRole("link", { name: "Open in WhatsApp" })).toBeVisible(); // the lead has a phone, and copy still shows
+  await expect(async () => { await copy.click(); await expect(n.getByLabel(/Did you send this/)).toHaveValue("Salam, card aa gaya?", { timeout: 2000 }); }).toPass({ timeout: 15_000 });
+  expect(await page.evaluate(() => navigator.clipboard.readText())).toBe("Salam, card aa gaya?");
+  await expect(n.getByText("Copied. Paste it in WhatsApp and send it.")).toBeVisible();
+  await n.getByRole("button", { name: "Yes, sent" }).click();
+  await expect(n.getByText(/No answer to the last message yet/)).toBeVisible();
+  expect(await q(`select 1 from lead_message where lead_id = $1 and status = 'sent' and text = 'Salam, card aa gaya?'`, [id])).toHaveLength(1);
+  await q(`delete from lead where id = $1`, [id]);
+});
+
+test("a computer set to WhatsApp Desktop opens the desktop app link", async ({ page }) => {
+  const id = await spare("Desktop Example", "0300 7650002", "Salam, koi sawal?");
+  await page.goto(`/leads/${id}`);
+  const link = page.locator("#next").getByRole("link", { name: "Open in WhatsApp" });
+  await expect(link).toHaveAttribute("href", /^https:\/\/web\.whatsapp\.com\/send/);
+  await page.evaluate(() => { localStorage.setItem("wa-target", "desktop"); window.dispatchEvent(new Event("wa-target")); });
+  await expect(link).toHaveAttribute("href", `whatsapp://send?phone=923007650002&text=${encodeURIComponent("Salam, koi sawal?")}`);
+  await page.evaluate(() => localStorage.removeItem("wa-target"));
+  await q(`delete from lead where id = $1`, [id]);
 });
 
 test("a draft with terms shows only while the fact is valid", async ({ page }) => {
@@ -140,7 +178,7 @@ test("protects the WhatsApp number: daily count, the same text, and two messages
   await q(`insert into lead_message(workspace_id,lead_id,status,text,created_by,sent_at) values($1,$2,'sent','Salam',$3,now()),($1,$2,'sent','Koi sawal?',$3,now())`, [ws, id, user]);
   await page.reload();
   await expect(n.getByText(/No reply after \d+ messages\. Call instead\./)).toBeVisible();
-  await expect(n.getByRole("link", { name: "Send in WhatsApp" })).toHaveCount(0);
+  await expect(n.getByRole("link", { name: "Open in WhatsApp" })).toHaveCount(0);
   await expect(n.getByRole("button", { name: "Write it myself" })).toHaveCount(0);
   await page.goto("/followups");
   await expect(page.getByText(/Daily limit reached \(\d+ of 1\)\. Continue tomorrow\./)).toBeVisible();

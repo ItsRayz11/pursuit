@@ -10,6 +10,8 @@ import { connectWhatsAppAction, disconnectWhatsAppAction, refreshTemplatesAction
 import { workspaceSettings } from "@/lib/workspace-settings";
 import { DEFAULT_DAILY_CAP, sendingOn } from "@/lib/whatsapp/send";
 import { MetaSignup } from "./MetaSignup";
+import { WaTargetSetting } from "./WaTargetSetting";
+import { metaReady } from "@/lib/whatsapp/meta";
 
 const appUrl = () => (process.env.BETTER_AUTH_URL || "https://pursuit-orcin.vercel.app").replace(/\/$/, "");
 
@@ -18,7 +20,19 @@ export async function whatsAppMeta(c: Ctx): Promise<{ text: string; tone: "ok" |
   const rows = await db.select({ status: schema.waNumber.status }).from(schema.waNumber).where(eq(schema.waNumber.workspaceId, c.workspaceId));
   const live = rows.filter((r) => r.status === "connected").length;
   if (live) return { text: `${live} number${live > 1 ? "s" : ""} connected`, tone: "ok" };
-  return { text: process.env.WHATSAPP_APP_SECRET && process.env.WHATSAPP_VERIFY_TOKEN ? "Not connected" : "Server setup needed", tone: process.env.WHATSAPP_APP_SECRET ? "mute" : "warn" };
+  if (!metaReady() && !rows.length) return { text: "Manual sending (free)", tone: "ok" };
+  return { text: metaReady() ? "Not connected" : "Server setup needed", tone: process.env.WHATSAPP_APP_SECRET ? "mute" : "warn" };
+}
+
+/** Free and within WhatsApp's rules: Pursuit writes the message and says who is due; the person sends it from their own WhatsApp. */
+function Manual() {
+  return (
+    <>
+      <p className="sub title-tip"><b>Manual sending (free).</b> You send from your own WhatsApp; Pursuit writes the message and reminds you who is due.
+        <Tip>Open in WhatsApp opens the chat with the message typed, and you press Send. Or copy the message and paste it. Afterwards Pursuit asks whether you sent it. When someone answers, press They replied on the lead.</Tip></p>
+      <WaTargetSetting />
+    </>
+  );
 }
 
 /** Settings > WhatsApp: the numbers whose messages Pursuit receives from Meta, and how to connect one. */
@@ -36,7 +50,9 @@ export async function WhatsAppSection({ c }: { c: Ctx }) {
   const paid = sendingOn(ws);
   const capSet = Number(ws.waDailyCap);
   const cap = Number.isFinite(capSet) && capSet >= 0 ? capSet : DEFAULT_DAILY_CAP;
-  const ready = Boolean(process.env.WHATSAPP_APP_SECRET && process.env.WHATSAPP_VERIFY_TOKEN);
+  const ready = metaReady();
+  // Without the Meta setup, and with no number left from it, only the free manual way shows.
+  if (!ready && numbers.length === 0) return <Manual />;
   const hook = `${appUrl()}/api/whatsapp/webhook`;
   // Meta's signup button needs the app and its Embedded Signup configuration; without them only the manual form shows.
   // Both must be host env values: the page's security policy (proxy.ts) allows Meta's SDK only when it sees them.
@@ -44,6 +60,7 @@ export async function WhatsAppSection({ c }: { c: Ctx }) {
     ? { appId: process.env.WHATSAPP_APP_ID ?? "", configId: process.env.WHATSAPP_CONFIG_ID, version: process.env.WHATSAPP_GRAPH_VERSION || "v27.0" } : null;
   return (
     <>
+      <WaTargetSetting />
       <p className="sub title-tip">Messages with leads arrive on their lead by themselves, and messages you send from the phone are recorded.
         <Tip>Uses Meta&apos;s official WhatsApp Business Platform. Your number stays on the WhatsApp Business app. Messages with people who are not leads are not kept.</Tip></p>
       <div className="wa-cost">

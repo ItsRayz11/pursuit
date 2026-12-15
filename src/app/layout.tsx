@@ -5,6 +5,7 @@ import "./globals.css";
 import "./public.css";
 import "./app.css";
 import "./motion.css";
+import { PwaRegister } from "@/components/InstallApp";
 
 const display = Bricolage_Grotesque({ variable: "--font-display", subsets: ["latin"] });
 const body = Figtree({ variable: "--font-body", subsets: ["latin"] });
@@ -15,6 +16,8 @@ export const metadata: Metadata = {
   applicationName: "Pursuit",
   metadataBase: new URL(process.env.BETTER_AUTH_URL ?? "http://localhost:3000"),
   openGraph: { title: "Pursuit", description: "Every hiring post is two opportunities: your next application, or your next lead.", type: "website" },
+  icons: { apple: "/icons/apple-touch-icon.png" },
+  appleWebApp: { capable: true, title: "Pursuit", statusBarStyle: "default" },
 };
 export const viewport: Viewport = { viewportFit: "cover", themeColor: [{ media: "(prefers-color-scheme: light)", color: "#e9f0ee" }, { media: "(prefers-color-scheme: dark)", color: "#0c1413" }] };
 
@@ -23,7 +26,7 @@ export default async function RootLayout({ children }: { children: React.ReactNo
   await connection();
   return (
     <html lang="en" className={`${display.variable} ${body.variable}`}>
-      <body>{children}</body>
+      <body>{children}<PwaRegister /></body>
     </html>
   );
 }

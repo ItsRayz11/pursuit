@@ -459,3 +459,40 @@ a.chip.primary,a.btn{color:var(--accent-ink)}
 
 .sendq-said{margin:8px 0 0;max-width:100%}
 .sendq-lead h2 .pill{margin-left:8px;vertical-align:middle}
+
+/* Send queue: lead facts beside the message on wide screens, the actions in a bar that stays above the phone tab bar. */
+.sendq{display:grid;gap:14px;min-width:0}
+@media(min-width:1024px){.sendq{grid-template-columns:minmax(0,2fr) minmax(0,3fr);align-items:start}.sendq-lead{position:sticky;top:20px}}
+.sendq-head{display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap}
+.sendq-head h2{margin:0;min-width:0;overflow-wrap:anywhere}
+.sendq-pills{display:flex;gap:6px;flex-wrap:wrap}
+.sendq-meta{margin:0;overflow-wrap:anywhere}
+.sendq-kv{grid-template-columns:auto 1fr;gap:2px 10px}
+.sendq-bar{position:sticky;bottom:calc(72px + env(safe-area-inset-bottom,0px));z-index:15;margin-top:4px;padding:8px;align-items:center;
+  border:1px solid var(--edge);border-radius:14px;background:var(--glass-strong);backdrop-filter:blur(16px);-webkit-backdrop-filter:blur(16px)}
+.sendq-bar>.primary,.sendq-bar>form:has(.primary){flex:1 1 auto;justify-content:center}
+.sendq-bar>form:has(.primary) .chip{width:100%;justify-content:center}
+@media(min-width:980px){.sendq-bar{bottom:12px}}
+.sendq-pos{font-family:var(--f-data);font-size:12.5px;color:var(--muted);padding:0 4px;white-space:nowrap;order:99}
+.sendq-bar>a.chip:last-child{order:98}
+
+/* A field whose label row also holds a small action (copy, tip). */
+.field-head{display:flex;align-items:center;justify-content:space-between;gap:8px;min-height:24px}
+.field-head label{font-size:12px;color:var(--muted);font-weight:600}
+.field-head .chip.icon-btn{margin-block:-10px}
+.chip.icon-btn{width:44px;padding:0;justify-content:center;flex:none}
+@media not all and (pointer:coarse){.chip.icon-btn{width:38px}}
+.chip[data-copied]{border-color:var(--good);color:var(--good)}
+.copy-failed{font-size:12.5px;color:var(--crit)}
+textarea.grow{field-sizing:content;min-height:4.6em;max-height:45vh}
+.voice-script{display:flex;gap:8px;align-items:flex-start}
+.voice-script p{flex:1;margin:0;min-width:0;overflow-wrap:anywhere}
+.install-hint{display:flex;align-items:center;gap:10px;font-size:13.5px;margin-bottom:12px}
+.install-hint>span{flex:1;min-width:0}
+/* Long names wrap in the follow-up table, so the row actions stay inside it. */
+.tblwrap td.lead-cell{max-width:220px;white-space:normal;overflow-wrap:anywhere}
+/* Device-only lines: the computer's WhatsApp choice means nothing on a phone, where the app always opens. */
+.touch-only{display:none}
+@media(pointer:coarse){.touch-only{display:block}.mouse-only,.set-row.mouse-only{display:none!important}}
+/* Small tinted text needs 4.5:1: pull accent and warning text a little toward the body colour (darker in light, lighter in dark). */
+.pill.acc{color:color-mix(in srgb,var(--accent) 80%,var(--fg))} .pill.warn{color:color-mix(in srgb,var(--warn) 78%,var(--fg))}

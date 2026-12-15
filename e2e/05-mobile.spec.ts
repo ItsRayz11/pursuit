@@ -43,3 +43,20 @@ test.describe("public pages on a phone", () => {
     });
   }
 });
+
+test("the app can be installed: manifest, icons, and a service worker that caches no pages", async ({ request, page }) => {
+  const res = await request.get("/manifest.webmanifest");
+  expect(res.ok()).toBe(true);
+  const m = await res.json();
+  expect(m).toMatchObject({ name: "Pursuit", display: "standalone", start_url: "/" });
+  expect(m.icons.map((i: { sizes: string; purpose: string }) => `${i.sizes}:${i.purpose}`)).toEqual(["192x192:any", "512x512:any", "512x512:maskable"]);
+  for (const i of m.icons) expect((await request.get(i.src)).headers()["content-type"]).toBe("image/png");
+  const sw = await (await request.get("/sw.js")).text();
+  expect(sw).toContain('"/offline.html"');
+  expect(sw).not.toMatch(/cache\.put|\/api\//); // nothing fetched is ever stored
+  expect((await request.get("/offline.html")).ok()).toBe(true);
+  await page.goto("/welcome");
+  await expect(page.locator('link[rel="manifest"]')).toHaveAttribute("href", "/manifest.webmanifest");
+  await expect(page.locator('link[rel="apple-touch-icon"]')).toHaveAttribute("href", "/icons/apple-touch-icon.png");
+  await expect.poll(() => page.evaluate(async () => (await navigator.serviceWorker.getRegistration())?.active?.scriptURL ?? ""), { timeout: 15_000 }).toMatch(/\/sw\.js$/);
+});

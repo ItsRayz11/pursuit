@@ -1,6 +1,7 @@
 "use client";
 import { useEffect, useState } from "react";
-import { MessageCircle, Phone, ClipboardCheck, Clock } from "lucide-react";
+import { Phone, ClipboardCheck, Clock } from "lucide-react";
+import { OpenInWhatsApp } from "@/components/followup/OpenInWhatsApp";
 import { ActionForm, Submit } from "@/components/ActionForm";
 import { assignAction, logOutcomeAction, scheduleAction } from "@/app/(app)/actions";
 import { normalizePhone, telHref } from "@/lib/phone";
@@ -8,7 +9,7 @@ import { noun, resultOptions, type Kind } from "@/lib/labels";
 
 const CHANNELS = [["call", "Call"], ["whatsapp", "WhatsApp"], ["email", "Email"], ["sms", "SMS"], ["other", "Other"]] as const;
 
-function Sheet({ title, onClose, children }: { title: string; onClose: () => void; children: React.ReactNode }) {
+export function Sheet({ title, onClose, children }: { title: string; onClose: () => void; children: React.ReactNode }) {
   useEffect(() => {
     const k = (e: KeyboardEvent) => e.key === "Escape" && onClose();
     document.addEventListener("keydown", k);
@@ -70,8 +71,9 @@ export function QuickActions({ leadId, name, phone, disabled, compact, kind = "c
     <>
       <div className={compact ? "acts row-acts" : "acts"}>
         {tel && !disabled && <a className="chip" href={tel} onClick={() => launch("call")} aria-label={`Call ${name}`}><Phone size={16} />{compact ? "" : "Call"}</a>}
-        {digits && !disabled && <a className="chip" href={`https://wa.me/${digits}`} target="_blank" rel="noopener noreferrer" onClick={() => launch("whatsapp")} aria-label={`WhatsApp ${name}`}><MessageCircle size={16} />{compact ? "" : "WhatsApp"}</a>}
-        {!disabled && <button type="button" className={`chip ${open && inline ? "" : "primary"}`} aria-expanded={inline ? open : undefined} onClick={() => (inline && open ? setOpen(false) : launch(channel))}><ClipboardCheck size={16} />Log result</button>}
+        {digits && !disabled && <OpenInWhatsApp digits={digits} onOpen={() => launch("whatsapp")} ariaLabel={`WhatsApp ${name}`} label="WhatsApp" iconOnly={compact} />}
+        {!disabled && <button type="button" className={`chip ${open && inline ? "" : "primary"}`} aria-expanded={inline ? open : undefined} onClick={() => (inline && open ? setOpen(false) : launch(channel))}
+          aria-label={compact ? `Log result: ${name}` : undefined} title={compact ? "Log result" : undefined}><ClipboardCheck size={16} aria-hidden />{compact ? null : "Log result"}</button>}
         {children}
       </div>
       {open && inline && (

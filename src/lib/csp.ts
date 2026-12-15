@@ -13,6 +13,8 @@ export function pageCsp(nonce: string, dev: boolean, meta = false): string {
     "style-src 'self' 'unsafe-inline'",
     `img-src 'self' data: blob:${fb}`,
     "font-src 'self' data:",
+    "worker-src 'self'", // the install service worker (public/sw.js); 'strict-dynamic' would otherwise ignore 'self'
+    "manifest-src 'self'",
     `connect-src 'self'${dev ? " ws:" : ""}${fb}`,
     ...(meta ? [`frame-src${fb}`] : []),
     "frame-ancestors 'none'",

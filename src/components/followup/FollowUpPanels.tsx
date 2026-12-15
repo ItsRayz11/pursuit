@@ -11,7 +11,7 @@ import type { followUpPanel } from "@/lib/followup/service";
 import { NOWS, NOW_LABEL, STAGES, STAGE_LABEL, rank, type Now } from "@/lib/journey";
 import { normalizePhone } from "@/lib/phone";
 import { requestNow } from "@/lib/time";
-import { DraftBox } from "./DraftBox";
+import { DraftBox, type QueueBar } from "./DraftBox";
 import { Tip } from "@/components/Tip";
 import { Warn } from "@/components/Warn";
 
@@ -21,7 +21,7 @@ type Lead = typeof schema.lead.$inferSelect;
 const PREFERS = { text: "Text", voice: "Voice notes", call: "Calls" } as const;
 
 /** When to write next, why, and one message to check and send. */
-export function NextMessage({ lead, panel, tz, autoDraft = false, send = null }: { lead: Lead; panel: Panel; tz: string; autoDraft?: boolean; send?: SendInfo | null }) {
+export function NextMessage({ lead, panel, tz, autoDraft = false, send = null, queue = null }: { lead: Lead; panel: Panel; tz: string; autoDraft?: boolean; send?: SendInfo | null; queue?: QueueBar | null }) {
   // The send queue keeps its own fold state: folding this box on a lead page must not hide the queue's main content.
   const { draft, task, profile, facts } = panel;
   const when = task?.dueAt.toLocaleString("en-GB", { timeZone: tz, weekday: "short", day: "numeric", month: "short", hour: "numeric", minute: "2-digit", hour12: true });
@@ -35,8 +35,11 @@ export function NextMessage({ lead, panel, tz, autoDraft = false, send = null }:
       {panel.today && (panel.today.count >= panel.today.limit
         ? <Warn why="Messaging many new people in one day can get your WhatsApp number reported.">Daily limit reached ({panel.today.count} of {panel.today.limit}). Leave this one for tomorrow.</Warn>
         : <p className="sub">New people messaged today: {panel.today.count} of {panel.today.limit}</p>)}
-      {panel.stop > 0 ? <Warn why={<>Another message could get your number reported. If they answer the call, log the result. If they wrote to you, add it under Conversation. Otherwise close the lead.</>}>No reply after {panel.stop} messages. Call instead.</Warn>
-      : <DraftBox key={draft?.id ?? "none"} leadId={lead.id} name={lead.name} recent={panel.recent} digits={normalizePhone(lead.phoneRaw)} canDraft={!profile.handoff} autoDraft={autoDraft} send={send}
+      {panel.stop > 0 ? <>
+        <Warn why={<>Another message could get your number reported. If they answer the call, log the result. If they wrote to you, press They replied. Otherwise close the lead.</>}>No reply after {panel.stop} messages. Call instead.</Warn>
+        {queue && <div className="acts sendq-bar"><span className="sendq-pos" aria-label={`Lead ${queue.pos} of ${queue.total}`}>{queue.pos}/{queue.total}</span><Link className="chip primary" href={queue.skipHref}>Next lead</Link></div>}
+      </>
+      : <DraftBox key={draft?.id ?? "none"} leadId={lead.id} name={lead.name} recent={panel.recent} digits={normalizePhone(lead.phoneRaw)} canDraft={!profile.handoff} autoDraft={autoDraft} send={send} queue={queue}
         draft={draft && { id: draft.id, text: draft.text, angle: draft.angle && ANGLE_LABEL[draft.angle as Angle], voice: draft.voice, needsAnswer: draft.needsAnswer }} />}
       {facts.live === 0 && <p className="sub">{facts.total ? "No confirmed offer fact fits this lead, so messages will not mention terms." : "There are no offer facts yet, so messages will not mention terms."} <Link href="/settings/offer">Open offer facts</Link></p>}
     </section>

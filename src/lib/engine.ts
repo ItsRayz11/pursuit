@@ -1,4 +1,5 @@
 import "server-only";
+import { createHash } from "node:crypto";
 import { nearlySame } from "@/lib/followup/similar";
 import { and, count, eq, gt, isNull, max, sql } from "drizzle-orm";
 import { formatInTimeZone } from "date-fns-tz";
@@ -682,6 +683,47 @@ export async function recordSent(ctx: Ctx, i: { leadId: string; requestId: strin
     await saveLead(tx, ctx, lead, upd, now);
     await log(tx, ctx, lead, { type: "contacted", summary: `WhatsApp message sent: ${text}`, key, channel: "whatsapp" });
     return { duplicate: false as const, nextAt: upd.nextFollowUpAt as Date };
+  });
+}
+
+/**
+ * "They replied", logged by hand because Pursuit cannot see WhatsApp: Now becomes Your turn, the follow-up that waited for an answer
+ * is done, the unanswered count starts again, and the next contact is planned soon. Their words, when pasted, are kept as a checked
+ * conversation so the next draft answers them; a draft written before the reply is replaced.
+ */
+export async function recordReply(ctx: Ctx, i: { leadId: string; requestId: string; at: Date; text?: string | null }) {
+  return dbTx.transaction(async (tx) => {
+    const lead = await loadLead(tx, ctx, i.leadId);
+    const key = `reply:${i.requestId}`;
+    if (await seen(tx, lead.id, key)) return { duplicate: true as const };
+    if (lead.kind !== "client" || !(await cardFlowOf(tx, ctx.workspaceId))) throw new EngineError("Turn on activation milestones in Settings to log replies.");
+    const now = new Date();
+    // Never in the future, and at most 90 days back (an imported lead can have replied before it reached Pursuit).
+    const floor = now.getTime() - 90 * 86_400_000;
+    const at = new Date(Math.min(now.getTime(), Math.max(floor, Number.isNaN(i.at.getTime()) ? now.getTime() : i.at.getTime())));
+    const said = i.text?.replace(/\r\n/g, "\n").trim().slice(0, 4000) ?? "";
+
+    const waited = await pendingTask(tx, lead.id);
+    if (waited) await tx.update(T).set({ status: "completed", channel: "whatsapp", completedAt: now, completedBy: ctx.userId, updatedAt: now }).where(eq(T.id, waited.id));
+    const { upd } = await moveJourney(tx, ctx, lead, { now: lead.nowState === "your_turn" && !lead.closedAt ? undefined : "your_turn" }, now);
+    if (!lead.lastReplyAt || at > lead.lastReplyAt) upd.lastReplyAt = at;
+    // Not lastContactedAt: that is our side, and the send queue puts people who wrote after it first.
+    if (!lead.firstContactedAt) upd.firstContactedAt = at;
+    if (said) {
+      const text = `Lead: ${said}`;
+      const textHash = createHash("sha256").update(text.replace(/\s+/g, " ")).digest("hex");
+      await tx.insert(C).values({ workspaceId: ctx.workspaceId, leadId: lead.id, text, textHash, status: "confirmed", createdBy: ctx.userId, confirmedAt: now, confirmedBy: ctx.userId })
+        .onConflictDoUpdate({ target: [C.leadId, C.textHash], set: { status: "confirmed", confirmedAt: now, confirmedBy: ctx.userId } });
+    }
+    await tx.update(M).set({ status: "replaced" }).where(and(eq(M.leadId, lead.id), eq(M.status, "draft")));
+    const profile = { ...profileOf(lead), wait: null, promised: null };
+    Object.assign(upd, await planCard(tx, ctx, lead, {
+      now, s: await settingsOf(tx, ctx), nowState: "your_turn", profile, open: await pendingTask(tx, lead.id),
+      lastReplyAt: upd.lastReplyAt ?? lead.lastReplyAt, anchor: lead.firstContactedAt ?? at,
+    }));
+    await saveLead(tx, ctx, lead, upd, now);
+    await log(tx, ctx, lead, { type: "contacted", summary: said ? `They replied on WhatsApp: ${said.slice(0, 300)}` : "They replied on WhatsApp", key, channel: "whatsapp", data: { replyAt: at.toISOString() } });
+    return { duplicate: false as const };
   });
 }
 
