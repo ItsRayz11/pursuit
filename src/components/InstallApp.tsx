@@ -5,17 +5,20 @@ import { Check, Download, Share, X } from "lucide-react";
 type Prompt = Event & { prompt(): Promise<void>; userChoice: Promise<{ outcome: "accepted" | "dismissed" }> };
 const EVENT = "pursuit-install";
 let deferred: Prompt | null = null;
+// Set when the browser reports the app was installed from this tab: the tab itself stays a browser tab, not the app.
+let added = false;
 
 // Chrome fires this once, early, often before any component mounts, so it is caught when this module loads.
 if (typeof window !== "undefined") {
   window.addEventListener("beforeinstallprompt", (e) => { e.preventDefault(); deferred = e as Prompt; window.dispatchEvent(new Event(EVENT)); });
-  window.addEventListener("appinstalled", () => { deferred = null; window.dispatchEvent(new Event(EVENT)); });
+  window.addEventListener("appinstalled", () => { deferred = null; added = true; window.dispatchEvent(new Event(EVENT)); });
 }
 
-type State = "installed" | "prompt" | "ios" | "menu";
+type State = "installed" | "added" | "prompt" | "ios" | "menu";
 const read = (): State => {
   const standalone = window.matchMedia?.("(display-mode: standalone)").matches || (navigator as { standalone?: boolean }).standalone === true;
   if (standalone) return "installed";
+  if (added) return "added";
   if (deferred) return "prompt";
   // iPhone and iPad have no install prompt: Safari's Share menu adds it. iPadOS reports itself as a Mac with touch.
   const ios = /iPhone|iPad|iPod/.test(navigator.userAgent) || (navigator.platform === "MacIntel" && navigator.maxTouchPoints > 1);
@@ -49,6 +52,8 @@ const device = (): Device => {
   return /Android/i.test(navigator.userAgent) ? "android" : window.matchMedia?.("(pointer: coarse)").matches ? "android" : "desktop";
 };
 const useDevice = () => useSyncExternalStore(sub, device, () => "desktop" as Device);
+const noSub = () => () => {};
+const origin = () => window.location.origin;
 
 /** A QR code of this site's address, drawn here: the address is never sent anywhere to make it. */
 function Qr({ url }: { url: string }) {
@@ -71,11 +76,22 @@ const AndroidSteps = () => <>In Chrome, tap <b>⋮</b> (top right), then <b>Inst
 export function MobileApp() {
   const s = useInstall();
   const d = useDevice();
-  const url = useSyncExternalStore(() => () => {}, () => window.location.origin, () => "");
-  const [copied, setCopied] = useState(false);
-  const copy = () => navigator.clipboard?.writeText(url).then(() => { setCopied(true); setTimeout(() => setCopied(false), 2000); }, () => {});
+  const url = useSyncExternalStore(noSub, origin, () => "");
+  const host = url.replace(/^https?:\/\//, "");
+  const [copied, setCopied] = useState<"" | "ok" | "fail">("");
+  useEffect(() => {
+    if (!copied) return;
+    const t = setTimeout(() => setCopied(""), 2500);
+    return () => clearTimeout(t);
+  }, [copied]);
+  // The clipboard needs a secure page (https or localhost); elsewhere say so instead of doing nothing.
+  const copy = () => {
+    if (!navigator.clipboard) { setCopied("fail"); return; }
+    navigator.clipboard.writeText(url).then(() => setCopied("ok"), () => setCopied("fail"));
+  };
 
   if (s === "installed") return <p className="sub app-ok"><Check size={16} aria-hidden /> You are using the Pursuit app on this device.</p>;
+  if (s === "added") return <p className="sub app-ok" role="status"><Check size={16} aria-hidden /> Pursuit is installed on this device. Open it from your home screen or app list.</p>;
   return (
     <div className="app-get">
       <p className="sub">Pursuit installs from the browser: no app store needed. It opens full screen from your home screen, like any app.</p>
@@ -90,7 +106,7 @@ export function MobileApp() {
           <div>
             <b>On your phone</b>
             <ol>
-              <li>Scan this code with the camera, or open <button type="button" className="linkish" onClick={copy}>{copied ? "Link copied" : url.replace(/^https?:\/\//, "")}</button>.</li>
+              <li>Scan this code with the camera, or open <button type="button" className="linkish" onClick={copy} aria-label={`Copy link ${host}`} title="Copy link">{host}</button>{copied && <span className="sub" role="status"> {copied === "ok" ? "Link copied." : "Copy did not work: type the address instead."}</span>}</li>
               <li>Sign in.</li>
               <li><b>Android:</b> <AndroidSteps /></li>
               <li><b>iPhone:</b> <IosSteps /></li>

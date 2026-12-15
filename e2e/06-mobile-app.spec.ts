@@ -8,6 +8,9 @@ test("Settings has a Mobile app tile with a QR code and phone steps on a compute
   await expect(page.getByAltText(/QR code for http/)).toBeVisible();
   await expect(page.getByText("Install app", { exact: false }).first()).toBeVisible();
   await expect(page.getByText("Add to Home Screen").first()).toBeVisible();
+  await page.context().grantPermissions(["clipboard-read", "clipboard-write"]);
+  await page.getByRole("button", { name: /Copy link/ }).click();
+  await expect(page.getByRole("status").filter({ hasText: "Link copied." })).toBeVisible();
   await page.screenshot({ path: "test-results/screens/mobile-app-1440.png", fullPage: true });
 });
 
