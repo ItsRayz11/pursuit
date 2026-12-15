@@ -5,8 +5,10 @@ Pursuit reads only the text of WhatsApp chats. This script turns the voice notes
 ## One-time setup
 
 ```powershell
-pip install --user faster-whisper
+pip install --user faster-whisper "av==16.1.0"
 ```
+
+PyAV is pinned because PyAV 19 breaks faster-whisper 1.2.1's audio decoding (tested 2026-12-15). A later faster-whisper may lift this.
 
 The first run downloads the speech model from Hugging Face: about 0.5 GB for `small`, about 1.5 GB for `medium`. After that it works offline.
 
