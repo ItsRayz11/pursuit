@@ -15,6 +15,8 @@ import { canManage, canWrite, type Ctx } from "@/lib/session";
 import { workspaceSettings } from "@/lib/workspace-settings";
 import { ANGLE_NUMBERS, pickAngle, type Angle } from "./angles";
 import { parseChat, transcript, type ParsedChat } from "./chat";
+import { isExport, matchLead, newestPart, type Match } from "./chatimport";
+import { replyPairs } from "./examples";
 import { checkDraft, tidy } from "./check";
 import { factLine, factsFor, type Fact } from "./facts";
 import { draftPrompt, parseDraft, parseReading, readPrompt, type ChatProfile, type Reading } from "./prompts";
@@ -60,6 +62,91 @@ export async function saveConversation(c: Ctx, leadId: string, raw: string): Pro
   }
   const note = await readConversation(c, l, row.id, text);
   return { id: row.id, note };
+}
+
+const hashOf = (text: string) => createHash("sha256").update(text.replace(/\s+/g, " ")).digest("hex");
+
+/** First and last dated message, and how our side answered, kept with the text so drafts need not parse every chat again. */
+function stamped(p: ParsedChat) {
+  const dated = p.messages.flatMap((m) => (m.at ? [m.at] : []));
+  const pairs = replyPairs(p);
+  return { firstAt: dated[0] ?? null, lastAt: dated.at(-1) ?? null, pairs: pairs.length ? pairs : null };
+}
+
+/* ---------------- chats exported from WhatsApp ---------------- */
+
+export const MAX_IMPORT = 25;
+export type ImportFile = { fileName: string; text: string };
+export type ImportRow = {
+  fileName: string; leadId: string | null; leadName: string | null; how: Match["how"]; candidates: { id: string; name: string }[];
+  messages: number; firstAt: Date | null; lastAt: Date | null; problem: string | null;
+};
+const NOT_EXPORT = "Not a WhatsApp chat export";
+const prepared = (raw: string) => newestPart(raw.replace(/\r\n/g, "\n").trim(), MAX_TEXT).text;
+
+/** Which lead each file belongs to. Reads only: nothing is saved and no AI is asked. */
+export async function previewImport(c: Ctx, files: ImportFile[]): Promise<ImportRow[]> {
+  if (files.length > MAX_IMPORT) throw new EngineError(`Import at most ${MAX_IMPORT} chats at a time.`);
+  if (!canWrite(c)) throw new EngineError("You cannot edit leads.");
+  const [leads, names] = await Promise.all([
+    db.select({ id: L.id, name: L.name, phoneNorm: L.phoneNorm, phoneRaw: L.phoneRaw }).from(L).where(and(scopeAny(c), eq(L.kind, "client"))),
+    team(c),
+  ]);
+  const now = new Date();
+  return Promise.all(files.map(async (f): Promise<ImportRow> => {
+    const empty = { leadId: null, leadName: null, how: null, candidates: [], messages: 0, firstAt: null, lastAt: null };
+    if (!isExport(f.text)) return { fileName: f.fileName, ...empty, problem: NOT_EXPORT };
+    const m = matchLead(f, leads, names);
+    const lead = leads.find((l) => l.id === m.leadId);
+    const text = prepared(f.text);
+    const p = parseChat(text, { leadName: lead?.name ?? "", leadPhone: lead?.phoneRaw ?? null, myNames: names, tz: c.tz, now });
+    const st = stamped(p);
+    const seen = lead && (await db.select({ id: C.id }).from(C).where(and(eq(C.leadId, lead.id), eq(C.textHash, hashOf(text)))).limit(1)).length;
+    const problem = m.group ? "Group chat" : !lead ? "Pick a lead" : seen ? "Already imported" : null;
+    return { fileName: f.fileName, leadId: lead?.id ?? null, leadName: lead?.name ?? null, how: m.how, candidates: m.candidates, messages: p.messages.length, firstAt: st.firstAt, lastAt: st.lastAt, problem };
+  }));
+}
+
+/**
+ * Saves each chat on its lead as an imported conversation. No AI is asked and the lead's stage stays as it is; only the dates of
+ * first contact and last reply move, and only forward. A newer export of the same chat replaces the older one.
+ */
+export async function saveImport(c: Ctx, items: (ImportFile & { leadId: string })[]): Promise<{ saved: number; replaced: number; skipped: { fileName: string; reason: string }[] }> {
+  if (items.length > MAX_IMPORT) throw new EngineError(`Import at most ${MAX_IMPORT} chats at a time.`);
+  const names = await team(c);
+  const now = new Date();
+  let saved = 0, replaced = 0;
+  const skipped: { fileName: string; reason: string }[] = [];
+  for (const it of items) {
+    let l: LeadRow;
+    try { l = await workable(c, it.leadId); } catch (e) {
+      if (e instanceof EngineError) { skipped.push({ fileName: it.fileName, reason: e.message }); continue; }
+      throw e;
+    }
+    if (!isExport(it.text)) { skipped.push({ fileName: it.fileName, reason: NOT_EXPORT }); continue; }
+    const text = prepared(it.text);
+    const p = readText(l, names, text, c.tz, now);
+    const st = stamped(p);
+    const textHash = hashOf(text);
+    const first = p.messages.find((m) => m.who === "me" && m.at)?.at ?? null;
+    const reply = p.messages.findLast((m) => m.who === "lead" && m.at)?.at ?? null;
+    const r = await dbTx.transaction(async (tx) => {
+      await tx.select({ id: L.id }).from(L).where(eq(L.id, l.id)).for("update");
+      if ((await tx.select({ id: C.id }).from(C).where(and(eq(C.leadId, l.id), eq(C.textHash, textHash))).limit(1)).length) return "seen" as const;
+      const gone = st.lastAt
+        ? await tx.delete(C).where(and(eq(C.leadId, l.id), eq(C.source, "export"), sql`${C.lastAt} <= ${st.lastAt.toISOString()}::timestamptz`)).returning({ id: C.id })
+        : [];
+      await tx.insert(C).values({ workspaceId: c.workspaceId, leadId: l.id, text, textHash, ...st, source: "export", status: "imported", createdBy: c.userId });
+      if (first || reply) await tx.update(L).set({
+        ...(first ? { firstContactedAt: sql`least(${L.firstContactedAt}, ${first.toISOString()}::timestamptz)` } : {}),
+        ...(reply ? { lastReplyAt: sql`greatest(${L.lastReplyAt}, ${reply.toISOString()}::timestamptz)` } : {}),
+      }).where(eq(L.id, l.id));
+      return gone.length;
+    });
+    if (r === "seen") skipped.push({ fileName: it.fileName, reason: "Already imported" });
+    else { saved++; replaced += r; }
+  }
+  return { saved, replaced, skipped };
 }
 
 /** Returns a message when nothing could be read; the conversation stays saved either way. */

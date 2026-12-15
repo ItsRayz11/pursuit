@@ -15,7 +15,11 @@ export const leadConversation = pgTable("lead_conversation", {
   text: text("text").notNull(),
   textHash: text("text_hash").notNull(), // the same paste twice is one conversation
   reading: jsonb("reading"), // what the AI proposed (lib/followup/prompts Reading), or null when nothing read it
-  status: text("status").notNull().default("new"), // new | confirmed
+  status: text("status").notNull().default("new"), // new | confirmed | imported (an exported chat: context for drafts, changes nothing on the lead's stage)
+  source: text("source").notNull().default("paste"), // paste | export (a file from WhatsApp's own Export chat)
+  firstAt: ts("first_at"), // first and last dated message, when the text has dates
+  lastAt: ts("last_at"),
+  pairs: jsonb("pairs"), // lib/followup/examples Pair[]: how our side answered, for drafts to other leads
   createdBy: text("created_by"),
   confirmedAt: ts("confirmed_at"),
   confirmedBy: text("confirmed_by"),

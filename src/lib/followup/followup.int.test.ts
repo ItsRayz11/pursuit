@@ -347,4 +347,74 @@ d("follow-up messages (database)", () => {
       expect(m).toBeGreaterThanOrEqual(7 * 60); expect(m).toBeLessThan(22 * 60);
     }
   });
+  /* ---------------- chat exports ---------------- */
+
+  let phoneSeq = 0;
+  const imk = async (o: Partial<typeof schema.lead.$inferInsert> = {}) => {
+    const n = `92300${String(Date.now() % 1e5).padStart(5, "0")}${phoneSeq++ % 10}`.slice(0, 12);
+    return { id: await mk({ phoneRaw: n, phoneNorm: n, ...o }), phone: n };
+  };
+  const ago = (n: number) => new Date(Date.now() - n * DAY).toLocaleDateString("en-GB", { timeZone: "Asia/Karachi" });
+  const exp = (n: number[], who = "Imran Example") => n.map((d, i) => `${ago(d)}, ${10 + i}:00 - ${i % 2 ? "Sana Seller" : who}: ${i % 2 ? "ji fee 5 dollar hai" : "card ki fee kitni hai"}`).join("\n");
+
+  it("imports: preview matches by phone, rejects what is not an export, and caps a batch", async () => {
+    const { id, phone } = await imk();
+    const rows = await svc.previewImport(ctx, [
+      { fileName: `WhatsApp Chat with +${phone}.txt`, text: exp([5, 5]) },
+      { fileName: "notes.txt", text: "hello\nworld" },
+    ]);
+    expect(rows[0]).toMatchObject({ leadId: id, how: "phone", messages: 2, problem: null });
+    expect(rows[1].problem).toBe("Not a WhatsApp chat export");
+    await expect(svc.previewImport(ctx, Array.from({ length: 26 }, () => ({ fileName: "a.txt", text: "x" })))).rejects.toThrow(/at most 25/);
+    expect(ai.asked).toHaveLength(0);
+  });
+
+  it("imports: saves an imported chat once, with reply pairs, and no AI call", async () => {
+    const { id } = await imk();
+    const r = await svc.saveImport(ctx, [{ fileName: "_chat.txt", text: exp([6, 6]), leadId: id }]);
+    expect(r).toEqual({ saved: 1, replaced: 0, skipped: [] });
+    const [row] = await db.select().from(schema.leadConversation).where(orm.eq(schema.leadConversation.leadId, id));
+    expect(row).toMatchObject({ status: "imported", source: "export" });
+    expect((row.pairs as unknown[]).length).toBeGreaterThan(0);
+    expect((await svc.saveImport(ctx, [{ fileName: "_chat.txt", text: exp([6, 6]), leadId: id }])).skipped).toEqual([{ fileName: "_chat.txt", reason: "Already imported" }]);
+    expect(ai.asked).toHaveLength(0);
+  });
+
+  it("imports: a longer export of the same chat replaces the older one", async () => {
+    const { id } = await imk();
+    await svc.saveImport(ctx, [{ fileName: "_chat.txt", text: exp([9, 9]), leadId: id }]);
+    expect(await svc.saveImport(ctx, [{ fileName: "_chat.txt", text: exp([9, 9, 3, 3]), leadId: id }])).toEqual({ saved: 1, replaced: 1, skipped: [] });
+    expect(await db.select().from(schema.leadConversation).where(orm.eq(schema.leadConversation.leadId, id))).toHaveLength(1);
+  });
+
+  it("imports: the last reply only moves forward", async () => {
+    const { id } = await imk({ lastReplyAt: new Date(Date.now() - 4 * DAY) });
+    await svc.saveImport(ctx, [{ fileName: "_chat.txt", text: exp([2, 2]), leadId: id }]);
+    expect(days((await get(id)).lastReplyAt)).toBe(-2);
+    const { id: b } = await imk({ lastReplyAt: new Date(Date.now() - DAY) });
+    await svc.saveImport(ctx, [{ fileName: "_chat.txt", text: exp([8, 8]), leadId: b }]);
+    expect(days((await get(b)).lastReplyAt)).toBe(-1);
+    expect((await get(b)).firstContactedAt).not.toBeNull();
+  });
+
+  it("imports: a short date like 11/12/26 is read as the recent day", async () => {
+    let n = 1;
+    const dd = (k: number) => new Date(Date.now() - k * DAY);
+    const dm = (d: Date) => formatInTimeZone(d, "Asia/Karachi", "d/M").split("/").map(Number);
+    while (n < 40 && !(dm(dd(n))[0] <= 12 && dm(dd(n))[0] !== dm(dd(n))[1])) n++;
+    const short = formatInTimeZone(dd(n), "Asia/Karachi", "dd/MM/yy");
+    const { id } = await imk();
+    await svc.saveImport(ctx, [{ fileName: "_chat.txt", text: `${short}, 10:00 - Imran Example: salam\n${short}, 11:00 - Sana Seller: ji`, leadId: id }]);
+    const [row] = await db.select().from(schema.leadConversation).where(orm.eq(schema.leadConversation.leadId, id));
+    expect(Math.abs(row.lastAt!.getTime() - dd(n).getTime())).toBeLessThan(1.1 * DAY);
+  });
+
+  it("imports: a lead someone else owns is skipped, the rest are saved", async () => {
+    const { id: mine } = await imk();
+    const { id: theirs } = await imk({ ownerId: null });
+    const bd = { ...ctx, role: "bd" as const };
+    const r = await svc.saveImport(bd, [{ fileName: "a.txt", text: exp([3, 3]), leadId: theirs }, { fileName: "b.txt", text: exp([3, 3]), leadId: mine }]);
+    expect(r.saved).toBe(1);
+    expect(r.skipped).toEqual([{ fileName: "a.txt", reason: "You cannot edit this lead." }]);
+  });
 });

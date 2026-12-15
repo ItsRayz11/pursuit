@@ -71,6 +71,13 @@
       "when": 1797330424990,
       "tag": "0009_amazing_shinko_yamashiro",
       "breakpoints": true
+    },
+    {
+      "idx": 10,
+      "version": "7",
+      "when": 1797346524512,
+      "tag": "0010_left_guardsmen",
+      "breakpoints": true
     }
   ]
 }
