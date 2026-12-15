@@ -23,7 +23,7 @@ const DATE = String.raw`(\d{1,4})[/.-](\d{1,2})[/.-](\d{2,4})`;
 const EXPORT = new RegExp(`^\\[?${DATE},?\\s+${TIME}\\]?\\s*(?:-\\s*)?(.*)$`, "i"); // 11/12/2026, 3:45 PM - Name: text   [11/12/2026, 15:45:10] Name: text
 const COPIED = new RegExp(`^\\[${TIME},\\s*${DATE}\\]\\s*(.*)$`, "i"); // [3:45 PM, 12/11/2026] Name: text
 const SENDER = /^([^:]{1,60}):\s?([\s\S]*)$/;
-const MEDIA = /^<?(media|audio|image|video|sticker|document) omitted>?$|^\S+\.(opus|ogg|m4a|mp3|jpg|jpeg|png|mp4|pdf)\s*\(file attached\)$/i;
+const MEDIA = /^<?(media|audio|image|video|sticker|document) omitted>?$|^\S+\.(opus|ogg|m4a|mp3|jpg|jpeg|png|mp4|pdf)\s*\(file attached\)$|^<attached: [^>]+>$/i;
 
 type Opts = { leadName: string; leadPhone: string | null; myNames: string[]; tz: string; now: Date };
 type Head = { a: number; b: number; y: number; h: number; m: number; rest: string };
@@ -58,6 +58,17 @@ function dayFirst(heads: Head[], o: Opts): boolean {
 function toDate(x: Head, dmy: boolean, tz: string): Date {
   const p = (n: number) => String(n).padStart(2, "0");
   return fromZonedTime(`${x.y}-${p(dmy ? x.b : x.a)}-${p(dmy ? x.a : x.b)}T${p(x.h)}:${p(x.m)}:00`, tz);
+}
+
+/** The sender of every dated line, in order. Lines without a date or a sender are left out. */
+export function datedSenders(raw: string): string[] {
+  const out: string[] = [];
+  for (const line of raw.replace(/[\u200e\u200f\u202a-\u202e\u2066-\u2069]/g, "").split(/\r?\n/)) {
+    const h = head(line);
+    const s = h?.rest.match(SENDER);
+    if (s) out.push(s[1].trim());
+  }
+  return out;
 }
 
 export function parseChat(raw: string, o: Opts): ParsedChat {
