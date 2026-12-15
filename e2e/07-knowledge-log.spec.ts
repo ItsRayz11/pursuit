@@ -4,9 +4,9 @@ test.use({ storageState: "e2e/.owner.json" });
 
 test("Settings: the knowledge base takes a text entry and lists it", async ({ page }) => {
   await page.goto("/settings#knowledge");
-  await expect(page.getByRole("heading", { name: "Knowledge" })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "Knowledge", exact: true })).toBeVisible();
   await page.getByRole("button", { name: "Text entry" }).click();
-  await page.getByLabel("Title").last().fill("About Olivia Agency");
+  await page.getByLabel("Title", { exact: true }).filter({ visible: true }).fill("About Olivia Agency");
   await page.getByLabel("Text", { exact: true }).fill("We run community and KOL campaigns for crypto exchanges. Prices start at $2,000 a month.");
   await page.getByRole("button", { name: "Add text" }).click();
   await expect(page.locator(".kb-list")).toContainText("About Olivia Agency");
@@ -49,7 +49,8 @@ test("Log result: a custom result can be added, used and removed", async ({ page
 test("AI draft opens in place on the lead and asks for a key when there is none", async ({ page }) => {
   await page.goto("/leads");
   await page.getByRole("link", { name: /Kamran Custom/ }).first().click();
-  await page.getByRole("button", { name: "AI draft" }).first().click();
+  // The lead opens in a pop-up over the list; the list row has its own "AI draft for …" button underneath it.
+  await page.getByRole("dialog", { name: "Lead details" }).getByRole("button", { name: "AI draft", exact: true }).click();
   const sheet = page.getByRole("dialog", { name: /AI draft/ });
   await expect(sheet.getByRole("radiogroup", { name: "Channel" })).toBeVisible();
   await sheet.getByRole("button", { name: "Write draft" }).click();

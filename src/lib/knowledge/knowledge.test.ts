@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { isPrivateIp, safeFetchText } from "./safe-fetch";
-import { textFromFile, textFromHtml } from "./extract";
+import JSZip from "jszip";
+import { checkZipSize, textFromFile, textFromHtml, tidy } from "./extract";
 
 describe("isPrivateIp", () => {
   it.each(["127.0.0.1", "10.1.2.3", "172.16.0.1", "172.31.255.255", "192.168.1.1", "169.254.169.254", "0.0.0.0", "100.64.0.1", "::1", "fd00::1", "fe80::1", "::ffff:127.0.0.1", "::ffff:7f00:1", "::127.0.0.1", "64:ff9b::a9fe:a9fe", "2002:7f00:1::", "0:0:0:0:0:ffff:10.0.0.1", "garbage"])("refuses %s", (ip) => {
@@ -30,6 +31,33 @@ describe("textFromHtml", () => {
     expect(r.text).toContain("We build cards");
     expect(r.text).toContain("Prices from $10 a month.");
     expect(r.text).not.toMatch(/alert|Home About|2026/);
+  });
+
+  it("reads meta tags in either attribute order and og:title when there is no <title>", () => {
+    const r = textFromHtml(`<meta content="Cards for teams" name="description"><meta property="og:title" content="Acme"><p>Body</p>`);
+    expect(r.title).toBe("Acme");
+    expect(r.text).toContain("Cards for teams");
+  });
+
+  it("stays fast on pages built to make patterns backtrack", () => {
+    const n = 200_000;
+    const pages = ["<script".repeat(n), "<meta".repeat(n) + ">", "<nav x".repeat(n), "<".repeat(n * 5), "&" + "a".repeat(n * 5), `<meta ${"a".repeat(n * 5)}>`, `x\n\n${"\u00a0".repeat(n * 5)}y`];
+    const t = performance.now();
+    for (const p of pages) textFromHtml(p);
+    tidy(pages[6]);
+    expect(performance.now() - t).toBeLessThan(2000);
+  });
+});
+
+describe("checkZipSize", () => {
+  it("passes a normal file and stops one that unzips past the limit", async () => {
+    const zip = (n: number) => new JSZip().file("word/document.xml", "a".repeat(n)).generateAsync({ type: "uint8array", compression: "DEFLATE" });
+    expect(() => checkZipSize(Buffer.from([1, 2, 3]))).toThrow(/could not be read/);
+    const small = await zip(10_000);
+    expect(() => checkZipSize(small, 1_000_000)).not.toThrow();
+    const bomb = await zip(5_000_000);
+    expect(bomb.length).toBeLessThan(20_000);
+    expect(() => checkZipSize(bomb, 1_000_000)).toThrow(/too much/);
   });
 });
 
