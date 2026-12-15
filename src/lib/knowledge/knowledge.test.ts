@@ -59,6 +59,29 @@ describe("checkZipSize", () => {
     expect(bomb.length).toBeLessThan(20_000);
     expect(() => checkZipSize(bomb, 1_000_000)).toThrow(/too much/);
   });
+
+  it("does not trust the entry count or offsets the file declares", async () => {
+    const z = new JSZip().file("a.xml", "small").file("b.xml", "b".repeat(5_000_000));
+    const real = await z.generateAsync({ type: "uint8array", compression: "DEFLATE" });
+    const eocd = real.length - 22;
+    const lying = Buffer.from(real);
+    lying.writeUInt16LE(1, eocd + 8); lying.writeUInt16LE(1, eocd + 10); // claims one entry, holds two
+    expect(() => checkZipSize(lying, 1_000_000)).toThrow(); // every real record is read, so the big one is still caught
+    expect(() => checkZipSize(lying, 10_000_000)).toThrow(/could not be read/); // and the wrong count alone is refused
+    const shifted = Buffer.concat([Buffer.alloc(64), Buffer.from(real)]); // JSZip would shift its offsets to fit
+    expect(() => checkZipSize(shifted, 10_000_000)).toThrow(/could not be read/);
+    expect(() => checkZipSize(real, 10_000_000)).not.toThrow();
+    expect(() => checkZipSize(real, 1_000_000)).toThrow(/too much/);
+  });
+
+  it("still reads a real Word file end to end", async () => {
+    const docx = await new JSZip()
+      .file("[Content_Types].xml", `<?xml version="1.0"?><Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types"><Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/><Default Extension="xml" ContentType="application/xml"/><Override PartName="/word/document.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.document.main+xml"/></Types>`)
+      .file("_rels/.rels", `<?xml version="1.0"?><Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="r1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/officeDocument" Target="word/document.xml"/></Relationships>`)
+      .file("word/document.xml", `<?xml version="1.0"?><w:document xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main"><w:body><w:p><w:r><w:t>We sell cards.</w:t></w:r></w:p></w:body></w:document>`)
+      .generateAsync({ type: "uint8array", compression: "DEFLATE" });
+    expect(await textFromFile("pitch.docx", docx)).toBe("We sell cards.");
+  });
 });
 
 describe("textFromFile", () => {

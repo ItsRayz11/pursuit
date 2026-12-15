@@ -26,12 +26,15 @@ export function checkZipSize(b: Uint8Array, limit = MAX_UNZIPPED_BYTES): void {
   let eocd = -1;
   for (let i = b.length - 22; i >= Math.max(0, b.length - 22 - 0xffff); i--) if (u32(b, i) === 0x06054b50) { eocd = i; break; }
   if (eocd < 0) throw bad();
-  const count = u16(b, eocd + 10);
-  let p = u32(b, eocd + 16);
-  if (count > 2000) throw big();
-  let left = limit;
-  for (let n = 0; n < count; n++) {
-    if (p + 46 > b.length || u32(b, p) !== 0x02014b50) throw bad();
+  // Nothing the file declares is trusted alone. The directory must end exactly where the end record starts (JSZip, which mammoth
+  // uses, quietly shifts every offset when it does not), and every record found is checked, whatever count the file claims.
+  const count = u16(b, eocd + 10), size = u32(b, eocd + 12), dir = u32(b, eocd + 16);
+  if (u16(b, eocd + 4) !== 0 || u16(b, eocd + 6) !== 0 || u16(b, eocd + 8) !== count) throw bad(); // split archives
+  if (dir + size !== eocd) throw bad();
+  let p = dir, n = 0, left = limit;
+  for (; p < eocd; n++) {
+    if (n >= 2000) throw big();
+    if (p + 46 > eocd || u32(b, p) !== 0x02014b50) throw bad();
     const method = u16(b, p + 10), csize = u32(b, p + 20), usize = u32(b, p + 24), local = u32(b, p + 42);
     p += 46 + u16(b, p + 28) + u16(b, p + 30) + u16(b, p + 32);
     if (csize === 0xffffffff || usize === 0xffffffff) throw big(); // ZIP64: never needed by a real CV or deck
@@ -47,6 +50,7 @@ export function checkZipSize(b: Uint8Array, limit = MAX_UNZIPPED_BYTES): void {
     left -= produced;
     if (left < 0) throw big();
   }
+  if (p !== eocd || n !== count) throw bad();
 }
 
 /** Plain text from an uploaded file. Throws a message fit to show the person when the file cannot be read. */
