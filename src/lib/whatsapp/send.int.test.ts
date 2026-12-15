@@ -36,7 +36,7 @@ d("WhatsApp sending (database)", () => {
     inbox = await import("./inbox");
     const { encryptSecret } = await import("@/lib/crypto");
     await db.insert(schema.user).values({ id: uid, name: "Sana", email: `${uid}@test.local` });
-    const [w] = await db.insert(schema.workspace).values({ name: "WS", ownerUserId: uid, timezone: "Asia/Karachi", settings: { milestones: true, waDailyCap: 3 } }).returning();
+    const [w] = await db.insert(schema.workspace).values({ name: "WS", ownerUserId: uid, timezone: "Asia/Karachi", settings: { milestones: true, waSendFromPursuit: true, waDailyCap: 3 } }).returning();
     const [m] = await db.insert(schema.workspaceMember).values({ workspaceId: w.id, userId: uid, role: "bd", displayName: "Sana Seller" }).returning();
     const [o] = await db.insert(schema.workspaceMember).values({ workspaceId: w.id, userId: uid + "x", role: "bd", displayName: "Other" }).returning().catch(async () => {
       await db.insert(schema.user).values({ id: uid + "x", name: "O", email: `${uid}x@test.local` });
@@ -138,7 +138,7 @@ d("WhatsApp sending (database)", () => {
     await wrote(l, "hi");
     const [{ n: used }] = await db.select({ n: orm.sql<number>`count(*)::int` }).from(schema.waMessage).where(orm.and(orm.eq(schema.waMessage.source, "pursuit"), orm.eq(schema.waMessage.workspaceId, ctx.workspaceId)));
     const room = 4;
-    await db.update(schema.workspace).set({ settings: { milestones: true, waDailyCap: used + room } }).where(orm.eq(schema.workspace.id, ctx.workspaceId));
+    await db.update(schema.workspace).set({ settings: { milestones: true, waSendFromPursuit: true, waDailyCap: used + room } }).where(orm.eq(schema.workspace.id, ctx.workspaceId));
     meta = () => ({ status: 400, body: { error: { code: 131026, message: "x" } } });
     await expect(send.sendFromPursuit(ctx, { leadId: l.id, text: "fails" })).rejects.toThrow(/could not deliver/);
     meta = () => ({ status: 200, body: { messages: [{ id: `wamid.race.${Math.random()}` }] } });
@@ -179,7 +179,7 @@ d("WhatsApp sending (database)", () => {
   it("a send Meta later reports failed alerts the sender; a timeout keeps its place and says check first", async () => {
     const l = await mk();
     await wrote(l, "hi");
-    await db.update(schema.workspace).set({ settings: { milestones: true, waDailyCap: 1000 } }).where(orm.eq(schema.workspace.id, ctx.workspaceId));
+    await db.update(schema.workspace).set({ settings: { milestones: true, waSendFromPursuit: true, waDailyCap: 1000 } }).where(orm.eq(schema.workspace.id, ctx.workspaceId));
     const { id } = await send.sendFromPursuit(ctx, { leadId: l.id, text: "will fail later" });
     await inbox.handleEvents([{ kind: "status", phoneNumberId: pid, waId: id, status: "failed", error: "Message undeliverable" }]);
     const alerts = await db.select().from(schema.notification).where(orm.and(orm.eq(schema.notification.leadId, l.id), orm.eq(schema.notification.kind, "whatsapp")));
@@ -195,5 +195,14 @@ d("WhatsApp sending (database)", () => {
     const bad = { kind: "in", phoneNumberId: pid, peer: a.phoneNorm!, waId: `wamid.bad.${Math.random()}`, at: new Date("invalid"), type: "text", text: "x" } as const;
     await expect(inbox.handleEvents([bad, { kind: "in", phoneNumberId: pid, peer: b.phoneNorm!, waId: `wamid.ok.${Math.random()}`, at: new Date(), type: "text", text: "ok" }])).rejects.toThrow(/1 of 2/);
     expect(await db.select().from(schema.waMessage).where(orm.eq(schema.waMessage.leadId, b.id))).toHaveLength(1);
+  });
+
+  it("is off unless an admin turns it on: no Send now, and the server refuses", async () => {
+    const l = await mk();
+    await wrote(l, "hi");
+    await db.update(schema.workspace).set({ settings: { milestones: true } }).where(orm.eq(schema.workspace.id, ctx.workspaceId));
+    expect(await send.sendInfo(ctx, l)).toBeNull();
+    await expect(send.sendFromPursuit(ctx, { leadId: l.id, text: "x" })).rejects.toThrow(/Sending from Pursuit is off/);
+    expect(calls).toHaveLength(0);
   });
 });

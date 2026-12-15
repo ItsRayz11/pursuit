@@ -5,9 +5,9 @@ import { Fold } from "@/components/Fold";
 import { ActionForm, Submit } from "@/components/ActionForm";
 import { CopyButton } from "@/components/CopyButton";
 import { Tip } from "@/components/Tip";
-import { connectWhatsAppAction, disconnectWhatsAppAction, refreshTemplatesAction, waCapAction } from "./whatsapp-actions";
+import { connectWhatsAppAction, disconnectWhatsAppAction, refreshTemplatesAction, waCapAction, waSendAction } from "./whatsapp-actions";
 import { workspaceSettings } from "@/lib/workspace-settings";
-import { DEFAULT_DAILY_CAP } from "@/lib/whatsapp/send";
+import { DEFAULT_DAILY_CAP, sendingOn } from "@/lib/whatsapp/send";
 import { MetaSignup } from "./MetaSignup";
 
 const appUrl = () => (process.env.BETTER_AUTH_URL || "https://pursuit-orcin.vercel.app").replace(/\/$/, "");
@@ -23,7 +23,9 @@ export async function WhatsAppSection({ c }: { c: Ctx }) {
       .where(and(eq(schema.workspaceMember.workspaceId, c.workspaceId), eq(schema.workspaceMember.active, true))) : [],
   ]);
   const live = numbers.filter((r) => r.n.status === "connected");
-  const capSet = Number((await workspaceSettings(c.workspaceId)).waDailyCap);
+  const ws = await workspaceSettings(c.workspaceId);
+  const paid = sendingOn(ws);
+  const capSet = Number(ws.waDailyCap);
   const cap = Number.isFinite(capSet) && capSet >= 0 ? capSet : DEFAULT_DAILY_CAP;
   const ready = Boolean(process.env.WHATSAPP_APP_SECRET && process.env.WHATSAPP_VERIFY_TOKEN);
   const hook = `${appUrl()}/api/whatsapp/webhook`;
@@ -40,7 +42,7 @@ export async function WhatsAppSection({ c }: { c: Ctx }) {
             <b>{n.display ?? `Number ID ${n.phoneNumberId}`}</b>
             <span className="sub">{who ?? "Removed teammate"}</span>
             <span className={`pill ${n.status === "connected" ? "ok" : "mute"}`}>{n.status === "connected" ? "Connected" : "Disconnected"}</span>
-            {n.status === "connected" && (c.role === "admin" || c.role === "manager") && (
+            {paid && n.status === "connected" && (c.role === "admin" || c.role === "manager") && (
               <ActionForm action={refreshTemplatesAction}><input type="hidden" name="id" value={n.id} />
                 <Submit className="chip sm" pendingText="Checking">{Array.isArray(n.templates) ? `Templates: ${(n.templates as unknown[]).length}` : "Get templates"}</Submit></ActionForm>
             )}
@@ -50,6 +52,14 @@ export async function WhatsAppSection({ c }: { c: Ctx }) {
           </li>))}</ul>
       )}
       {admin && live.length > 0 && (
+        <ActionForm action={waSendAction} className="set-row">
+          <div>Send from Pursuit: {paid ? "On" : "Off"}<small>{paid
+            ? "Send now and templates go through Meta, which bills every message. Turn off to keep WhatsApp free."
+            : "Free: you send by hand with Open in WhatsApp. Replies still arrive here. Turning this on adds Send now, which Meta bills per message."}</small></div>
+          <div className="acts"><input type="hidden" name="on" value={paid ? "0" : "1"} /><Submit className="chip">{paid ? "Turn off" : "Turn on"}</Submit></div>
+        </ActionForm>
+      )}
+      {admin && paid && live.length > 0 && (
         <ActionForm action={waCapAction} className="set-row">
           <div>Messages from Pursuit, per person per day<small>Meta bills each message sent from Pursuit. Open in WhatsApp stays free and has no limit here.</small></div>
           <div className="acts"><input type="number" name="cap" aria-label="Daily limit" min={0} max={1000} defaultValue={cap} style={{ width: 90 }} /><Submit className="chip">Save</Submit></div>

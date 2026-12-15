@@ -14,6 +14,9 @@ export type WorkspaceSettings = {
   sheetsServiceAccount?: boolean;
   /** Messages one teammate may send from Pursuit through the WhatsApp API in a day (Meta bills each one). */
   waDailyCap?: number;
+  /** Sending through Meta from Pursuit ("Send now", templates). Off unless an admin turns it on: Meta bills every such message,
+   *  while Open in WhatsApp (sent by hand from the phone) and receiving messages cost nothing. */
+  waSendFromPursuit?: boolean;
   [k: string]: unknown;
 };
 

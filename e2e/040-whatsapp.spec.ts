@@ -53,6 +53,11 @@ test("an admin connects a number and a lead's WhatsApp reply shows on the lead",
 test("Send now goes from Pursuit inside the 24 hours, a template outside them", async ({ page, request }) => {
   const [{ ws, me }] = await q<{ ws: string; me: string }>(`select m.workspace_id ws, m.id me from workspace_member m join "user" u on u.id = m.user_id where u.email = $1`, [OWNER.email]);
   await page.goto("/settings#whatsapp");
+  // Off by default: free sending by hand only.
+  await expect(page.locator("#whatsapp").getByText("Send from Pursuit: Off")).toBeVisible();
+  await expect(page.locator("#whatsapp").getByRole("button", { name: "Get templates" })).toHaveCount(0);
+  await page.locator("#whatsapp").getByRole("button", { name: "Turn on" }).click();
+  await expect(page.locator("#whatsapp").getByText("Send from Pursuit: On")).toBeVisible();
   await page.locator("#whatsapp").getByRole("button", { name: "Get templates" }).click();
   await expect(page.getByText("1 approved template.")).toBeVisible();
 

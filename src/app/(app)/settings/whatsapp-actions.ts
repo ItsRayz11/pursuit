@@ -116,6 +116,18 @@ export async function disconnectWhatsAppAction(_p: Res, fd: FormData): Promise<R
   return { ok: true, message: "Disconnected." };
 }
 
+/** Turns paid sending through Meta on or off for the whole workspace. Off by default. */
+export async function waSendAction(_p: Res, fd: FormData): Promise<Res> {
+  const c = await requireCtx();
+  if (c.role !== "admin") return { error: "Only the workspace admin can change this." };
+  const on = fd.get("on") === "1";
+  await db.update(schema.workspace).set({ settings: sql`coalesce(${schema.workspace.settings}, '{}'::jsonb) || ${JSON.stringify({ waSendFromPursuit: on })}::jsonb` })
+    .where(eq(schema.workspace.id, c.workspaceId));
+  await db.insert(schema.auditLog).values({ workspaceId: c.workspaceId, actorId: c.userId, action: on ? "whatsapp.send_on" : "whatsapp.send_off", entity: "workspace", data: {} });
+  revalidatePath("/", "layout");
+  return { ok: true, message: on ? "Sending from Pursuit is on. Meta bills each message." : "Sending from Pursuit is off. Open in WhatsApp stays free." };
+}
+
 /** How many messages one teammate may send from Pursuit in a day. Meta bills each one, so this caps the bill. */
 export async function waCapAction(_p: Res, fd: FormData): Promise<Res> {
   const c = await requireCtx();

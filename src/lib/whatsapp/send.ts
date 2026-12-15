@@ -36,10 +36,13 @@ async function sentToday(c: Ctx, numberId: string) {
   return r?.n ?? 0;
 }
 
+/** Paid sending is off unless an admin switched it on. */
+export const sendingOn = (s: { waSendFromPursuit?: unknown }) => s.waSendFromPursuit === true;
 const capOf = async (c: Ctx) => { const v = Number((await workspaceSettings(c.workspaceId)).waDailyCap); return Number.isFinite(v) && v >= 0 ? Math.floor(v) : DEFAULT_DAILY_CAP; };
 
 /** Null when this person has no connected number with a token: the free "Open in WhatsApp" stays the only way. */
 export async function sendInfo(c: Ctx, lead: { id: string; name: string }): Promise<SendInfo | null> {
+  if (!sendingOn(await workspaceSettings(c.workspaceId))) return null;
   const n = await myNumber(c);
   if (!n) return null;
   const [last, used, cap] = await Promise.all([lastIn(lead.id, n.id), sentToday(c, n.id), capOf(c)]);
@@ -72,6 +75,7 @@ export async function sendFromPursuit(c: Ctx, i: { leadId: string; text?: string
   if (lead.closedAt || ["said_no", "not_a_fit"].includes(lead.nowState ?? "")) throw new EngineError("This lead is closed or said no. Nothing was sent.");
   if (lead.kind !== "client" || !isCardFlow(await workspaceSettings(c.workspaceId))) throw new EngineError("Turn on WhatsApp drafts and milestones in Settings first.");
   if (!lead.phoneNorm) throw new EngineError("This lead has no phone number.");
+  if (!sendingOn(await workspaceSettings(c.workspaceId))) throw new EngineError("Sending from Pursuit is off. Use Open in WhatsApp, which is free.");
   const n = await myNumber(c);
   if (!n) throw new EngineError("Your WhatsApp number is not connected. Use Open in WhatsApp instead.");
   const cap = await capOf(c);
