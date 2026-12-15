@@ -38,6 +38,6 @@ export async function knowledgeFor(workspaceId: string, o: { use: Exclude<Knowle
 }
 
 /** Page text is third-party data: it must not close or open the tags the prompts wrap data in. */
-export const fence = (s: string) => s.replace(/<\/?(knowledge|facts|conversation|notes|style|already_sent)\b/gi, (m) => m.replace("<", "‹"));
+export const fence = (s: string) => s.replace(/<\/?(knowledge|facts|conversation|notes|style|already_sent|examples)\b/gi, (m) => m.replace("<", "‹"));
 
 export const tabOfLead = (l: { connectionId: string | null; sheetGid: string | null }) => (l.connectionId && l.sheetGid ? `${l.connectionId}:${l.sheetGid}` : null);

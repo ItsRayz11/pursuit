@@ -5,7 +5,7 @@ import { z } from "zod";
 import { requireCtx } from "@/lib/session";
 import { EngineError, recordReply, recordSent } from "@/lib/engine";
 import { NOWS, STAGES } from "@/lib/journey";
-import { confirmConversation, deleteConversation, saveConversation, writeDraft } from "@/lib/followup/service";
+import { confirmConversation, deleteConversation, readImported, saveConversation, writeDraft } from "@/lib/followup/service";
 import { pushLeadNow } from "@/lib/sheetwrite";
 import { sendFromPursuit } from "@/lib/whatsapp/send";
 import { errLine } from "@/lib/log-error";
@@ -29,6 +29,15 @@ export async function addConversationAction(_p: R, fd: FormData): Promise<R> {
     const c = await requireCtx();
     const r = await saveConversation(c, p.data.leadId, p.data.text);
     return done(r.note ?? "Read. Check it below, then save it to the lead.");
+  } catch (e) { return fail(e); }
+}
+
+export async function readImportedAction(_p: R, fd: FormData): Promise<R> {
+  const p = z.object({ leadId: uuid, conversationId: uuid }).safeParse(obj(fd));
+  if (!p.success) return { error: "That chat is no longer here." };
+  try {
+    const note = await readImported(await requireCtx(), p.data.leadId, p.data.conversationId);
+    return done(note ?? "Read. Check it above, then save it to the lead.");
   } catch (e) { return fail(e); }
 }
 

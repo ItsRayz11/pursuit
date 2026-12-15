@@ -1,14 +1,14 @@
 import "server-only";
 import { knowledgeFor, tabOfLead } from "@/lib/knowledge";
 import { createHash } from "node:crypto";
-import { and, asc, desc, eq, gt, gte, isNull, ne, or, sql } from "drizzle-orm";
+import { and, asc, desc, eq, gt, gte, inArray, isNull, ne, or, sql } from "drizzle-orm";
 import { fromZonedTime } from "date-fns-tz";
 import { db, schema } from "@/db";
 import { dbTx } from "@/db/tx";
 import { generate, type GenerateErr } from "@/lib/ai";
 import { EngineError, applyConversation } from "@/lib/engine";
 import { isCardFlow } from "@/lib/journey-db";
-import { NOW_LABEL, STAGE_LABEL, type Now, type Stage } from "@/lib/journey";
+import { NOW_LABEL, STAGES, STAGE_LABEL, type Now, type Stage } from "@/lib/journey";
 import { scopeAny } from "@/lib/leads";
 import { dayKey, readSettings } from "@/lib/schedule";
 import { canManage, canWrite, type Ctx } from "@/lib/session";
@@ -16,7 +16,7 @@ import { workspaceSettings } from "@/lib/workspace-settings";
 import { ANGLE_NUMBERS, pickAngle, type Angle } from "./angles";
 import { parseChat, transcript, type ParsedChat } from "./chat";
 import { isExport, matchLead, newestPart, type Match } from "./chatimport";
-import { replyPairs } from "./examples";
+import { bestReplies, replyPairs, type Pair } from "./examples";
 import { checkDraft, tidy } from "./check";
 import { factLine, factsFor, type Fact } from "./facts";
 import { draftPrompt, parseDraft, parseReading, readPrompt, type ChatProfile, type Reading } from "./prompts";
@@ -60,8 +60,8 @@ export async function saveConversation(c: Ctx, leadId: string, raw: string): Pro
     if (old?.status === "new") return { id: old.id, note: "This text was already added. Check it below." };
     throw new EngineError("This conversation is already on the lead.");
   }
-  const note = await readConversation(c, l, row.id, text);
-  return { id: row.id, note };
+  const fail = await readConversation(c, l, row.id, text);
+  return { id: row.id, note: fail && `Saved. ${fail} ${fail.endsWith("could not be read.") ? "Fill in the form below yourself." : "You can fill in the form below yourself."}` };
 }
 
 const hashOf = (text: string) => createHash("sha256").update(text.replace(/\s+/g, " ")).digest("hex");
@@ -149,7 +149,7 @@ export async function saveImport(c: Ctx, items: (ImportFile & { leadId: string }
   return { saved, replaced, skipped };
 }
 
-/** Returns a message when nothing could be read; the conversation stays saved either way. */
+/** Returns why, when nothing could be read; the conversation stays saved either way. */
 async function readConversation(c: Ctx, l: LeadRow, id: string, text: string): Promise<string | null> {
   const now = new Date();
   const names = await team(c);
@@ -159,10 +159,23 @@ async function readConversation(c: Ctx, l: LeadRow, id: string, text: string): P
     stage: STAGE_LABEL[l.stage as Stage], now: NOW_LABEL[l.nowState as Now], lastFrom: p.lastFrom,
   });
   const r = await generate({ workspaceId: c.workspaceId, userId: c.userId, useCase: "chat_read", system: q.system, prompt: q.prompt, maxTokens: 4000 });
-  if (!r.ok) return `Saved. ${r.error} You can fill in the form below yourself.`;
+  if (!r.ok) return r.error;
   const reading = parseReading(r.text);
-  if (!reading) return "Saved. The answer could not be read, so fill in the form below yourself.";
+  if (!reading) return "The answer could not be read.";
   await db.update(C).set({ reading: named(reading, l) }).where(eq(C.id, id));
+  return null;
+}
+
+/** An imported chat, read by the AI like a pasted one, so the person can confirm what it means for the lead. One AI call, on a click. */
+export async function readImported(c: Ctx, leadId: string, id: string): Promise<string | null> {
+  const l = await workable(c, leadId);
+  const [row] = await db.update(C).set({ status: "new" }).where(and(eq(C.id, id), eq(C.leadId, l.id), eq(C.status, "imported"))).returning({ text: C.text });
+  if (!row) throw new EngineError("This chat was already read, or it is no longer here.");
+  const fail = await readConversation(c, l, id, row.text);
+  if (fail) {
+    await db.update(C).set({ status: "imported" }).where(eq(C.id, id));
+    throw new EngineError(`${fail} The chat stays imported, and drafts still use it.`);
+  }
   return null;
 }
 
@@ -201,7 +214,7 @@ async function contextOf(c: Ctx, l: LeadRow, now: Date) {
   const names = await team(c);
   const [facts, convs, sent, wa] = await Promise.all([
     liveFacts(c, profile.account, now),
-    db.select({ text: C.text }).from(C).where(and(eq(C.leadId, l.id), eq(C.status, "confirmed"))).orderBy(desc(C.createdAt)).limit(3),
+    db.select({ text: C.text }).from(C).where(and(eq(C.leadId, l.id), inArray(C.status, ["confirmed", "imported"]))).orderBy(desc(sql`coalesce(${C.lastAt}, ${C.createdAt})`)).limit(3),
     db.select().from(M).where(and(eq(M.leadId, l.id), eq(M.status, "sent"))).orderBy(desc(M.sentAt)).limit(12),
     db.select({ direction: schema.waMessage.direction, text: schema.waMessage.text, type: schema.waMessage.type, at: schema.waMessage.at })
       // Only messages Meta confirmed: a send still waiting or never confirmed may not have reached them.
@@ -232,6 +245,21 @@ async function ownVoice(c: Ctx, names: string[], leadId: string): Promise<string
   return rows.map((r) => redact(r.text, people(r, names)).slice(0, 300));
 }
 
+/** Stages from App installed on: leads whose conversations went well enough to learn from. */
+const WENT_WELL = STAGES.slice(STAGES.indexOf("app_installed"));
+
+/**
+ * How our side answered messages like `query` for other leads who went on to install the app, without anyone's details.
+ * Reads the pairs stored with each conversation, so no chat is parsed again here.
+ */
+async function pastReplies(c: Ctx, l: LeadRow, names: string[], query: string): Promise<Pair[]> {
+  const rows = await db.select({ pairs: C.pairs, name: L.name, company: L.company }).from(C).innerJoin(L, eq(L.id, C.leadId))
+    .where(and(scopeAny(c), ne(L.id, l.id), inArray(L.stage, WENT_WELL), inArray(C.status, ["confirmed", "imported"]), sql`${C.pairs} is not null`))
+    .orderBy(desc(sql`coalesce(${C.lastAt}, ${C.createdAt})`)).limit(40);
+  const all = rows.flatMap((r) => ((r.pairs ?? []) as Pair[]).map((p) => ({ lead: redact(p.lead, people(r, names)), us: redact(p.us, people(r, names)) })));
+  return bestReplies(all.reverse(), query, 4);
+}
+
 /**
  * Writes one draft and stores it as the lead's open draft. The code picks the angle; a draft that breaks a rule gets one more
  * try with the reasons, and is then refused rather than shown.
@@ -255,6 +283,8 @@ export async function writeDraft(c: Ctx, leadId: string): Promise<{ ok: true } |
   const services = (await workspaceSettings(c.workspaceId)).services;
   const samples = await ownVoice(c, x.names, l.id);
   const knowledge = await knowledgeFor(c.workspaceId, { use: "followup", tab: tabOfLead(l), budget: 5000 });
+  const lastAsk = x.said.split("\n").reverse().find((t) => /^(\[[^\]]*\] )?LEAD: /.test(t))?.replace(/^(\[[^\]]*\] )?LEAD: /, "") ?? "";
+  const examples = await pastReplies(c, l, x.names, lastAsk);
   const hide = (s: string) => redact(s, people(l, x.names));
   const profile: ChatProfile = { ...x.profile, summary: x.profile.summary && hide(x.profile.summary), objection: x.profile.objection && hide(x.profile.objection), currentCard: x.profile.currentCard && hide(x.profile.currentCard) };
 
@@ -264,7 +294,7 @@ export async function writeDraft(c: Ctx, leadId: string): Promise<{ ok: true } |
   for (let i = 0; i < 2 && (i === 0 || Date.now() - started < 25_000); i++) {
     const q = draftPrompt({
       angle, today, stage: STAGE_LABEL[l.stage as Stage], now: NOW_LABEL[l.nowState as Now], sells: Array.isArray(services) ? services.join(", ") : "", profile, facts: x.facts,
-      conversation: x.said, notes: x.notes, sent: x.sent.filter((m) => m.text).slice(-6).map((m) => hide(m.text).slice(0, 400)), samples, fix, knowledge,
+      conversation: x.said, notes: x.notes, sent: x.sent.filter((m) => m.text).slice(-6).map((m) => hide(m.text).slice(0, 400)), samples, fix, knowledge, examples,
     });
     const r = await generate({ workspaceId: c.workspaceId, userId: c.userId, useCase: "follow_up", system: q.system, prompt: q.prompt, maxTokens: 4000, creative: true });
     if (!r.ok) return r;

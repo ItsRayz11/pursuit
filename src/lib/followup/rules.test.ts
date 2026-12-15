@@ -209,3 +209,11 @@ describe("AI answers", () => {
     expect(q.system).toContain('Do not write "bhai"');
   });
 });
+
+describe("examples in the draft prompt", () => {
+  const base = { angle: "own_spend" as const, today: "2026-12-11", stage: "Talking", now: "Waiting", sells: "", profile: {}, facts: [], conversation: "", notes: "", sent: [], samples: [] };
+  it("shows how our side answered before, only when there are examples", () => {
+    expect(draftPrompt({ ...base, examples: [{ lead: "fee kitni hai", us: "5 dollar" }] }).prompt).toContain("<examples>\n- LEAD: fee kitni hai / US: 5 dollar\n</examples>");
+    expect(draftPrompt({ ...base, examples: [] }).prompt).not.toContain("<examples>");
+  });
+});

@@ -417,4 +417,38 @@ d("follow-up messages (database)", () => {
     expect(r.saved).toBe(1);
     expect(r.skipped).toEqual([{ fileName: "a.txt", reason: "You cannot edit this lead." }]);
   });
+  it("drafts read the lead's imported chat and how leads who installed the app were answered", async () => {
+    const { id: won } = await imk({ name: "Kamran Winner", stage: "app_installed" });
+    await svc.saveImport(ctx, [{ fileName: "_chat.txt", leadId: won, text: `${ago(9)}, 10:00 - Kamran Winner: card ki fee kitni hai bhai\n${ago(9)}, 10:30 - Sana Seller: Kamran ji fee 5 dollar hai, refund ho jati hai` }]);
+    const { id } = await imk({ name: "Zubair Newlead" });
+    await svc.saveImport(ctx, [{ fileName: "_chat.txt", leadId: id, text: `${ago(2)}, 10:00 - Sana Seller: Salam\n${ago(2)}, 11:00 - Zubair Newlead: card ki fee kya hai yaar` }]);
+    ai.answers = ['{"message":"[NAME], fee ki detail abhi bhej dete hain?"}'];
+    expect(await svc.writeDraft(ctx, id)).toEqual({ ok: true });
+    const q = ai.asked[0];
+    expect(q).toContain("<examples>");
+    expect(q).toContain("fee 5 dollar hai");
+    expect(q).toContain("card ki fee kya hai yaar");
+    for (const bad of ["Kamran", "Zubair", "Sana"]) expect(q).not.toContain(bad);
+  });
+
+  it("Read with AI turns an imported chat into one to check, with one AI call", async () => {
+    const { id } = await imk();
+    await svc.saveImport(ctx, [{ fileName: "_chat.txt", leadId: id, text: exp([4, 4]) }]);
+    const [row] = await db.select().from(schema.leadConversation).where(orm.eq(schema.leadConversation.leadId, id));
+    ai.answers = ['{"summary":"[NAME] asked about the fee","stage":"interested","now":"your_turn"}'];
+    expect(await svc.readImported(ctx, id, row.id)).toBeNull();
+    expect(ai.asked).toHaveLength(1);
+    const [after] = await db.select().from(schema.leadConversation).where(orm.eq(schema.leadConversation.id, row.id));
+    expect(after.status).toBe("new");
+    await expect(svc.readImported(ctx, id, row.id)).rejects.toThrow(/already/);
+  });
+
+  it("Read with AI without a working AI keeps the chat imported and says why", async () => {
+    const { id } = await imk();
+    await svc.saveImport(ctx, [{ fileName: "_chat.txt", leadId: id, text: exp([4, 4]) }]);
+    const [row] = await db.select().from(schema.leadConversation).where(orm.eq(schema.leadConversation.leadId, id));
+    await expect(svc.readImported(ctx, id, row.id)).rejects.toThrow(/No AI key/);
+    const [after] = await db.select().from(schema.leadConversation).where(orm.eq(schema.leadConversation.id, row.id));
+    expect(after.status).toBe("imported");
+  });
 });

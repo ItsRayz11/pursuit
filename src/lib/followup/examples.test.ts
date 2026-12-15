@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { parseChat } from "./chat";
-import { replyPairs } from "./examples";
+import { bestReplies, replyPairs } from "./examples";
 
 const o = { leadName: "Ali Raza", leadPhone: null, myNames: ["Sana Seller"], tz: "Asia/Karachi", now: new Date("2026-12-15T10:00:00Z") };
 const at = (d: number, h: number) => `${d}/12/26, ${h}:00 - `;
@@ -29,5 +29,22 @@ describe("replyPairs", () => {
     expect(r).toHaveLength(60);
     expect(r.at(-1)).toEqual({ lead: "q79", us: "a79" });
     expect(r[0]).toEqual({ lead: "q20", us: "a20" });
+  });
+});
+
+describe("bestReplies", () => {
+  const pairs = [
+    { lead: "app kahan se download karun", us: "play store se" },
+    { lead: "card ki fee kitni hai bhai", us: "fee 5 dollar hai, refund ho jati hai" },
+    { lead: "limit kitni hai monthly", us: "10k tak" },
+  ];
+  it("picks the pair about the same question", () => {
+    expect(bestReplies(pairs, "card ki fee kya hai", 1)).toEqual([pairs[1]]);
+  });
+  it("gives the newest when the question is too short", () => {
+    expect(bestReplies(pairs, "ok", 2)).toEqual([pairs[1], pairs[2]]);
+  });
+  it("leaves out pairs with nothing in common", () => {
+    expect(bestReplies(pairs, "payment kab tak aayegi wapis", 4)).toEqual([]);
   });
 });

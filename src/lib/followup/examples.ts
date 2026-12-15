@@ -29,3 +29,22 @@ export function replyPairs(p: ParsedChat): Pair[] {
   close();
   return out.slice(-MAX_PAIRS);
 }
+
+const words = (s: string) => new Set(s.toLowerCase().split(/[^\p{L}]+/u).filter((w) => w.length >= 3));
+
+/** The pairs whose lead message is most like `query` (shared words). A query of under three words gets the newest pairs instead. */
+export function bestReplies(pairs: Pair[], query: string, n = 4): Pair[] {
+  const q = words(query);
+  if (q.size < 3) return pairs.slice(-n);
+  return pairs
+    .map((p, i) => {
+      const w = words(p.lead);
+      let both = 0;
+      for (const x of w) if (q.has(x)) both++;
+      return { p, i, score: w.size ? (2 * both) / (w.size + q.size) : 0 };
+    })
+    .filter((x) => x.score > 0)
+    .sort((a, b) => b.score - a.score || b.i - a.i)
+    .slice(0, n)
+    .map((x) => x.p);
+}

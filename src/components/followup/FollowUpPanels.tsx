@@ -3,7 +3,7 @@ import { CollapseButton } from "@/components/CollapseButton";
 import type { SendInfo } from "@/lib/whatsapp/send";
 import { ActionForm, Submit } from "@/components/ActionForm";
 import { RescheduleButton } from "@/components/FollowUpActions";
-import { addConversationAction, confirmConversationAction, deleteConversationAction } from "@/app/(app)/leads/followup-actions";
+import { addConversationAction, confirmConversationAction, deleteConversationAction, readImportedAction } from "@/app/(app)/leads/followup-actions";
 import type { schema } from "@/db";
 import { ANGLE_LABEL, type Angle } from "@/lib/followup/angles";
 import { ACCOUNT_LABEL } from "@/lib/followup/facts";
@@ -102,7 +102,7 @@ const Remove = ({ leadId, id }: { leadId: string; id: string }) => (
 /** What the lead told us, and a place to add more. Nothing changes on the lead before the person checks it. */
 export function Conversations({ lead, panel, tz, write }: { lead: Lead; panel: Panel; tz: string; write: boolean }) {
   const { profile: p, conversations } = panel;
-  const open = conversations.filter((c) => c.status === "new"), saved = conversations.filter((c) => c.status === "confirmed");
+  const open = conversations.filter((c) => c.status === "new"), saved = conversations.filter((c) => c.status === "confirmed"), imported = conversations.filter((c) => c.status === "imported");
   const known = ([
     ["Holds them back", p.objection], ["Uses now", p.currentCard], ["Account", p.account && ACCOUNT_LABEL[p.account]], ["Prefers", p.prefers && PREFERS[p.prefers]], ["Language", p.language],
   ] as const).filter(([, v]) => v);
@@ -118,9 +118,20 @@ export function Conversations({ lead, panel, tz, write }: { lead: Lead; panel: P
           <input type="hidden" name="leadId" value={lead.id} />
           <label className="field"><span>Add a conversation</span>
             <textarea name="text" rows={4} required placeholder="Paste the WhatsApp chat, or write what was said on the call" /></label>
-          <p className="sub title-tip">Private details are removed first <Tip label="Privacy">Names we know, phone numbers, emails and wallet addresses are removed before the AI reads it. Nothing changes on the lead until you check the result.</Tip></p>
+          <p className="sub title-tip">Private details are removed first <Tip label="Privacy">Names we know, phone numbers, emails and wallet addresses are removed before the AI reads it. Nothing changes on the lead until you check the result.</Tip> · <Link href="/followups/import">Import WhatsApp chats</Link></p>
           <div><Submit className="chip primary" pendingText="Reading">Add</Submit></div>
         </ActionForm>
+      )}
+      {imported.length > 0 && (
+        <details className="reveal split"><summary className="title-tip">Imported chats ({imported.length}) <Tip>Exported from WhatsApp. Drafts already use them. Read with AI to update the stage and what is happening now.</Tip></summary>
+          <ul className="list chats">{imported.map((c) => (
+            <li key={c.id}><div><b>{c.firstAt && c.lastAt ? (fmt(c.firstAt) === fmt(c.lastAt) ? fmt(c.lastAt) : `${fmt(c.firstAt)} – ${fmt(c.lastAt)}`) : fmt(c.createdAt)}</b>
+              <details className="reveal"><summary>Show the text</summary><p className="prose chat">{c.text}</p></details></div>
+              {write && <div className="acts">
+                <ActionForm action={readImportedAction}><input type="hidden" name="leadId" value={lead.id} /><input type="hidden" name="conversationId" value={c.id} /><Submit className="chip" pendingText="Reading">Read with AI</Submit></ActionForm>
+                <Remove leadId={lead.id} id={c.id} /></div>}</li>
+          ))}</ul>
+        </details>
       )}
       {saved.length > 0 && (
         <details className="reveal split"><summary>Saved conversations ({saved.length})</summary>

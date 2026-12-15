@@ -44,5 +44,14 @@ test("imports WhatsApp chat exports onto the matching leads", async ({ page }) =
   await expect(page.getByRole("status")).toContainText("Saved 2");
   const saved = await q<{ n: number }>(`select count(*)::int n from lead_conversation where lead_id = any($1::uuid[]) and status = 'imported' and source = 'export'`, [ids]);
   expect(saved[0].n).toBe(2);
+
+  // On the lead: the imported chat is listed, and Read with AI (no key in this run) still leaves it to check by hand.
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await page.goto(`/leads/${ids[0]}`);
+  await page.locator("#conversations summary", { hasText: "Imported chats (1)" }).click();
+  if (shots) await page.locator("#conversations").screenshot({ path: `${shots}/lead-imported.png` });
+  await page.getByRole("button", { name: "Read with AI" }).click();
+  await expect(page.locator("#conversations").getByRole("alert")).toContainText("drafts still use it");
+  await expect(page.getByRole("heading", { name: "Check what this means" })).toHaveCount(0);
   await q(`delete from lead where id = any($1::uuid[])`, [ids]);
 });

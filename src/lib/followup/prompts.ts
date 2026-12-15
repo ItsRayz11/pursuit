@@ -1,6 +1,7 @@
 import { z } from "zod";
 import { NOWS, NOW_LABEL, STAGES, STAGE_LABEL, type Now, type Stage } from "@/lib/journey";
 import { ANGLE_BRIEF, type Angle } from "./angles";
+import type { Pair } from "./examples";
 
 /** What we remember about a lead from their conversations. Stored on the lead after a person confirms it. */
 export type ChatProfile = {
@@ -89,6 +90,8 @@ export type DraftContext = {
   fix?: string[];
   /** The workspace knowledge base for this lead's tab: background only, never a source of offer terms. */
   knowledge?: string;
+  /** How our side answered similar messages from leads who later installed the app, already without personal details. */
+  examples?: Pair[];
 };
 
 export function draftPrompt(c: DraftContext) {
@@ -124,7 +127,7 @@ ${c.facts.length ? c.facts.map((f) => `- ${f}`).join("\n") : "(no confirmed offe
 <conversation>
 ${c.conversation || "(none saved)"}
 </conversation>
-${c.notes ? `<notes>\n${c.notes}\n</notes>\n` : ""}${c.knowledge ? `Background about our side and the product. Use it to answer and stay accurate; offer terms still only from <facts>:\n<knowledge>\n${c.knowledge}\n</knowledge>\n` : ""}${c.sent.length ? `<already_sent>\n${c.sent.map((s) => `- ${s}`).join("\n")}\n</already_sent>\n` : ""}${c.samples.length ? `Messages this person wrote themselves. Match their tone, not their content:\n<style>\n${c.samples.map((s) => `- ${s}`).join("\n")}\n</style>\n` : ""}${c.fix?.length ? `Your last try was refused. Fix this:\n${c.fix.map((f) => `- ${f}`).join("\n")}\n` : ""}
+${c.notes ? `<notes>\n${c.notes}\n</notes>\n` : ""}${c.knowledge ? `Background about our side and the product. Use it to answer and stay accurate; offer terms still only from <facts>:\n<knowledge>\n${c.knowledge}\n</knowledge>\n` : ""}${c.sent.length ? `<already_sent>\n${c.sent.map((s) => `- ${s}`).join("\n")}\n</already_sent>\n` : ""}${c.samples.length ? `Messages this person wrote themselves. Match their tone, not their content:\n<style>\n${c.samples.map((s) => `- ${s}`).join("\n")}\n</style>\n` : ""}${c.examples?.length ? `How our side answered similar messages from leads who later installed the app. Learn the approach, never copy wording, names or numbers. Offer terms still only from <facts>:\n<examples>\n${c.examples.map((e) => `- LEAD: ${e.lead} / US: ${e.us}`).join("\n")}\n</examples>\n` : ""}${c.fix?.length ? `Your last try was refused. Fix this:\n${c.fix.map((f) => `- ${f}`).join("\n")}\n` : ""}
 Answer with one JSON object, nothing else:
 {"message": "the message", "voice": "the same point as a 10 second voice note script, at most 35 words, spoken style", "needs_answer": "a question from the lead that the facts cannot answer, in English" or null}`,
   };
