@@ -1,36 +1,64 @@
 import { ActionForm, Submit } from "@/components/ActionForm";
 import { ModelPicker } from "@/components/ModelPicker";
-import { Fold } from "@/components/Fold";
 import { encryptionReady, last4 } from "@/lib/crypto";
 import { SETTING_GROUPS, settingDef, settingSource, type SettingKey } from "@/lib/platform-config";
-import { ChevronDown } from "lucide-react";
+import { Bot, LogIn, Mail, MessageCircle, Rss, Sheet, Webhook } from "lucide-react";
+import { Tiles, type TileItem } from "@/components/Tiles";
+import { GenerateToken, PlatformAiRow, TestButton } from "./ConfigControls";
+import { DEFAULT_MODEL, KEY_URL, PLATFORM_KEY_ENV, PLATFORM_MODEL_ENV, PROVIDER_LABEL } from "@/lib/ai/providers";
+
+const AI_ORDER = ["anthropic", "openai", "google", "openrouter"] as const;
 import { saveSettingsAction } from "./actions";
 import { SecretField } from "./SecretField";
 import { Tip } from "@/components/Tip";
 
 const appUrl = () => (process.env.BETTER_AUTH_URL || "https://pursuit-orcin.vercel.app").replace(/\/$/, "");
 
-/** Setup steps for each group, folded so the panel shows one line per service until someone needs them. */
-function Help({ id }: { id: string }) {
-  return <details className="reveal"><summary>How to set up</summary><HelpBody id={id} /></details>;
-}
+const A = ({ href, children }: { href: string; children: React.ReactNode }) => <a href={href} target="_blank" rel="noreferrer">{children}</a>;
 
-/** Where to get each group's values, and anything the other service needs from us. */
+/** Where to get each group's values, and anything the other service needs from us, as short numbered steps. */
 function HelpBody({ id }: { id: string }) {
-  if (id === "email") return (
-    <p className="sub">Create an API key at <a href="https://resend.com/api-keys" target="_blank" rel="noreferrer">resend.com/api-keys</a> and verify your domain under <a href="https://resend.com/domains" target="_blank" rel="noreferrer">Domains</a>. The from address must use that domain. Saving sends a test email to you first. Once email is on, new accounts must confirm their address before signing in.</p>
-  );
-  if (id === "google") return (
-    <p className="sub">In <a href="https://console.cloud.google.com/apis/credentials" target="_blank" rel="noreferrer">Google Cloud credentials</a>, create an OAuth client ID (type: Web application) and add this authorised redirect URI: <code>{appUrl()}/api/auth/callback/google</code></p>
-  );
-  if (id === "sheets") return (
-    <p className="sub">In <a href="https://console.cloud.google.com/iam-admin/serviceaccounts" target="_blank" rel="noreferrer">Google Cloud service accounts</a>, create one, add a JSON key, and enable the Google Sheets API. You can paste the whole JSON file into the key box. Then share each sheet with the service account email.</p>
-  );
-  if (id === "ai") return (
-    <p className="sub">Get keys at <a href="https://console.anthropic.com/settings/keys" target="_blank" rel="noreferrer">Anthropic</a>, <a href="https://platform.openai.com/api-keys" target="_blank" rel="noreferrer">OpenAI</a>, <a href="https://aistudio.google.com/apikey" target="_blank" rel="noreferrer">Google AI Studio</a> or <a href="https://openrouter.ai/keys" target="_blank" rel="noreferrer">OpenRouter</a>. Saving tests each changed key with its model first. Leave a model blank for the default. These keys are spent by every workspace without its own key, so keep the daily limit low.</p>
-  );
-  if (id === "webhook") return <p className="sub">Each reminder is POSTed as JSON. With a secret, the body is signed with HMAC-SHA256 in the <code>x-leadflow-signature</code> header.</p>;
-  return <p className="sub">Without a key, that source is skipped. Telegram channels come in through the separate worker, not a key here.</p>;
+  const steps: Record<string, React.ReactNode[]> = {
+    email: [
+      <>Create an API key at <A href="https://resend.com/api-keys">resend.com/api-keys</A>.</>,
+      <>Verify your domain under <A href="https://resend.com/domains">Resend &gt; Domains</A>. The from address must use that domain.</>,
+      <>Save: a test email goes to you first. Once email is on, new accounts must confirm their address.</>,
+    ],
+    google: [
+      <>In <A href="https://console.cloud.google.com/apis/credentials">Google Cloud &gt; Credentials</A>, create an OAuth client ID (Web application).</>,
+      <>Add this authorised redirect URI: <code>{appUrl()}/api/auth/callback/google</code></>,
+      <>Paste the client ID and secret here and save.</>,
+    ],
+    sheets: [
+      <>In <A href="https://console.cloud.google.com/iam-admin/serviceaccounts">Google Cloud &gt; Service accounts</A>, create one and add a JSON key.</>,
+      <>Turn on the <A href="https://console.cloud.google.com/apis/library/sheets.googleapis.com">Google Sheets API</A> for the same project.</>,
+      <>Paste the whole JSON file into the key box (the email fills itself), then share each sheet with the service account email.</>,
+    ],
+    feeds: [
+      <><b>X hiring posts:</b> sign up at <A href="https://twitterapi.io">twitterapi.io</A> and copy the API key from its dashboard. It is paid per request; the feed asks at most once an hour.</>,
+      <><b>Jooble:</b> request a free key at <A href="https://jooble.org/api/about">jooble.org/api/about</A>. Its free key has a lifetime request cap, so each refresh and each Test uses one.</>,
+      <>Telegram channels and the public job boards need no key: they are always on.</>,
+    ],
+    webhook: [
+      <>Use it to get reminders outside Pursuit, for example on WhatsApp, email or a phone push. Pursuit POSTs each reminder as JSON to your address.</>,
+      <>Make the address with a no-code tool such as <A href="https://www.make.com">Make</A> (Custom webhook), <A href="https://n8n.io">n8n</A> (Webhook node), <A href="https://pipedream.com">Pipedream</A> or <A href="https://zapier.com">Zapier</A> (Webhooks, paid plans), and send the message on from there.</>,
+      <>Body: <code>{"{ id, kind, title, body, leadId, memberId, createdAt }"}</code>. With a secret, the body is signed with HMAC-SHA256 in the <code>x-leadflow-signature</code> header so your tool can check it came from Pursuit.</>,
+      <>Save, then Test: your endpoint receives a test reminder.</>,
+    ],
+    whatsapp: [
+      <>Open your app at <A href="https://developers.facebook.com/apps">developers.facebook.com/apps</A> &gt; App settings &gt; Basic: copy the App ID and the App secret (Show).</>,
+      <>Verify token: press Generate (or type any long random text) and save.</>,
+      <>In the Meta app: WhatsApp &gt; Configuration &gt; Webhook, set the callback URL to <code>{appUrl()}/api/whatsapp/webhook</code> and paste the same verify token. Subscribe to messages, smb_message_echoes, history and account_update.</>,
+      <>Optional, for the Connect with Meta button: Facebook Login for Business &gt; Configurations, copy the configuration ID.</>,
+      <>Receiving messages is free. Only sending from Pursuit is billed by Meta, and it is off unless a workspace turns it on.</>,
+    ],
+    ai: [
+      <>Get keys at <A href="https://console.anthropic.com/settings/keys">Anthropic</A>, <A href="https://platform.openai.com/api-keys">OpenAI</A>, <A href="https://aistudio.google.com/apikey">Google AI Studio</A> or <A href="https://openrouter.ai/keys">OpenRouter</A>.</>,
+      <>Each key is tested with its model before it is saved. Leave the model empty for the default.</>,
+      <>These keys are spent by every workspace without its own key, so keep the daily limit low.</>,
+    ],
+  };
+  return <ol className="cfg-steps">{(steps[id] ?? []).map((x, i) => <li key={i}>{x}</li>)}</ol>;
 }
 
 function Field({ k }: { k: SettingKey }) {
@@ -50,7 +78,9 @@ function Field({ k }: { k: SettingKey }) {
         ? <ModelPicker id={`f-${k}`} provider={d.modelOf} name={k} defaultValue={v} placeholder={d.placeholder} label={d.label} scope="platform"
             keyInputId={`f-${k.replace("_MODEL", "_API_KEY")}`} />
         : d.secret
-        ? <SecretField id={`f-${k}`} name={k} label={d.label} saved={src === "admin"} multiline={"multiline" in d && d.multiline}
+        ? k === "WHATSAPP_VERIFY_TOKEN" ? <span className="gen-row"><SecretField id={`f-${k}`} name={k} label={d.label} saved={src === "admin"}
+            placeholder={src ? `Saved, ends in ${last4(v)}. Leave blank to keep.` : ("placeholder" in d ? d.placeholder : undefined)} /><GenerateToken target={`f-${k}`} /></span>
+        : <SecretField id={`f-${k}`} name={k} label={d.label} saved={src === "admin"} multiline={"multiline" in d && d.multiline}
             placeholder={src ? `Saved, ends in ${last4(v)}. Leave blank to keep.` : ("placeholder" in d ? d.placeholder : undefined)} />
         : <input id={`f-${k}`} name={k} type="text" autoComplete="off" spellCheck={false} data-1p-ignore data-lpignore="true"
             defaultValue={v} placeholder={"placeholder" in d ? d.placeholder : undefined} />}
@@ -59,51 +89,81 @@ function Field({ k }: { k: SettingKey }) {
   );
 }
 
-/** One service, collapsed by default: the summary row shows its name and whether it is on. */
-function Card({ title, pill, children }: { title: string; pill: [string, string]; children: React.ReactNode }) {
-  return (
-    <details className="cfg-card">
-      <summary><h3>{title}</h3><span className={`pill ${pill[0]}`}>{pill[1]}</span><ChevronDown size={18} className="chev" aria-hidden /></summary>
-      <div className="cfg-body">{children}</div>
-    </details>
-  );
-}
-
 type Group = (typeof SETTING_GROUPS)[number];
 
-/** A group's pill: what its card shows, and what the "services on" count in the header uses. */
-function groupState(g: Group): [string, string] {
-  // Platform AI keys: count the keys only (models and the limit are optional extras).
-  const counted = (g.keys as readonly SettingKey[]).filter((k) => g.id !== "ai" || settingDef(k).secret);
+/** A group's state: what its box shows, and what the "services on" count in the header uses. */
+function groupState(g: Group): [TileItem["tone"], string] {
+  // Platform AI keys: count the keys only (models and the limit are optional extras). WhatsApp: the secret and token are what matter.
+  const counted = (g.keys as readonly SettingKey[]).filter((k) => (g.id !== "ai" || settingDef(k).secret) && (g.id !== "whatsapp" || settingDef(k).secret));
   const set = counted.filter((k) => settingSource(k)).length;
   if (set === 0) return ["mute", "Off"];
   if (g.id === "feeds" || g.id === "ai") return ["ok", `${set} of ${counted.length} on`];
   return set === counted.length ? ["ok", "On"] : ["warn", "Incomplete"];
 }
 
+const ICON: Record<string, React.ReactNode> = {
+  email: <Mail size={17} />, google: <LogIn size={17} />, sheets: <Sheet size={17} />, feeds: <Rss size={17} />, webhook: <Webhook size={17} />,
+  whatsapp: <MessageCircle size={17} />, ai: <Bot size={17} />,
+};
+const TEST_NOTE: Record<string, string> = {
+  feeds: "Runs one search per saved key (Jooble's free key counts it).", email: "Sends a test email to you.", webhook: "Sends a test reminder to your address.",
+};
+const val = (k: SettingKey) => process.env[k]?.trim() ?? "";
+
 export function SettingsPanel() {
   const ready = encryptionReady();
   const on = SETTING_GROUPS.filter((g) => groupState(g)[0] === "ok").length;
+  const items: TileItem[] = SETTING_GROUPS.map((g) => {
+    const [tone, text] = groupState(g);
+    const anySaved = (g.keys as readonly SettingKey[]).some((k) => settingSource(k));
+    const test = anySaved && <TestButton group={g.id} note={TEST_NOTE[g.id]} />;
+    if (g.id === "ai") {
+      return { id: `cfg-${g.id}`, title: g.title, meta: text, tone, icon: ICON[g.id], content: (
+        <>
+          <p className="cfg-what">{g.what}</p>
+          <HelpBody id="ai" />
+          <div className="key-list">
+            {AI_ORDER.map((p) => {
+              const kName = PLATFORM_KEY_ENV[p] as SettingKey, mName = PLATFORM_MODEL_ENV[p] as SettingKey;
+              return <PlatformAiRow key={p} provider={p} label={PROVIDER_LABEL[p]} source={settingSource(kName)} last4={last4(val(kName))}
+                model={val(mName) || null} defaultModel={DEFAULT_MODEL[p]} keyUrl={KEY_URL[p]} />;
+            })}
+          </div>
+          {ready && (
+            <ActionForm action={saveSettingsAction} className="set-row">
+              <input type="hidden" name="group" value="ai" /><input type="hidden" name="only" value="PLATFORM_AI_DAILY_LIMIT" />
+              <div>Shared requests per workspace per day<small>How many AI requests a workspace without its own key may make on these keys each day.</small></div>
+              <div className="acts">
+                <input type="number" name="PLATFORM_AI_DAILY_LIMIT" min={0} max={99999} defaultValue={val("PLATFORM_AI_DAILY_LIMIT")} placeholder="20" aria-label="Daily limit" style={{ width: 90 }}
+                  disabled={settingSource("PLATFORM_AI_DAILY_LIMIT") === "host"} />
+                <Submit className="chip">Save</Submit>{test}
+              </div>
+            </ActionForm>
+          )}
+        </>
+      ) };
+    }
+    return { id: `cfg-${g.id}`, title: g.title, meta: text, tone, icon: ICON[g.id], content: (
+      <>
+        <p className="cfg-what">{g.what}</p>
+        <HelpBody id={g.id} />
+        <ActionForm action={saveSettingsAction} className="cfg-form">
+          <input type="hidden" name="group" value={g.id} />
+          <div className="cfg-fields">{g.keys.map((k) => <Field key={k} k={k} />)}</div>
+          <div className="acts">
+            {ready && g.keys.some((k) => settingSource(k) !== "host") && <Submit className="btn" pendingText={g.id === "email" || g.id === "sheets" || g.id === "whatsapp" ? "Checking..." : "Saving..."}>Save</Submit>}
+            {test}
+          </div>
+        </ActionForm>
+      </>
+    ) };
+  });
   return (
-    <Fold id="config" title="Configuration" meta={`${on} of ${SETTING_GROUPS.length} services on`} open>
-      <p className="sub title-tip">Stored encrypted <Tip>Values are encrypted in the database. A variable set on the host (Vercel) always wins.</Tip></p>
+    <section className="panel glass" id="config">
+      <div className="panel-head"><h2>Configuration</h2>
+        <span className="fold-meta title-tip">{on} of {SETTING_GROUPS.length} services on · stored encrypted <Tip>Values are encrypted in the database. A variable set on the host (Vercel) always wins and can only be changed there.</Tip></span></div>
       {!ready && <p className="note-warn">TOKEN_ENCRYPTION_KEY is not set on the server, so settings cannot be saved here. Set it in the host&apos;s environment first.</p>}
-      <div className="cfg-grid">
-        {SETTING_GROUPS.map((g) => {
-          const state = groupState(g);
-          return (
-            <Card key={g.id} title={g.title} pill={state}>
-              <p className="cfg-what">{g.what}</p>
-              <ActionForm action={saveSettingsAction} className="cfg-form">
-                <input type="hidden" name="group" value={g.id} />
-                {g.keys.map((k) => <Field key={k} k={k} />)}
-                <Help id={g.id} />
-                {ready && g.keys.some((k) => settingSource(k) !== "host") && <div><Submit className="btn" pendingText={g.id === "email" || g.id === "sheets" ? "Testing..." : "Saving..."}>Save</Submit></div>}
-              </ActionForm>
-            </Card>
-          );
-        })}
-      </div>
-    </Fold>
+      <Tiles id="admin-config" label="Services" items={items} />
+    </section>
   );
 }

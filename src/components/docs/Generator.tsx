@@ -7,11 +7,12 @@ import { TONES } from "@/lib/career/prompts";
 import { PROMPT_TEMPLATES, usableInWriter } from "@/lib/career/templates";
 import { AtsView } from "./AtsView";
 import { DocTools } from "./DocTools";
+import { OUTREACH_CHANNELS, OUTREACH_LABEL, type OutreachChannel } from "@/lib/workspace-settings-shared";
 
 type Target = { title: string; company: string; hasDescription: boolean } | null;
 
 /** Apply kit (CV, cover letter, ATS check) for Work mode, or an outreach draft for a client lead. */
-export function Generator({ mode, jobId, leadId, target, template = "" }: { mode: "career" | "outreach"; jobId: string; leadId: string; target: Target; template?: string }) {
+export function Generator({ mode, jobId, leadId, target, template = "", defaultChannel }: { mode: "career" | "outreach"; jobId: string; leadId: string; target: Target; template?: string; defaultChannel?: OutreachChannel }) {
   const [pending, start] = useTransition();
   const [res, setRes] = useState<GenResult | null>(null);
   const [tab, setTab] = useState(0);
@@ -41,7 +42,7 @@ export function Generator({ mode, jobId, leadId, target, template = "" }: { mode
             <input type="hidden" name="kind" value="outreach" />
             {target && <p className="sub">To {target.company}{target.title ? `, about: ${target.title}` : ""}</p>}
             <label className="field"><span>Channel</span>
-              <select name="channel" defaultValue="email"><option value="email">Email</option><option value="linkedin">LinkedIn</option><option value="telegram">Telegram</option><option value="x">X (Twitter)</option></select>
+              <select name="channel" defaultValue={defaultChannel ?? "email"}>{OUTREACH_CHANNELS.map((ch) => <option key={ch} value={ch}>{OUTREACH_LABEL[ch]}</option>)}</select>
             </label>
           </>
         ) : (

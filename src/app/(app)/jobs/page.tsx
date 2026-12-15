@@ -10,32 +10,47 @@ import { SaveButton } from "@/components/SaveButton";
 import { saveJobAction } from "./actions";
 import { requestNow } from "@/lib/time";
 import { jobSnippet, shortLocation } from "@/lib/signals/normalize";
+import { rolePrefsOf, workspaceSettings } from "@/lib/workspace-settings";
+import { cleanRolePrefs, roleRegex, roleWords } from "@/lib/roles";
+import { RoleFilter } from "@/components/RolePicker";
 
 export const dynamic = "force-dynamic";
 export const metadata: Metadata = { title: "Jobs" };
 
 const one = (v: string | string[] | undefined) => (Array.isArray(v) ? v[0] : v) ?? "";
+const all = (v: string | string[] | undefined) => (Array.isArray(v) ? v : v ? [v] : []);
 const cap = (s: string) => s.charAt(0).toUpperCase() + s.slice(1);
 
 export default async function JobsPage({ searchParams }: { searchParams: Promise<Record<string, string | string[] | undefined>> }) {
   const c = await requireCtx();
   const sp = await searchParams;
-  const f = { q: one(sp.q), sector: one(sp.sector), work: one(sp.work), source: one(sp.source), days: Number(one(sp.days)) || 30, page: Number(one(sp.page)) || 1 };
+  const myRoles = rolePrefsOf(await workspaceSettings(c.workspaceId), c.memberId);
+  const hasSaved = myRoles.roles.length + myRoles.custom.length > 0;
+  // Same rule as Discover: the roles in the address, else this person's saved roles.
+  const useSaved = !("role" in sp) && !("words" in sp) && one(sp.all) !== "1";
+  const picked = useSaved ? myRoles : cleanRolePrefs({ roles: all(sp.role), custom: one(sp.words) });
+  const roleRe = roleRegex(roleWords(picked));
+  const f = { q: one(sp.q), sector: one(sp.sector), work: one(sp.work), source: one(sp.source), days: Number(one(sp.days)) || 30, page: Number(one(sp.page)) || 1, roleRe };
   const [res, sources] = await Promise.all([searchJobs(f), jobSources()]);
   const saved = await savedSignalIds(c.workspaceId, "application", res.rows.map((r) => r.id));
   const now = requestNow();
-  const params = { q: f.q, sector: f.sector, work: f.work, source: f.source, days: f.days !== 30 ? String(f.days) : undefined };
+  const params = {
+    q: f.q, sector: f.sector, work: f.work, source: f.source, days: f.days !== 30 ? String(f.days) : undefined,
+    ...(useSaved ? {} : picked.roles.length + picked.custom.length ? { role: picked.roles, words: picked.custom.join(", ") } : { all: "1" }),
+  };
 
   return (
     <>
       <header className="top">
-        <div><h1>Jobs</h1><p>{res.total.toLocaleString("en-US")} posts · last {f.days} days</p></div>
+        <div><h1>Jobs</h1><p>{res.total.toLocaleString("en-US")} posts · last {f.days} days{useSaved && hasSaved ? " · your saved roles" : ""}
+          {useSaved && hasSaved && <> · <Link href="/jobs?all=1">show every role</Link></>}</p></div>
         <Link className="chip" href="/applications/new">Track a job from elsewhere</Link>
       </header>
 
       <section className="panel glass">
-        <form className="jobfilters" action="/jobs" role="search">
+        <form className="jobfilters jobs-filters" action="/jobs" role="search">
           <label className="field grow"><span>Role, skill or company</span><input type="search" name="q" defaultValue={f.q} placeholder="Solidity, community manager, Coinbase" /></label>
+          <RoleFilter selected={picked.roles} words={picked.custom.join(", ")} saved={hasSaved} />
           <label className="field"><span>Field</span>
             <select name="sector" defaultValue={f.sector}><option value="">Any</option>{SECTORS.map((s) => <option key={s} value={s}>{cap(s)}</option>)}</select>
           </label>
@@ -46,7 +61,7 @@ export default async function JobsPage({ searchParams }: { searchParams: Promise
             <select name="source" defaultValue={f.source}><option value="">All sources</option>{sources.map((s) => <option key={s}>{s}</option>)}</select>
           </label>
           <label className="field"><span>Posted within</span>
-            <select name="days" defaultValue={String(f.days)}><option value="3">3 days</option><option value="7">7 days</option><option value="30">30 days</option><option value="90">90 days</option></select>
+            <select name="days" defaultValue={String(f.days)}><option value="3">3 days</option><option value="7">7 days</option><option value="30">30 days</option><option value="90">90 days</option><option value="180">6 months</option><option value="365">12 months</option></select>
           </label>
           <button className="btn">Search</button>
         </form>
@@ -54,7 +69,7 @@ export default async function JobsPage({ searchParams }: { searchParams: Promise
 
       {res.rows.length === 0 ? (
         <section className="panel glass empty">
-          {f.q || f.sector || f.work || f.source ? <>No posts match these filters. <Link href="/jobs">Clear filters</Link></> : "No posts yet. Check back soon."}
+          {f.q || f.sector || f.work || f.source || roleRe ? <>No posts match these filters. <Link href="/jobs">Clear filters</Link></> : "No posts yet. Check back soon."}
         </section>
       ) : (
         <ul className="joblist">

@@ -14,6 +14,7 @@ import { cardDue, cardFlowOf, isCardFlow, recordJourney } from "@/lib/journey-db
 import { STAGE_LABEL, journeyFromSheet, isStop, rank, type Stage } from "@/lib/journey";
 import { sheetText, type Seen } from "@/lib/sheetlabels";
 import { SheetsAccessError, SheetsTransientError, listTabsApi, readTableApi, serviceAccountConfigured, spreadsheetTitleApi } from "@/lib/sheetsapi";
+import { leadDomain } from "@/lib/discovery/enrich";
 import { DEFAULT_COLUMN_MAP, decodeEntities, parseCsv, parseTabList, parseWorksheet, weakKeys, type ColumnMap, type ParsedRow } from "@/lib/sheetparse";
 
 const L = schema.lead;
@@ -28,10 +29,19 @@ export type SourceField = (typeof SOURCE_FIELDS)[number];
 export type Base = Record<SourceField, string | null>;
 
 /** Bump when the importer learns to read something new: every row is then read once more, and nothing else changes. */
-const HASH_VERSION = 4;
+const HASH_VERSION = 5;
 /** The card flow reads the same row differently, so switching it on reads every row once more. */
 const hashRow = (r: ParsedRow, cardFlow = false) =>
-  createHash("sha256").update(JSON.stringify([HASH_VERSION, r.name, r.phoneRaw, r.email, r.campaign, r.source, r.sheetStatus, r.ownerAlias, r.progress, ...(cardFlow ? ["card"] : [])])).digest("hex").slice(0, 32);
+  createHash("sha256").update(JSON.stringify([HASH_VERSION, r.name, r.phoneRaw, r.email, r.campaign, r.source, r.sheetStatus, r.ownerAlias, r.progress, r.company, r.website, ...(cardFlow ? ["card"] : [])])).digest("hex").slice(0, 32);
+/** Company, website and company domain from the sheet. They only fill empty fields: a value the team typed is never replaced. */
+const companyFields = (r: ParsedRow, have?: { company: string | null; website: string | null; companyDomain: string | null }) => {
+  const out: { company?: string; website?: string; companyDomain?: string } = {};
+  if (r.company && !have?.company) out.company = r.company;
+  if (r.website && !have?.website) out.website = r.website;
+  const domain = leadDomain(r.website, r.email);
+  if (domain && !have?.companyDomain) out.companyDomain = domain;
+  return out;
+};
 const baseOf = (r: ParsedRow): Base => ({ name: r.name, phoneRaw: r.phoneRaw, email: r.email, campaign: r.campaign, source: r.source });
 
 export class PermanentSyncError extends Error {}
@@ -549,7 +559,7 @@ async function writeBatch(
       if (plan.length) {
         const inserted = await tx.insert(L).values(plan.map((p) => ({
           id: p.id, workspaceId: conn.workspaceId, name: p.r.name, phoneRaw: p.r.phoneRaw, phoneNorm: p.r.phoneNorm,
-          email: p.r.email, emailNorm: p.r.emailNorm, source: p.r.source, campaign: p.r.campaign,
+          email: p.r.email, emailNorm: p.r.emailNorm, source: p.r.source, campaign: p.r.campaign, ...companyFields(p.r),
           ownerId: p.memberId, followUpStep: "contact_started" as const, nextFollowUpAt: p.due,
           acquiredAt: p.r.acquiredAt ?? now, importedAt: now, connectionId: conn.id, sheetGid: gid, externalId: p.r.externalId,
           sourceRowHash: hashRow(p.r, cardFlow), sourceRaw: p.r.raw, sourceUrl: `https://docs.google.com/spreadsheets/d/${conn.spreadsheetId}/edit?gid=${gid}`,
@@ -627,8 +637,9 @@ async function writeBatch(
             chunkOut.conflicts++;
           }
         }
+        const fill = companyFields(r, e);
         await tx.update(L).set({
-          ...set, sourceRowHash: hashRow(r, cardFlow), sourceRaw: r.raw, lastSyncedAt: now, updatedAt: now, updatedBy: "sheet-sync", version: e.version + (applied.length ? 1 : 0),
+          ...set, ...fill, sourceRowHash: hashRow(r, cardFlow), sourceRaw: r.raw, lastSyncedAt: now, updatedAt: now, updatedBy: "sheet-sync", version: e.version + (applied.length ? 1 : 0),
           custom: { ...cust, sheetStatus: r.sheetStatus, ownerNameInSheet: r.ownerAlias, sheetBase: newBase },
         }).where(eq(L.id, e.id));
         if (applied.length) {

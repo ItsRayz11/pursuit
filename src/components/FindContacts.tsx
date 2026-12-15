@@ -9,23 +9,26 @@ import { Tip } from "@/components/Tip";
 const LABEL: Record<string, string> = { hunter: "Hunter", prospeo: "Prospeo", pdl: "People Data Labs", apollo: "Apollo" };
 
 /** Looks up emails at the lead's company and lets the user put one on the lead. */
-export function FindContacts({ leadId, current }: { leadId: string; current: string | null }) {
+export function FindContacts({ leadId, current, bare = false }: { leadId: string; current: string | null; bare?: boolean }) {
   const [pending, start] = useTransition();
   const [res, setRes] = useState<ContactsResult | null>(null);
   const [used, setUsed] = useState<string | null>(current?.toLowerCase() ?? null);
   const [err, setErr] = useState<string | null>(null);
+  const lookup = (
+    <button type="button" className="chip" disabled={pending} onClick={() => start(async () => { setErr(null); setRes(await findContactsAction(leadId)); })}>
+      <UserSearch size={16} aria-hidden />{pending ? "Looking up" : res?.ok ? "Look up again" : "Find contacts"}
+    </button>
+  );
+  const Wrap = bare ? "div" : "section";
   return (
-    <section className="panel glass" aria-live="polite" data-collapsible>
-      <div className="panel-head" data-keep>
-        <h2>Contacts</h2>
-        <div className="acts">
-        <button type="button" className="chip" disabled={pending} onClick={() => start(async () => { setErr(null); setRes(await findContactsAction(leadId)); })}>
-          <UserSearch size={16} aria-hidden />{pending ? "Looking up" : res?.ok ? "Look up again" : "Find contacts"}
-        </button>
-        <CollapseButton id="lead-contacts" label="contacts" />
+    <Wrap className={bare ? "fc-bare" : "panel glass"} aria-live="polite" data-collapsible={bare ? undefined : true}>
+      {bare ? <div className="acts">{lookup}</div> : (
+        <div className="panel-head" data-keep>
+          <h2>Contacts</h2>
+          <div className="acts">{lookup}<CollapseButton id="lead-contacts" label="contacts" /></div>
         </div>
-      </div>
-      {!res && <p className="sub title-tip">Founder and marketing emails at this company <Tip>Uses the contact providers connected in Settings. Each lookup may spend your credits with them.</Tip></p>}
+      )}
+      {!res && <p className="sub title-tip">Founder and marketing emails at this company <Tip>Finds the company&apos;s website from the lead (website, sheet row, or a work email), or by searching its name with Serper, then asks the contact providers connected in Settings. Each lookup may spend your credits with them.</Tip></p>}
       {res && !res.ok && <p className="err" role="alert">{res.error} {res.needsKey && <Link href="/settings#data-keys">Open Settings</Link>}</p>}
       {res?.ok && (
         <>
@@ -49,6 +52,6 @@ export function FindContacts({ leadId, current }: { leadId: string; current: str
         </>
       )}
       {err && <p className="err" role="alert">{err}</p>}
-    </section>
+    </Wrap>
   );
 }

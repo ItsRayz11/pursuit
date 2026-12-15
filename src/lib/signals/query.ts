@@ -7,7 +7,7 @@ const S = schema.signal;
 /** Collab-channel posts are offers, not jobs: shown only on Opportunities. */
 const notCollabPost = () => sql`${S.source} not like ${`${COLLAB_SOURCE_PREFIX}%`}`;
 
-export type JobFilters = { q?: string; sector?: string; work?: string; source?: string; days?: number; page?: number; collab?: boolean };
+export type JobFilters = { q?: string; sector?: string; work?: string; source?: string; days?: number; page?: number; collab?: boolean; /** roleRegex() of the roles picked */ roleRe?: string | null };
 export const SECTORS = ["blockchain", "engineering", "marketing", "design", "product", "general"] as const;
 export const WORK_TYPES = ["remote", "hybrid", "onsite", "freelance"] as const;
 export const PAGE_SIZE = 30;
@@ -30,6 +30,7 @@ function where(f: JobFilters): SQL | undefined {
   if (f.sector && (SECTORS as readonly string[]).includes(f.sector)) parts.push(eq(S.sector, f.sector));
   if (f.work && (WORK_TYPES as readonly string[]).includes(f.work)) parts.push(eq(S.workType, f.work));
   if (f.source) parts.push(eq(S.source, f.source));
+  if (f.roleRe) parts.push(sql`${S.title} ~* ${f.roleRe}`);
   if (f.collab) parts.push(sql`(${S.title} || ' ' || coalesce(${S.description}, '')) ~* ${COLLAB_SQL_REGEX}`);
   else parts.push(notCollabPost());
   return and(...parts);
@@ -81,7 +82,7 @@ export async function savedSignalIds(workspaceId: string, kind: "client" | "appl
   return new Set(rows.map((r) => r.s!));
 }
 
-export type CompanyFilters = { q?: string; sector?: string; days?: number; minRoles?: number; page?: number };
+export type CompanyFilters = { q?: string; sector?: string; days?: number; minRoles?: number; page?: number; roleRe?: string | null };
 
 /**
  * Companies hiring right now: recent posts grouped by company, with role counts, newest post, sectors and a sample of titles.
@@ -97,6 +98,7 @@ export async function hiringCompanies(f: CompanyFilters) {
     parts.push(or(ilike(S.company, like), ilike(S.title, like)));
   }
   if (f.sector && (SECTORS as readonly string[]).includes(f.sector)) parts.push(eq(S.sector, f.sector));
+  if (f.roleRe) parts.push(sql`${S.title} ~* ${f.roleRe}`);
   const key = sql`lower(${S.company})`;
   const minRoles = Math.max(1, f.minRoles ?? 1);
   const base = db.select({
@@ -108,6 +110,8 @@ export async function hiringCompanies(f: CompanyFilters) {
     sectors: sql<string[]>`array_agg(distinct ${S.sector})`.as("sectors"),
     titles: sql<string[]>`(array_agg(${S.title} order by coalesce(${S.postedAt}, ${S.firstSeenAt}) desc))[1:4]`.as("titles"),
     domain: sql<string | null>`max(${S.companyDomain})`.as("domain"),
+    lastSeen: sql<Date>`max(${S.lastSeenAt})`.as("last_seen"),
+    fresh2: sql<number>`count(*) filter (where coalesce(${S.postedAt}, ${S.firstSeenAt}) >= now() - interval '48 hours')::int`.as("fresh2"),
     sources: sql<string[]>`array_agg(distinct ${S.source})`.as("sources"),
     sampleUrl: sql<string | null>`(array_agg(${S.url} order by coalesce(${S.postedAt}, ${S.firstSeenAt}) desc))[1]`.as("sample_url"),
   }).from(S).where(and(...parts)).groupBy(key).having(sql`count(*) >= ${minRoles}`).as("g");
@@ -124,6 +128,14 @@ export async function companyPosts(company: string, days = 60) {
   return db.select({ id: S.id, title: S.title, location: S.location, workType: S.workType, sector: S.sector, url: S.url, postedAt: S.postedAt, firstSeenAt: S.firstSeenAt, source: S.source, description: S.description, salary: S.salary })
     .from(S).where(and(sql`lower(${S.company}) = ${company.toLowerCase()}`, within(days)))
     .orderBy(sql`coalesce(${S.postedAt}, ${S.firstSeenAt}) desc`).limit(50);
+}
+
+/** Jobs first seen in each window, for "added today / 7 days / ..." on Discover. Optionally only titles matching roleRe. */
+export async function jobsAdded(roleRe?: string | null) {
+  const n = (days: number) => sql<number>`count(*) filter (where ${S.firstSeenAt} >= now() - make_interval(days => ${days}))::int`;
+  const [r] = await db.select({ d1: n(1), d7: n(7), d30: n(30), d180: n(180), d365: n(365) }).from(S)
+    .where(and(notCollabPost(), gte(S.firstSeenAt, sql`now() - interval '365 days'`), roleRe ? sql`${S.title} ~* ${roleRe}` : undefined));
+  return r;
 }
 
 export async function signalCountSince(hours: number) {

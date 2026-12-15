@@ -45,6 +45,7 @@ test("a quiet lead who pays keeps the whole story", async ({ page }) => {
   const [l] = await q<{ status: string; paid: boolean }>(`select status, converted_at is not null paid from lead where id = $1`, [quiet]);
   expect(l).toEqual({ status: "converted", paid: true });
   // Saving the details form must not reset a won lead.
+  await page.getByRole("button", { name: /^Details/ }).click();
   await page.getByRole("button", { name: "Save changes" }).click();
   await expect.poll(async () => (await q<{ status: string }>(`select status from lead where id = $1`, [quiet]))[0].status).toBe("converted");
 });
@@ -55,7 +56,7 @@ test("said no stops the follow-ups", async ({ page }) => {
   expect(await page.getByRole("link", { name: /^Call/ }).first().getAttribute("href")).toBe("tel:+923001234567");
   await page.getByLabel("Now: what is happening").selectOption("said_no");
   await page.getByRole("button", { name: "Update journey" }).click();
-  await expect(page.getByText("Closed: Not interested")).toBeVisible();
+  await expect(page.getByText("Closed: Not interested").first()).toBeVisible();
 });
 
 test("a page left open does not undo a newer stage", async ({ page }) => {

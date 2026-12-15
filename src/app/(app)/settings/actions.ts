@@ -11,6 +11,8 @@ import { assertPlatformAdmin } from "@/lib/admin";
 import { friendlyAiError } from "@/lib/ai";
 import { loadPlatformConfig } from "@/lib/platform-config";
 import { DATA_PROVIDER_IDS, type DataProvider } from "@/lib/datakeys";
+import { cleanRolePrefs } from "@/lib/roles";
+import { OUTREACH_CHANNELS } from "@/lib/workspace-settings-shared";
 
 export type Res = { ok?: boolean; message?: string; error?: string } | undefined;
 
@@ -148,4 +150,40 @@ export async function deleteDataKeyAction(_p: Res, fd: FormData): Promise<Res> {
   await db.insert(schema.auditLog).values({ workspaceId: c.workspaceId, actorId: c.userId, action: "key.deleted", entity: "provider_key", data: { provider } });
   revalidatePath("/settings");
   return { ok: true, message: "Key removed." };
+}
+
+/**
+ * The roles this person wants to see on Discover and Jobs. Saved per teammate (any role may save their own), in the
+ * workspace settings under rolePrefs.<memberId>. Takes a form (Settings) or a plain object (Discover's "Save as my roles").
+ */
+export async function saveRolesAction(_p: Res, fd: FormData): Promise<Res> {
+  const c = await requireCtx();
+  return saveRoles(c, { roles: fd.getAll("role").map(String), custom: String(fd.get("words") ?? "") });
+}
+export async function saveRolesDirect(prefs: { roles: string[]; custom: string }): Promise<Res> {
+  const c = await requireCtx();
+  return saveRoles(c, { roles: Array.isArray(prefs?.roles) ? prefs.roles.map(String) : [], custom: String(prefs?.custom ?? "") });
+}
+async function saveRoles(c: Awaited<ReturnType<typeof requireCtx>>, input: { roles: string[]; custom: string }): Promise<Res> {
+  const prefs = cleanRolePrefs(input);
+  await db.update(schema.workspace).set({
+    settings: sql`jsonb_set(coalesce(${schema.workspace.settings}, '{}'::jsonb), '{rolePrefs}',
+      coalesce(${schema.workspace.settings}->'rolePrefs', '{}'::jsonb) || jsonb_build_object(${c.memberId}::text, ${JSON.stringify(prefs)}::jsonb))`,
+  }).where(eq(schema.workspace.id, c.workspaceId));
+  revalidatePath("/discover"); revalidatePath("/jobs"); revalidatePath("/settings");
+  const n = prefs.roles.length + prefs.custom.length;
+  return { ok: true, message: n ? `Saved ${n} role${n === 1 ? "" : "s"}. Discover and Jobs now open on them.` : "Cleared. Discover and Jobs show every role." };
+}
+
+/** The channel Draft outreach starts on. Admins and managers. */
+export async function outreachDefaultsAction(_p: Res, fd: FormData): Promise<Res> {
+  const c = await requireCtx();
+  if (!canManage(c)) return { error: "Only admins and managers can change this." };
+  const p = z.object({ channel: z.enum(OUTREACH_CHANNELS) }).safeParse(Object.fromEntries(fd));
+  if (!p.success) return { error: "Pick a channel." };
+  await db.update(schema.workspace).set({
+    settings: sql`coalesce(${schema.workspace.settings}, '{}'::jsonb) || ${JSON.stringify({ outreachChannel: p.data.channel })}::jsonb`,
+  }).where(eq(schema.workspace.id, c.workspaceId));
+  revalidatePath("/settings"); revalidatePath("/documents/new");
+  return { ok: true, message: "Saved." };
 }

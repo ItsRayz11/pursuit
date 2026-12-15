@@ -7,7 +7,7 @@ import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 const RUN = process.env.INTEGRATION === "1" && /localhost|127\.0\.0\.1/.test(process.env.DATABASE_URL ?? "");
 const d = RUN ? describe : describe.skip;
 
-const header = "Contacted y,Status,id,created_time,campaign_name,platform,full_name,whatsapp_number,whatsapp_number,Lead Follow Up,Notes,Card Status,onboarded";
+const header = "Contacted y,Status,id,created_time,campaign_name,platform,full_name,whatsapp_number,whatsapp_number,Lead Follow Up,Notes,Card Status,onboarded,company_name,website";
 // Dates relative to today, so the "recent lead" rule does not make the tests age out.
 const today = (() => { const d = new Date(); return `${d.getMonth() + 1}/${d.getDate()}/${d.getFullYear()}`; })();
 let body: string[] = [];
@@ -171,6 +171,18 @@ d("sheet ingestion (database)", () => {
     const dup = (await leads()).find((l) => l.externalId === id(6))!;
     expect((dup.custom as { possibleDuplicateOf?: string }).possibleDuplicateOf).toBeTruthy();
     expect(dup.mergedIntoId).toBeNull();
+  });
+
+  it("reads company and website from the sheet, and only fills fields the team left empty", async () => {
+    body.push(`,,${id(7)},11/5/2026,camp,fb,Cara Seven,,,,,,,SR Solar,srsolar${tag}.pk`);
+    await sync.syncConnection(connId, "cron");
+    const l = (await leads()).find((x) => x.externalId === id(7))!;
+    expect(l).toMatchObject({ company: "SR Solar", website: `srsolar${tag}.pk`, companyDomain: `srsolar${tag}.pk` });
+    await db.update(schema.lead).set({ company: "Typed by the team" }).where(eq(schema.lead.id, l.id));
+    body = body.map((r) => (r.includes(id(7)) ? r.replace("SR Solar", "SR Solar Pvt") : r));
+    await sync.syncConnection(connId, "cron");
+    const after = (await leads()).find((x) => x.externalId === id(7))!;
+    expect(after.company).toBe("Typed by the team");
   });
 
   it("brings the sheet's existing progress into the CRM", async () => {

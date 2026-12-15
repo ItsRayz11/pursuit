@@ -1,4 +1,5 @@
 "use server";
+import { OUTREACH_CHANNELS } from "@/lib/workspace-settings-shared";
 import { revalidatePath } from "next/cache";
 import { and, eq } from "drizzle-orm";
 import { z } from "zod";
@@ -37,7 +38,7 @@ const Input = z.object({
   title: z.string().max(200).optional(),
   company: z.string().max(200).optional(),
   description: z.string().max(8000).optional(),
-  channel: z.enum(["email", "linkedin", "telegram", "x"]).default("email"),
+  channel: z.enum(OUTREACH_CHANNELS).default("email"),
   template: z.string().max(60).optional(),
 });
 

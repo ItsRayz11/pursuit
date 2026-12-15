@@ -16,6 +16,7 @@ import { TabDetail } from "./TabDetail";
 import { RemoveTab } from "./RemoveTab";
 import { AddTabs } from "./AddTabs";
 import { ConnectSheet } from "./ConnectSheet";
+import { AddSheetButton } from "./AddSheetButton";
 import { RemoveSheet } from "./RemoveSheet";
 import { Switch } from "./Switch";
 import { ImportAll } from "./ImportAll";
@@ -125,6 +126,7 @@ export default async function IntegrationsPage({ searchParams }: { searchParams:
       <Flasher />
       <header className="top">
         <div className="gs-title"><h1>Google Sheets</h1><Tip>New rows in your sheet come in as leads. Nothing in the CRM is deleted when a row disappears from the sheet.</Tip></div>
+        {conns.length > 0 && <AddSheetButton />}
       </header>
       {!sheetsAllowed && <p className="note-warn">Sheet sync is off for this workspace. Use <Link href="/import?kind=client">Import</Link> with a CSV or Excel file for now.</p>}
 
@@ -348,7 +350,7 @@ export default async function IntegrationsPage({ searchParams }: { searchParams:
       )}
 
       {/* One stable spot for the connect form, so its result message survives the page refresh after the first connection. */}
-      <details className="glass gs-connect" open={conns.length === 0 || !!sheetParam || undefined}>
+      <details id="gs-connect" className={`glass gs-connect${conns.length ? " hide-closed" : ""}`} open={conns.length === 0 || !!sheetParam || undefined}>
         <summary><Plus size={15} aria-hidden="true" /> {conns.length === 0 ? "Connect a Google Sheet" : "Add another spreadsheet"}</summary>
         <ConnectSheet defaultValue={sheetParam} />
       </details>

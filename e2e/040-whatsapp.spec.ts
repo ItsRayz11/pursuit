@@ -30,7 +30,7 @@ test("an admin connects a number and a lead's WhatsApp reply shows on the lead",
   const [{ id: lead }] = await q<{ id: string }>(`insert into lead(workspace_id,owner_id,name,phone_raw,phone_norm,source,acquired_at)
     values($1,$2,'Wasim Reply','0300 2220001','923002220001','ig',now()) returning id`, [ws, me]);
   await page.goto("/settings#whatsapp");
-  const s = page.locator("#whatsapp");
+  const s = page.locator("#tile-settings-whatsapp");
   await s.getByLabel("Phone number ID").fill(PID);
   await s.getByLabel("Business account ID").fill("123456");
   // Meta must confirm the number: a wrong token is refused.
@@ -54,11 +54,11 @@ test("Send now goes from Pursuit inside the 24 hours, a template outside them", 
   const [{ ws, me }] = await q<{ ws: string; me: string }>(`select m.workspace_id ws, m.id me from workspace_member m join "user" u on u.id = m.user_id where u.email = $1`, [OWNER.email]);
   await page.goto("/settings#whatsapp");
   // Off by default: free sending by hand only.
-  await expect(page.locator("#whatsapp").getByText("Send from Pursuit: Off")).toBeVisible();
-  await expect(page.locator("#whatsapp").getByRole("button", { name: "Get templates" })).toHaveCount(0);
-  await page.locator("#whatsapp").getByRole("button", { name: "Turn on" }).click();
-  await expect(page.locator("#whatsapp").getByText("Send from Pursuit: On")).toBeVisible();
-  await page.locator("#whatsapp").getByRole("button", { name: "Get templates" }).click();
+  await expect(page.locator("#tile-settings-whatsapp").getByText("Send from Pursuit: Off")).toBeVisible();
+  await expect(page.locator("#tile-settings-whatsapp").getByRole("button", { name: "Get templates" })).toHaveCount(0);
+  await page.locator("#tile-settings-whatsapp").getByRole("button", { name: "Turn on" }).click();
+  await expect(page.locator("#tile-settings-whatsapp").getByText("Send from Pursuit: On")).toBeVisible();
+  await page.locator("#tile-settings-whatsapp").getByRole("button", { name: "Get templates" }).click();
   await expect(page.getByText("1 approved template.")).toBeVisible();
 
   const [{ id: fresh }] = await q<{ id: string }>(`insert into lead(workspace_id,owner_id,name,phone_raw,phone_norm,source,acquired_at)

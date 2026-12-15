@@ -13,13 +13,17 @@ import { AI_PROVIDERS, DEFAULT_MODEL, KEY_URL, PROVIDER_LABEL, platformKeys } fr
 import { platformDailyLimit, platformUsedToday } from "@/lib/ai";
 import { decryptSecret, encryptionReady, maskKey } from "@/lib/crypto";
 import { loadPlatformConfig } from "@/lib/platform-config";
-import { Fold } from "@/components/Fold";
-import { OpenFromHash } from "@/components/OpenFromHash";
+import { Tiles, type TileItem } from "@/components/Tiles";
+import { RoleGrid } from "@/components/RolePicker";
+import { roleLabel } from "@/lib/roles";
+import { rolePrefsOf } from "@/lib/workspace-settings";
+import { OUTREACH_CHANNELS, OUTREACH_LABEL } from "@/lib/workspace-settings-shared";
+import { Bell, Briefcase, Building2, CalendarClock, Database, KeyRound, MessageCircle, Send, UserRound } from "lucide-react";
 import { Tip } from "@/components/Tip";
 import { AiKeyRow, DataKeyRow } from "./KeyRows";
-import { WhatsAppSection } from "./WhatsAppSection";
+import { WhatsAppSection, whatsAppMeta } from "./WhatsAppSection";
 import type { WorkspaceSettings } from "@/lib/workspace-settings";
-import { workspaceProfileAction } from "./actions";
+import { outreachDefaultsAction, saveRolesAction, workspaceProfileAction } from "./actions";
 import { DATA_PROVIDERS, DATA_PROVIDER_IDS } from "@/lib/datakeys";
 
 export const dynamic = "force-dynamic";
@@ -64,12 +68,15 @@ export default async function SettingsPage() {
   const aiSaved = AI_PROVIDERS.filter((p) => keys.some((k) => k.provider === p));
   const dataSaved = DATA_PROVIDER_IDS.filter((p) => keys.some((k) => k.provider === p));
 
-  return (
-    <>
-      <OpenFromHash />
-      <header className="top"><div><h1>Settings</h1><p>{c.workspaceName}</p></div></header>
+  const roles = rolePrefsOf(ws, c.memberId);
+  const roleCount = roles.roles.length + roles.custom.length;
+  const channel = OUTREACH_CHANNELS.find((x) => x === ws.outreachChannel) ?? "email";
+  const wa = c.kind === "client" ? await whatsAppMeta(c) : null;
+  const ic = (I: typeof Bell) => <I size={17} />;
 
-      <Fold id="workspace" title="Workspace" meta={w.name}>
+  const items: TileItem[] = [
+    { id: "workspace", title: "Workspace", meta: (ws.services ?? []).length ? `Sells: ${(ws.services ?? []).slice(0, 3).join(", ")}` : "Add what you sell", tone: (ws.services ?? []).length ? undefined : "warn", icon: ic(Building2), content: (
+      <>
         <ActionForm action={workspaceProfileAction} className="panel">
           <fieldset disabled={!admin} style={{ border: 0, padding: 0, margin: 0, display: "grid", gap: 10 }}>
             <div className="fbar fbar-lt">
@@ -86,9 +93,27 @@ export default async function SettingsPage() {
         {ws.milestones && (
           <div className="set-row"><div>Offer facts<small>The terms follow-up messages may mention, with their source and end date.{w.timezone !== "Asia/Karachi" ? ` Follow-ups are timed in ${w.timezone.replace(/_/g, " ")}.` : ""}</small></div><Link className="chip" href="/settings/offer">Open offer facts</Link></div>
         )}
-      </Fold>
-
-      <Fold id="keys" title="AI keys" meta={aiSaved.length ? `${aiSaved.map((p) => PROVIDER_LABEL[p]).join(", ")} connected` : hasPlatform ? "Using the shared allowance" : "None connected"}>
+      </>
+    ) },
+    { id: "roles", title: "Roles you want", meta: roleCount ? [...roles.roles.map(roleLabel), ...roles.custom].slice(0, 3).join(", ") + (roleCount > 3 ? ` +${roleCount - 3}` : "") : "All roles", icon: ic(Briefcase), content: (
+      <ActionForm action={saveRolesAction} className="panel">
+        <p className="sub title-tip">Discover and Jobs open on these, so you see related jobs first. Your own choice; teammates pick their own.
+          <Tip>Each role matches job titles with its words (hover a role to see them). Add your own words for anything missing. Both pages have &ldquo;Show every role&rdquo; when you need it.</Tip></p>
+        <RoleGrid selected={roles.roles} words={roles.custom.join(", ")} />
+        <div className="acts"><Submit>Save my roles</Submit><Link className="chip" href="/discover">Open Discover</Link></div>
+      </ActionForm>
+    ) },
+    { id: "outreach", title: "Outreach", meta: `Starts on ${OUTREACH_LABEL[channel]}`, icon: ic(Send), content: (
+      <ActionForm action={outreachDefaultsAction} className="set-row">
+        <div>Default channel for Draft outreach<small>The message style it writes first: email gets a subject line, WhatsApp and Telegram stay short. You can still switch on each draft.</small></div>
+        <div className="acts">
+          <select name="channel" defaultValue={channel} aria-label="Default channel" disabled={!mgr}>{OUTREACH_CHANNELS.map((x) => <option key={x} value={x}>{OUTREACH_LABEL[x]}</option>)}</select>
+          {mgr && <Submit className="chip">Save</Submit>}
+        </div>
+      </ActionForm>
+    ) },
+    { id: "keys", title: "AI keys", meta: aiSaved.length ? `${aiSaved.map((p) => PROVIDER_LABEL[p]).join(", ")} connected` : hasPlatform ? "Shared allowance" : "None connected", tone: aiSaved.length ? "ok" : hasPlatform ? undefined : "warn", icon: ic(KeyRound), content: (
+      <>
         <p className="sub">
           {aiSaved.length ? "Your own key is used first, with no daily limit." : hasPlatform ? `Without your own key, writing tools use the shared allowance: ${Math.max(0, limit - used)} of ${limit} requests left today (resets at midnight UTC).` : "Add a key to use the writing tools."}
           {" "}Keys are encrypted and only their first and last characters are shown.
@@ -101,9 +126,10 @@ export default async function SettingsPage() {
               defaultModel={DEFAULT_MODEL[p]} keyUrl={KEY_URL[p]} canEdit={mgr} />;
           })}
         </div>
-      </Fold>
-
-      <Fold id="data-keys" title="Data keys" meta={dataSaved.length ? `${dataSaved.length} of ${DATA_PROVIDER_IDS.length} connected` : "Optional"}>
+      </>
+    ) },
+    { id: "data-keys", title: "Data keys", meta: dataSaved.length ? `${dataSaved.length} of ${DATA_PROVIDER_IDS.length} connected` : "Optional", tone: dataSaved.length ? "ok" : undefined, icon: ic(Database), content: (
+      <>
         <p className="sub">Paid sources for Discover and contacts. Uses your own credits.</p>
         <div className="data-list">
           {DATA_PROVIDER_IDS.map((p) => {
@@ -112,63 +138,68 @@ export default async function SettingsPage() {
             return <DataKeyRow key={p} provider={p} label={d.label} use={d.use} hint={d.hint} url={d.url} masked={mgr ? masked(k) : k ? `••••${k.last4}` : null} canEdit={mgr} />;
           })}
         </div>
-      </Fold>
-
-      {c.kind === "client" && <WhatsAppSection c={c} />}
-
-      <Fold id="account" title="Your account" meta={c.email}>
+      </>
+    ) },
+    ...(wa ? [{ id: "whatsapp", title: "WhatsApp", meta: wa.text, tone: wa.tone, icon: ic(MessageCircle), content: <WhatsAppSection c={c} /> } satisfies TileItem] : []),
+    { id: "account", title: "Your account", meta: c.email, icon: ic(UserRound), content: (
+      <>
         <AccountSecurity email={c.email} hasPassword={Boolean(acct)} />
         <div className="set-row"><div>How records open<small>Your own choice, remembered in this browser.</small></div><LeadViewToggle /></div>
-      </Fold>
+      </>
+    ) },
+  ];
 
-      {mgr && (
-        <ActionForm action={settingsAction} className="fold-stack">
-          <fieldset disabled={!admin} style={{ border: 0, padding: 0, margin: 0, display: "contents" }}>
-            <Fold id="schedule" title="Follow-up schedule" meta={`First contact ${s.firstContactMin} min · ${s.h24} h / ${s.h48} h / ${s.hFinal} h`}>
-              <p className="sub">Counted from the first recorded contact.</p>
-              <div className="num-grid">
-                <N name="firstContactMin" label="First contact due" value={s.firstContactMin} unit="min" tip="Minutes after the lead is assigned." />
-                <N name="h24" label="First follow-up" value={s.h24} unit="h" tip="Hours after first contact." />
-                <N name="h48" label="Second follow-up" value={s.h48} unit="h" tip="Hours after first contact." />
-                <N name="hFinal" label="Final follow-up" value={s.hFinal} unit="h" tip="Hours after first contact." />
-                <N name="minGapMin" label="Never sooner than" value={s.minGapMin} unit="min" tip="Minutes from now. Stops follow-ups landing back to back." />
-              </div>
-              {admin && <div><Submit>Save schedule</Submit></div>}
-            </Fold>
-            <Fold id="escalation" title="Unanswered attempts and escalation" meta={`Retry ${s.retryNoAnswerMin} min · ${s.maxNoAnswer} tries · escalate at ${s.escalateAfterMin} min`}>
-              <p className="sub">Records are never closed automatically.</p>
-              <div className="num-grid">
-                <N name="retryNoAnswerMin" label="Retry after no answer" value={s.retryNoAnswerMin} unit="min" />
-                <N name="maxNoAnswer" label="Move on after" value={s.maxNoAnswer} unit="tries" tip="Unanswered attempts before the sequence moves to the next step." />
-                <N name="escalateAfterMin" label="Escalate when overdue by" value={s.escalateAfterMin} unit="min" tip="Managers get an alert." />
-                <N name="advanceReminderMin" label="Advance reminder" value={s.advanceReminderMin} unit="min" tip="Minutes before a follow-up is due. 0 turns it off." />
-                {ws.milestones ? <N name="dailyNewLimit" label="Daily new-contact warning" value={s.dailyNewLimit} unit="people" tip="Per team member. Protects your WhatsApp number." />
-                  : <input type="hidden" name="dailyNewLimit" value={s.dailyNewLimit} />}
-              </div>
-              {admin && <div><Submit>Save schedule</Submit></div>}
-            </Fold>
-            <Fold id="time" title="Time and quiet hours" meta={`${w.timezone.replace(/_/g, " ")} · ${s.quiet.enabled ? `quiet ${s.quiet.start}–${s.quiet.end}` : "no quiet hours"}`}>
-              <div className="num-grid">
-                <div className="field"><span><label htmlFor="s-tz">Workspace time zone</label><Tip label="About the time zone">Used for “today”, “yesterday” and daily counts.</Tip></span><select id="s-tz" name="timezone" defaultValue={w.timezone}>{ZONES.map((z) => <option key={z}>{z}</option>)}</select></div>
-                <label className="field"><span>Quiet from</span><input type="time" name="quietStart" defaultValue={s.quiet.start} /></label>
-                <label className="field"><span>Quiet until</span><input type="time" name="quietEnd" defaultValue={s.quiet.end} /></label>
-              </div>
-              <div className="set-row"><div>Quiet hours<small>No external messages in this window. In-app alerts still appear.</small></div><label className="sw"><input type="checkbox" name="quietEnabled" defaultChecked={s.quiet.enabled} /><i></i></label></div>
-              {admin && <div><Submit>Save schedule</Submit></div>}
-            </Fold>
-          </fieldset>
-        </ActionForm>
-      )}
+  if (mgr) {
+    items.push({ id: "schedule", title: "Follow-up schedule", meta: `First contact ${s.firstContactMin} min · ${s.h24}/${s.h48}/${s.hFinal} h`, icon: ic(CalendarClock), content: (
+      <ActionForm action={settingsAction} className="fold-stack">
+        <fieldset disabled={!admin} style={{ border: 0, padding: 0, margin: 0, display: "grid", gap: 14 }}>
+          <div className="sched-block">
+            <h3>When follow-ups are due <Tip label="About the schedule">Counted from the first recorded contact.</Tip></h3>
+            <div className="num-grid">
+              <N name="firstContactMin" label="First contact due" value={s.firstContactMin} unit="min" tip="Minutes after the lead is assigned." />
+              <N name="h24" label="First follow-up" value={s.h24} unit="h" tip="Hours after first contact." />
+              <N name="h48" label="Second follow-up" value={s.h48} unit="h" tip="Hours after first contact." />
+              <N name="hFinal" label="Final follow-up" value={s.hFinal} unit="h" tip="Hours after first contact." />
+              <N name="minGapMin" label="Never sooner than" value={s.minGapMin} unit="min" tip="Minutes from now. Stops follow-ups landing back to back." />
+            </div>
+          </div>
+          <div className="sched-block" id="escalation">
+            <h3>Unanswered attempts and escalation <Tip label="About escalation">Records are never closed automatically.</Tip></h3>
+            <div className="num-grid">
+              <N name="retryNoAnswerMin" label="Retry after no answer" value={s.retryNoAnswerMin} unit="min" />
+              <N name="maxNoAnswer" label="Move on after" value={s.maxNoAnswer} unit="tries" tip="Unanswered attempts before the sequence moves to the next step." />
+              <N name="escalateAfterMin" label="Escalate when overdue by" value={s.escalateAfterMin} unit="min" tip="Managers get an alert." />
+              <N name="advanceReminderMin" label="Advance reminder" value={s.advanceReminderMin} unit="min" tip="Minutes before a follow-up is due. 0 turns it off." />
+              {ws.milestones ? <N name="dailyNewLimit" label="Daily new-contact warning" value={s.dailyNewLimit} unit="people" tip="Per team member. Protects your WhatsApp number." />
+                : <input type="hidden" name="dailyNewLimit" value={s.dailyNewLimit} />}
+            </div>
+          </div>
+          <div className="sched-block" id="time">
+            <h3>Time and quiet hours</h3>
+            <div className="num-grid">
+              <div className="field"><span><label htmlFor="s-tz">Workspace time zone</label><Tip label="About the time zone">Used for “today”, “yesterday” and daily counts.</Tip></span><select id="s-tz" name="timezone" defaultValue={w.timezone}>{ZONES.map((z) => <option key={z}>{z}</option>)}</select></div>
+              <label className="field"><span>Quiet from</span><input type="time" name="quietStart" defaultValue={s.quiet.start} /></label>
+              <label className="field"><span>Quiet until</span><input type="time" name="quietEnd" defaultValue={s.quiet.end} /></label>
+            </div>
+            <div className="set-row"><div>Quiet hours<small>No external messages in this window. In-app alerts still appear.</small></div><label className="sw"><input type="checkbox" name="quietEnabled" defaultChecked={s.quiet.enabled} /><i></i></label></div>
+          </div>
+          {admin && <div><Submit>Save schedule</Submit></div>}
+        </fieldset>
+      </ActionForm>
+    ) });
+    items.push({ id: "delivery", title: "Reminder delivery", meta: ext.length ? "In-app and webhook" : "In-app only", icon: ic(Bell), content: (
+      <dl className="kv" style={{ gridTemplateColumns: "190px 1fr" }}>
+        <dt>In-app alerts</dt><dd><span className="pill ok">Active</span> Shown under Alerts.</dd>
+        <dt>External channel</dt><dd>{ext.length ? <span className="pill ok">Webhook configured</span> : <span className="pill mute">Not configured</span>} {ext.length ? "Queued messages are sent to your webhook with retries." : c.platformRole === "admin" ? <>Forward reminders to WhatsApp, email or push from <Link href="/admin#cfg-webhook">Admin &gt; Reminder webhook</Link>.</> : "The platform operator can set a webhook to forward reminders to WhatsApp, email or push."}</dd>
+        <dt>Last background pass</dt><dd>{lastSweep ? new Date(lastSweep).toLocaleString([], { timeZone: c.tz }) : "Never"}</dd>
+      </dl>
+    ) });
+  }
 
-      {mgr && (
-        <Fold id="delivery" title="Reminder delivery" meta={ext.length ? "In-app and webhook" : "In-app only"}>
-          <dl className="kv" style={{ gridTemplateColumns: "190px 1fr" }}>
-            <dt>In-app alerts</dt><dd><span className="pill ok">Active</span> Shown under Alerts.</dd>
-            <dt>External channel</dt><dd>{ext.length ? <span className="pill ok">Webhook configured</span> : <span className="pill mute">Not configured</span>} {ext.length ? "Queued messages are sent to your webhook with retries." : "The platform operator can set a webhook to forward reminders to WhatsApp, email or push."}</dd>
-            <dt>Last background pass</dt><dd>{lastSweep ? new Date(lastSweep).toLocaleString([], { timeZone: c.tz }) : "Never"}</dd>
-          </dl>
-        </Fold>
-      )}
+  return (
+    <>
+      <header className="top"><div><h1>Settings</h1><p>{c.workspaceName}</p></div></header>
+      <Tiles id="settings" label="Settings sections" items={items} />
     </>
   );
 }

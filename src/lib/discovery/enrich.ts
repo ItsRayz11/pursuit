@@ -38,6 +38,37 @@ export function domainOf(v: string | null | undefined): string | null {
   return host;
 }
 
+/** Personal mailbox providers: an address there says nothing about the person's company. */
+const FREE_MAIL = /^(gmail|googlemail|yahoo|ymail|rocketmail|hotmail|outlook|live|msn|icloud|me|mac|aol|proton|protonmail|pm|gmx|mail|zoho|yandex|qq|163|126|hey|fastmail|tutanota|inbox)\.[a-z.]+$/i;
+export const isFreeMail = (domain: string | null | undefined) => !!domain && FREE_MAIL.test(domain);
+
+/**
+ * The company's own domain for a lead: its website when that is the company's own site, else its email's domain when that
+ * is not a personal mailbox (gmail, yahoo...). Null when neither says which company it is.
+ */
+export function leadDomain(website: string | null | undefined, email?: string | null): string | null {
+  const w = domainOf(website);
+  if (w && !isSharedHost(w)) return w;
+  const e = domainOf(email?.split("@")[1] ?? null);
+  return e && !isFreeMail(e) && !isSharedHost(e) ? e : null;
+}
+
+/** The company's own site from a Google search on its name (Serper). Null when the top results are only social or directory pages. */
+export async function websiteFromSearch(company: string, key: string, place?: string | null): Promise<string | null> {
+  const res = await fetch("https://google.serper.dev/search", {
+    method: "POST", headers: { "X-API-KEY": key, "Content-Type": "application/json" },
+    body: JSON.stringify({ q: [company, place].filter(Boolean).join(" "), num: 10 }), signal: AbortSignal.timeout(15_000),
+  });
+  if (!res.ok) throw new Error(`Serper answered ${res.status}`);
+  const data = (await res.json().catch(() => null)) as { knowledgeGraph?: { website?: string }; organic?: { link?: string }[] } | null;
+  const links = [data?.knowledgeGraph?.website, ...(data?.organic ?? []).map((o) => o.link)];
+  for (const l of links) {
+    const d = domainOf(l);
+    if (d && !isSharedHost(d) && !/(^|\.)(yelp|yellowpages|crunchbase|zoominfo|bloomberg|olx|daraz|amazon|wikipedia|glassdoor|rocketreach)\./i.test(d)) return d;
+  }
+  return null;
+}
+
 const json = async (res: Response) => (res.headers.get("content-type") ?? "").includes("json") ? res.json() : null;
 const T = () => AbortSignal.timeout(20_000);
 type Rec = Record<string, unknown>;

@@ -1,7 +1,7 @@
+import Link from "next/link";
 import { and, desc, eq } from "drizzle-orm";
 import { db, schema } from "@/db";
 import type { Ctx } from "@/lib/session";
-import { Fold } from "@/components/Fold";
 import { ActionForm, Submit } from "@/components/ActionForm";
 import { CopyButton } from "@/components/CopyButton";
 import { Tip } from "@/components/Tip";
@@ -11,6 +11,14 @@ import { DEFAULT_DAILY_CAP, sendingOn } from "@/lib/whatsapp/send";
 import { MetaSignup } from "./MetaSignup";
 
 const appUrl = () => (process.env.BETTER_AUTH_URL || "https://pursuit-orcin.vercel.app").replace(/\/$/, "");
+
+/** The short state shown on the WhatsApp box in Settings. */
+export async function whatsAppMeta(c: Ctx): Promise<{ text: string; tone: "ok" | "mute" | "warn" }> {
+  const rows = await db.select({ status: schema.waNumber.status }).from(schema.waNumber).where(eq(schema.waNumber.workspaceId, c.workspaceId));
+  const live = rows.filter((r) => r.status === "connected").length;
+  if (live) return { text: `${live} number${live > 1 ? "s" : ""} connected`, tone: "ok" };
+  return { text: process.env.WHATSAPP_APP_SECRET && process.env.WHATSAPP_VERIFY_TOKEN ? "Not connected" : "Server setup needed", tone: process.env.WHATSAPP_APP_SECRET ? "mute" : "warn" };
+}
 
 /** Settings > WhatsApp: the numbers whose messages Pursuit receives from Meta, and how to connect one. */
 export async function WhatsAppSection({ c }: { c: Ctx }) {
@@ -33,9 +41,13 @@ export async function WhatsAppSection({ c }: { c: Ctx }) {
   const signup = process.env.WHATSAPP_APP_ID && process.env.WHATSAPP_CONFIG_ID
     ? { appId: process.env.WHATSAPP_APP_ID, configId: process.env.WHATSAPP_CONFIG_ID, version: process.env.WHATSAPP_GRAPH_VERSION || "v27.0" } : null;
   return (
-    <Fold id="whatsapp" title="WhatsApp" meta={live.length ? `${live.length} number${live.length > 1 ? "s" : ""} connected` : "Not connected"}>
+    <>
       <p className="sub title-tip">Messages with leads arrive on their lead by themselves, and messages you send from the phone are recorded.
         <Tip>Uses Meta&apos;s official WhatsApp Business Platform. Your number stays on the WhatsApp Business app. Messages with people who are not leads are not kept.</Tip></p>
+      <div className="wa-cost">
+        <span className="pill ok">Free</span><span>Receiving messages, recording what you send from the phone, importing chat history, and Open in WhatsApp (you press Send on the phone).</span>
+        <span className="pill warn">Paid by Meta</span><span>Only &ldquo;Send from Pursuit&rdquo; (Send now and templates), which stays off unless an admin turns it on. <a href="https://developers.facebook.com/docs/whatsapp/pricing" target="_blank" rel="noreferrer">Meta&apos;s prices</a></span>
+      </div>
       {numbers.length > 0 && (
         <ul className="wa-numbers">{numbers.map(({ n, who }) => (
           <li key={n.id} className="key-saved">
@@ -70,7 +82,9 @@ export async function WhatsAppSection({ c }: { c: Ctx }) {
           <summary>Connect a number</summary>
           {signup && <MetaSignup appId={signup.appId} configId={signup.configId} version={signup.version} members={members} me={c.memberId} />}
           {signup && <p className="sub">Or enter the IDs by hand:</p>}
-          {!ready && <p className="warn-line">The server is missing WHATSAPP_APP_SECRET or WHATSAPP_VERIFY_TOKEN. Add both in Vercel before Meta can send messages here.</p>}
+          {!ready && <p className="warn-line">The server needs the Meta app secret and a verify token before Meta can deliver messages here.
+            {c.platformRole === "admin" ? <> Add them under <Link href="/admin#cfg-whatsapp">Admin &gt; WhatsApp (Meta app)</Link>.</> : " Ask the platform admin to add them under Admin > WhatsApp."}
+            <Tip label="Where to find these">App secret: developers.facebook.com &gt; your app &gt; App settings &gt; Basic &gt; App secret (Show). Verify token: any long random text you choose; paste the same text in Meta under WhatsApp &gt; Configuration &gt; Webhook &gt; Verify token.</Tip></p>}
           <div className="set-row"><div>Webhook address for Meta<small>In your Meta app: WhatsApp &gt; Configuration. Subscribe to messages, smb_message_echoes, history and account_update.</small></div>
             <div className="acts"><code className="num">{hook}</code><CopyButton text={hook} /></div></div>
           <ActionForm action={connectWhatsAppAction} className="fbar fbar-lt" resetOnOk>
@@ -83,6 +97,6 @@ export async function WhatsAppSection({ c }: { c: Ctx }) {
           </ActionForm>
         </details>
       )}
-    </Fold>
+    </>
   );
 }

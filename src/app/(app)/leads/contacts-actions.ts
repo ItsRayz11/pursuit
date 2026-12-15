@@ -6,7 +6,8 @@ import { db, schema } from "@/db";
 import { canManage, canWrite, requireCtx } from "@/lib/session";
 import { scopeAny } from "@/lib/leads";
 import { DATA_PROVIDERS, ENRICH_PROVIDERS, dataKeys } from "@/lib/datakeys";
-import { domainOf, findContacts, isSharedHost, type Contact } from "@/lib/discovery/enrich";
+import { domainOf, findContacts, isSharedHost, leadDomain, websiteFromSearch, type Contact } from "@/lib/discovery/enrich";
+import { companyFromRow } from "@/lib/sheetparse";
 import { EngineError, updateLead } from "@/lib/engine";
 
 export type ContactsResult = { ok: true; domain: string; contacts: Contact[]; notes: string[] } | { ok: false; error: string; needsKey?: boolean };
@@ -23,11 +24,25 @@ export async function findContactsAction(leadId: string): Promise<ContactsResult
   const c = await requireCtx();
   const lead = await editableLead(c, leadId);
   if (!lead) return { ok: false, error: "You cannot edit this lead." };
-  const domain = domainOf(lead.companyDomain) ?? domainOf(lead.website);
-  if (!domain) return { ok: false, error: "Add the company's website to this lead first, under Details." };
-  if (isSharedHost(domain)) return { ok: false, error: `${domain} hosts many companies, so a lookup would find its own staff. Add the company's own website under Details.` };
-  const keys = await dataKeys(c.workspaceId, ENRICH_PROVIDERS);
-  if (!Object.keys(keys).length) return { ok: false, needsKey: true, error: "Connect Hunter, Prospeo, People Data Labs or Apollo in Settings to look up contacts." };
+  const row = companyFromRow(lead.sourceRaw);
+  const company = lead.company || row.company;
+  const keys = await dataKeys(c.workspaceId, [...ENRICH_PROVIDERS, "serper"]);
+  // The company's own site: saved on the lead, in its sheet row, its email's domain (not gmail and the like), or a search on its name.
+  let domain = domainOf(lead.companyDomain) ?? leadDomain(lead.website ?? row.website, lead.email);
+  const shared = !domain && domainOf(lead.website);
+  if (!domain && company && keys.serper) {
+    try { domain = await websiteFromSearch(company, keys.serper, lead.location); } catch { /* search failed: fall through to the message below */ }
+  }
+  if (!domain) {
+    if (shared && isSharedHost(shared)) return { ok: false, error: `${shared} hosts many companies, so a lookup would find its own staff. Add the company's own website under Details.` };
+    return { ok: false, error: company
+      ? `No website found for “${company}”. ${keys.serper ? "A Google search found only social or directory pages." : "Connect Serper in Settings to search for it by name,"} or add it under Details.`
+      : "This lead has no company website, and its email is a personal address. Add the website under Details." };
+  }
+  if (!lead.companyDomain || (!lead.company && company)) {
+    await db.update(schema.lead).set({ companyDomain: lead.companyDomain ?? domain, company: lead.company ?? company }).where(eq(schema.lead.id, lead.id));
+  }
+  delete keys.serper;
   const r = await findContacts(domain, keys);
   const notes = r.outcomes.filter((o) => o.error).map((o) => `${DATA_PROVIDERS[o.provider].label}: ${o.error}`);
   await db.insert(schema.leadActivity).values({

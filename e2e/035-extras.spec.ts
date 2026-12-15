@@ -65,7 +65,7 @@ test.describe("clients mode extras", () => {
 
   test("a data key is saved encrypted and shown only by its first and last characters", async ({ page }) => {
     await page.goto("/settings#data-keys");
-    await expect(page.locator("#data-keys")).toHaveAttribute("open", ""); // the link opens its section
+    await expect(page.locator("#tile-settings-data-keys")).toBeVisible(); // the link opens its box
     const row = page.locator(".data-row").filter({ hasText: "Hunter" });
     await row.getByLabel("Hunter key").fill("hunter-test-key-12345678");
     await row.getByRole("button", { name: "Save" }).click();
@@ -80,10 +80,12 @@ test.describe("clients mode extras", () => {
     await expect(row.getByLabel("Hunter key")).toBeVisible();
   });
 
-  test("find contacts asks for the company website first", async ({ page }) => {
+  test("find contacts says how to find the company website first", async ({ page }) => {
     await page.goto("/leads");
     await page.locator("tbody tr").filter({ hasText: "Sara Buyer" }).getByRole("link").first().click();
+    await page.getByRole("button", { name: /^Contacts/ }).click();
     await page.getByRole("button", { name: "Find contacts" }).click();
-    await expect(page.locator("p.err")).toContainText("Add the company's website");
+    // Delta Corp has no website and no search key is connected, so it says how to get one.
+    await expect(page.locator("p.err")).toContainText("No website found for “Delta Corp”");
   });
 });

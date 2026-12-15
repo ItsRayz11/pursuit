@@ -29,22 +29,24 @@ test("the worker endpoint and ingest API reject requests without the secret", as
   expect(await ok.json()).toMatchObject({ ok: true, stored: 1 });
 });
 
-test("platform AI settings refuse a model without a key, and a schedule field left invalid in a closed section is shown", async ({ browser }) => {
+test("platform AI keys refuse a short key, and a schedule field left invalid in a closed box is shown", async ({ browser }) => {
   const owner = await browser.newContext({ storageState: "e2e/.owner.json" });
   const p = await owner.newPage();
-  await p.goto("/admin");
-  const card = p.locator("details.cfg-card").filter({ hasText: "Platform AI keys" });
-  await card.locator(":scope > summary").click();
-  await card.getByLabel("OpenAI model").fill("gpt-4o-mini");
-  await card.getByRole("button", { name: "Save" }).click();
-  await expect(card.locator("p.err")).toContainText("OpenAI model needs a key next to it");
+  await p.goto("/admin#cfg-ai");
+  const panel = p.locator("#tile-admin-config-cfg-ai");
+  await expect(panel).toBeVisible(); // the link opens its box
+  const row = panel.locator(".ai-row").filter({ hasText: "OpenAI" });
+  await expect(row.getByText("Not set")).toBeVisible();
+  await row.getByLabel("OpenAI key").fill("sk-short");
+  await row.getByRole("button", { name: "Test and save" }).click();
+  await expect(row.locator("p.err")).toContainText("Paste the full key");
 
   await p.goto("/settings#schedule");
   await p.getByLabel(/^First follow-up/).fill("");
-  await p.locator("#schedule > summary").click(); // close it with the field still empty
-  await p.goto("/settings#time"); // a hash change on the same page opens Time
-  await p.locator("#time").getByRole("button", { name: "Save schedule" }).click();
-  await expect(p.locator("#schedule")).toHaveAttribute("open", "");
+  await p.getByRole("button", { name: "Close Follow-up schedule" }).click(); // close it with the field still empty
+  await expect(p.locator("#tile-settings-schedule")).toBeHidden();
+  await p.locator("#tile-settings-schedule form").evaluate((f: HTMLFormElement) => f.requestSubmit());
+  await expect(p.locator("#tile-settings-schedule")).toBeVisible(); // the invalid field opens its box again
   await owner.close();
 });
 

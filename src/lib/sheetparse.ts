@@ -19,6 +19,9 @@ export type ColumnMap = {
   completedMeeting?: string;
   onboarded?: string;
   referralCode?: string;
+  /** Optional. When not set, a column whose header looks like a company or website question is used (see guessColumn). */
+  company?: string;
+  website?: string;
 };
 
 export const DEFAULT_COLUMN_MAP: ColumnMap = {
@@ -157,6 +160,38 @@ export function parseSheetDate(v: string, tz: string, toUtc: (local: string, tz:
   return Number.isNaN(dt.getTime()) ? null : dt;
 }
 
+/**
+ * Lead forms name these questions many ways ("company_name", "What is your business name?", "Website URL", "Facebook page link").
+ * Returns the first header that reads like the field, so leads keep their company and website without any setup.
+ */
+export function guessColumn(headers: string[], field: "company" | "website"): number[] {
+  const words = (h: string) => norm(h).replace(/[_?:.-]+/g, " ").replace(/\s+/g, " ").trim();
+  const isWeb = (w: string) => /\b(website|web site|site|url|link|domain|page)\b/.test(w);
+  const ix = headers.findIndex((h) => {
+    const w = words(h);
+    if (!w) return false;
+    if (field === "website") return isWeb(w) && !/\b(email|phone|whatsapp|platform|campaign|ad|adset|form|id|name)\b/.test(w);
+    return /\b(company|business|brand|store|shop|organi[sz]ation|firm|agency)\b/.test(w) && !isWeb(w)
+      && !/\b(email|phone|size|type|industry|category|budget|spend|revenue|employees|role|title)\b/.test(w);
+  });
+  return ix < 0 ? [] : [ix];
+}
+
+/** A website cell worth keeping: something with a dot and no spaces, such as "acme.pk" or "https://fb.com/acme". */
+export function cleanWebsite(v: string): string | null {
+  const t = v.trim();
+  if (!t || /\s/.test(t) || !/[a-z0-9-]\.[a-z]{2,}/i.test(t) || t.includes("@")) return null;
+  return t.slice(0, 300);
+}
+
+/** Company and website read back from a lead's stored sheet row, for leads imported before these were read. */
+export function companyFromRow(raw: unknown): { company: string | null; website: string | null } {
+  const r = raw && typeof raw === "object" ? (raw as Record<string, string>) : {};
+  const heads = Object.keys(r);
+  const pick = (f: "company" | "website") => guessColumn(heads, f).map((i) => String(r[heads[i]] ?? "").trim()).find(Boolean) ?? "";
+  return { company: pick("company").slice(0, 200) || null, website: cleanWebsite(pick("website")) };
+}
+
 export type ParsedRow = {
   externalId: string;
   /** The sheet had no usable id, so the lead is identified by phone ("p:…") or email ("e:…") until it has one. */
@@ -172,6 +207,8 @@ export type ParsedRow = {
   sheetStatus: string | null;
   acquiredAt: Date | null;
   raw: Record<string, string>;
+  company: string | null;
+  website: string | null;
   /** Raw progress cells; turned into CRM fields by sheetprogress. */
   progress: { stage: string | null; notes: string | null; card: string | null; salesQualified: string | null; completedMeeting: string | null; onboarded: string | null; referralCode: string | null };
 };
@@ -211,6 +248,8 @@ export function parseWorksheet(
     onboarded: indexesOf(headers, map.onboarded), referralCode: indexesOf(headers, map.referralCode),
   };
   const contactIx = map.contact.flatMap((c) => indexesOf(headers, c));
+  const companyIx = map.company ? indexesOf(headers, map.company) : guessColumn(headers, "company");
+  const websiteIx = map.website ? indexesOf(headers, map.website) : guessColumn(headers, "website");
   if (missing.length) return { rows: [], skipped: [], skippedRows: [], missingColumns: missing, headers };
 
   const skippedRows: { row: number; reason: string }[] = [];
@@ -251,6 +290,7 @@ export function parseWorksheet(
       ownerAlias: ownerText ? cleanAlias(ownerText) || null : null,
       sheetStatus: first(r, stIx) || null,
       acquiredAt: parseSheetDate(first(r, dateIx), tz, toUtc), raw,
+      company: first(r, companyIx).slice(0, 200) || null, website: cleanWebsite(first(r, websiteIx)),
       progress: {
         stage: first(r, prog.stage) || null, notes: first(r, prog.notes).slice(0, 2000) || null, card: first(r, prog.card) || null,
         salesQualified: first(r, prog.salesQualified) || null, completedMeeting: first(r, prog.completedMeeting) || null,

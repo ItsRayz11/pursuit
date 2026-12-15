@@ -93,9 +93,9 @@ export function parseAts(text: string): AtsResult | null {
   }
 }
 
-export type OutreachInput = { sender: string; services: string[]; company: string; contact?: string | null; roles: string; notes?: string | null; channel: "email" | "linkedin" | "telegram" | "x" };
+export type OutreachInput = { sender: string; services: string[]; company: string; contact?: string | null; roles: string; notes?: string | null; channel: "email" | "linkedin" | "telegram" | "x" | "whatsapp" };
 export function outreachPrompt(i: OutreachInput) {
-  const len = i.channel === "email" ? "Under 120 words, with a subject line on the first line as 'Subject: ...'." : "Under 70 words, no subject line.";
+  const len = i.channel === "email" ? "Under 120 words, with a subject line on the first line as 'Subject: ...'." : i.channel === "whatsapp" ? "Under 50 words, 2 or 3 short lines, no subject line." : "Under 70 words, no subject line.";
   return {
     system: "You write first-contact business messages that get replies: specific, brief, useful, never pushy, never fake familiarity.",
     prompt: `Write a first outreach message for ${i.channel}. ${len}

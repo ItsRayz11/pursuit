@@ -2,6 +2,7 @@ import "server-only";
 import { eq } from "drizzle-orm";
 import { db, schema } from "@/db";
 import { normalizeCareer, type CareerData } from "@/lib/career/types";
+import { cleanRolePrefs, type RolePrefs } from "@/lib/roles";
 
 /**
  * Server-only readers. These take an id from trusted server code; they must never live in a "use server" file,
@@ -34,4 +35,10 @@ export async function workspaceServices(workspaceId: string): Promise<string[]> 
 export async function loadCareer(userId: string): Promise<CareerData> {
   const [p] = await db.select({ d: schema.careerProfile.data }).from(schema.careerProfile).where(eq(schema.careerProfile.userId, userId));
   return normalizeCareer(p?.d);
+}
+
+/** The roles one teammate saved (Settings or Discover), or none. */
+export function rolePrefsOf(ws: WorkspaceSettings, memberId: string): RolePrefs {
+  const all = ws.rolePrefs && typeof ws.rolePrefs === "object" ? (ws.rolePrefs as Record<string, unknown>) : {};
+  return cleanRolePrefs(all[memberId]);
 }
