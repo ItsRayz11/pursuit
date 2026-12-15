@@ -18,11 +18,11 @@ import { RoleGrid } from "@/components/RolePicker";
 import { roleLabel } from "@/lib/roles";
 import { rolePrefsOf } from "@/lib/workspace-settings";
 import { OUTREACH_CHANNELS, OUTREACH_LABEL } from "@/lib/workspace-settings-shared";
-import { Bell, Briefcase, Building2, CalendarClock, Database, KeyRound, MessageCircle, Send, UserRound } from "lucide-react";
+import { Bell, Briefcase, Building2, CalendarClock, Database, KeyRound, MessageCircle, Send, Smartphone, UserRound } from "lucide-react";
 import { Tip } from "@/components/Tip";
 import { AiKeyRow, DataKeyRow } from "./KeyRows";
 import { WhatsAppSection, whatsAppMeta } from "./WhatsAppSection";
-import { InstallApp } from "@/components/InstallApp";
+import { MobileApp } from "@/components/InstallApp";
 import type { WorkspaceSettings } from "@/lib/workspace-settings";
 import { outreachDefaultsAction, saveRolesAction, workspaceProfileAction } from "./actions";
 import { DATA_PROVIDERS, DATA_PROVIDER_IDS } from "@/lib/datakeys";
@@ -146,9 +146,9 @@ export default async function SettingsPage() {
       <>
         <AccountSecurity email={c.email} hasPassword={Boolean(acct)} />
         <div className="set-row"><div>How records open<small>Your own choice, remembered in this browser.</small></div><LeadViewToggle /></div>
-        <InstallApp />
       </>
     ) },
+    { id: "mobile-app", title: "Mobile app", meta: "Install on your phone", icon: ic(Smartphone), content: <MobileApp /> },
   ];
 
   if (mgr) {

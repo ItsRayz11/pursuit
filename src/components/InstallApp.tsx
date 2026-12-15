@@ -1,6 +1,6 @@
 "use client";
-import { useEffect, useSyncExternalStore } from "react";
-import { Download, Share, X } from "lucide-react";
+import { useEffect, useState, useSyncExternalStore } from "react";
+import { Check, Download, Share, X } from "lucide-react";
 
 type Prompt = Event & { prompt(): Promise<void>; userChoice: Promise<{ outcome: "accepted" | "dismissed" }> };
 const EVENT = "pursuit-install";
@@ -43,15 +43,63 @@ export function PwaRegister() {
 
 const IosSteps = () => <>In Safari, tap <Share size={14} aria-label="Share" style={{ verticalAlign: "-2px" }} /> Share, then <b>Add to Home Screen</b>.</>;
 
-/** Settings: how to put Pursuit on the home screen or desktop. */
-export function InstallApp() {
+type Device = "android" | "ios" | "desktop";
+const device = (): Device => {
+  if (read() === "ios") return "ios";
+  return /Android/i.test(navigator.userAgent) ? "android" : window.matchMedia?.("(pointer: coarse)").matches ? "android" : "desktop";
+};
+const useDevice = () => useSyncExternalStore(sub, device, () => "desktop" as Device);
+
+/** A QR code of this site's address, drawn here: the address is never sent anywhere to make it. */
+function Qr({ url }: { url: string }) {
+  const [src, setSrc] = useState<string | null>(null);
+  useEffect(() => {
+    let live = true;
+    import("qrcode").then((q) => q.toString(url, { type: "svg", margin: 1, errorCorrectionLevel: "M" }))
+      .then((svg) => { if (live) setSrc(`data:image/svg+xml;charset=utf-8,${encodeURIComponent(svg)}`); })
+      .catch((e) => console.warn("QR code not drawn", e));
+    return () => { live = false; };
+  }, [url]);
+  // A data: URL drawn in the browser; next/image has nothing to optimise.
+  // eslint-disable-next-line @next/next/no-img-element
+  return <div className="app-qr">{src ? <img src={src} width={132} height={132} alt={`QR code for ${url}`} /> : null}</div>;
+}
+
+const AndroidSteps = () => <>In Chrome, tap <b>⋮</b> (top right), then <b>Install app</b> or <b>Add to Home screen</b>.</>;
+
+/** Settings: get Pursuit on a phone (or this computer) as an installed app. On a computer it shows a QR code to open it on the phone. */
+export function MobileApp() {
   const s = useInstall();
+  const d = useDevice();
+  const url = useSyncExternalStore(() => () => {}, () => window.location.origin, () => "");
+  const [copied, setCopied] = useState(false);
+  const copy = () => navigator.clipboard?.writeText(url).then(() => { setCopied(true); setTimeout(() => setCopied(false), 2000); }, () => {});
+
+  if (s === "installed") return <p className="sub app-ok"><Check size={16} aria-hidden /> You are using the Pursuit app on this device.</p>;
   return (
-    <div className="set-row">
-      <div>Install Pursuit as an app<small>
-        {s === "installed" ? "Pursuit is open as an installed app." : s === "ios" ? <IosSteps /> : s === "prompt" ? "Opens from your home screen or desktop like any app." : "Use your browser menu: Install app, or Add to Home screen."}
-      </small></div>
-      {s === "prompt" && <div className="acts"><button type="button" className="chip primary" onClick={install}><Download size={16} aria-hidden />Install</button></div>}
+    <div className="app-get">
+      <p className="sub">Pursuit installs from the browser: no app store needed. It opens full screen from your home screen, like any app.</p>
+      {s === "prompt" && (
+        <div className="set-row"><div>{d === "desktop" ? "Install on this computer" : "Install on this phone"}<small>One tap. You can remove it like any other app.</small></div>
+          <div className="acts"><button type="button" className="chip primary" onClick={install}><Download size={16} aria-hidden />Download app</button></div>
+        </div>
+      )}
+      {d === "desktop" ? (
+        <div className="app-phone">
+          {url && <Qr url={url} />}
+          <div>
+            <b>On your phone</b>
+            <ol>
+              <li>Scan this code with the camera, or open <button type="button" className="linkish" onClick={copy}>{copied ? "Link copied" : url.replace(/^https?:\/\//, "")}</button>.</li>
+              <li>Sign in.</li>
+              <li><b>Android:</b> <AndroidSteps /></li>
+              <li><b>iPhone:</b> <IosSteps /></li>
+            </ol>
+          </div>
+        </div>
+      ) : s !== "prompt" && (
+        <div className="set-row"><div>Add to your home screen<small>{d === "ios" ? <IosSteps /> : <AndroidSteps />}</small></div></div>
+      )}
     </div>
   );
 }
