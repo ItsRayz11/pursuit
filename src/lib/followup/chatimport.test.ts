@@ -78,3 +78,15 @@ describe("voice notes in exports", () => {
     expect(p.messages[0].text).toBe("(voice note) haan card chahiye");
   });
 });
+
+describe("WhatsApp notices", () => {
+  const o = { leadName: "Ali Khan", leadPhone: null, myNames: team, tz: "Asia/Karachi", now: new Date("2026-12-15T10:00:00Z") };
+  it("drops the iPhone encryption notice credited to the contact", () => {
+    const p = parseChat("[11/12/2026, 15:45:10] Ali Khan: \u200eMessages and calls are end-to-end encrypted. No one outside of this chat, not even WhatsApp, can read or listen to them.\n[11/12/2026, 15:46:10] Sana Seller: salam", o);
+    expect(p.messages.map((m) => m.who)).toEqual(["me"]);
+  });
+  it("drops other notices too", () => {
+    const p = parseChat("[11/12/2026, 15:45:10] Ali Khan: \u200eAli Khan is a contact\n[11/12/2026, 15:45:11] Ali Khan: \u200eMissed voice call\n[11/12/2026, 15:45:12] Ali Khan: \u200eThis business uses a secure service from Meta to manage this chat. Tap to learn more.", o);
+    expect(p.messages).toEqual([]);
+  });
+});

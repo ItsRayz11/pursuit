@@ -78,6 +78,13 @@
       "when": 1797346524512,
       "tag": "0010_left_guardsmen",
       "breakpoints": true
+    },
+    {
+      "idx": 11,
+      "version": "7",
+      "when": 1797349478119,
+      "tag": "0011_slim_cobalt_man",
+      "breakpoints": true
     }
   ]
 }

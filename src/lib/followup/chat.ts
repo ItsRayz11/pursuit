@@ -23,6 +23,8 @@ const DATE = String.raw`(\d{1,4})[/.-](\d{1,2})[/.-](\d{2,4})`;
 const EXPORT = new RegExp(`^\\[?${DATE},?\\s+${TIME}\\]?\\s*(?:-\\s*)?(.*)$`, "i"); // 11/12/2026, 3:45 PM - Name: text   [11/12/2026, 15:45:10] Name: text
 const COPIED = new RegExp(`^\\[${TIME},\\s*${DATE}\\]\\s*(.*)$`, "i"); // [3:45 PM, 12/11/2026] Name: text
 const SENDER = /^([^:]{1,60}):\s?([\s\S]*)$/;
+/** Lines WhatsApp writes itself. iPhone exports credit some of them to the contact, so they would read as the lead writing. */
+const NOTICE = /^(messages and calls are end-to-end encrypted|messages to this chat and calls are now secured|this business (uses|is using|works with)|.{1,80} is a contact\.?$|missed (voice|video|group voice|group video) call|.{0,80}security code (with .{1,80} )?changed|.{1,80} changed (their|to) (phone number|a new number)|disappearing messages|.{1,80} (turned on|turned off) disappearing messages|you blocked this contact|you unblocked this contact)/i;
 const MEDIA = /^<?(media|audio|image|video|sticker|document) omitted>?$|^\S+\.(opus|ogg|m4a|mp3|jpg|jpeg|png|mp4|pdf)\s*\(file attached\)$|^<attached: [^>]+>$/i;
 
 type Opts = { leadName: string; leadPhone: string | null; myNames: string[]; tz: string; now: Date };
@@ -66,7 +68,7 @@ export function datedSenders(raw: string): string[] {
   for (const line of raw.replace(/[\u200e\u200f\u202a-\u202e\u2066-\u2069]/g, "").split(/\r?\n/)) {
     const h = head(line);
     const s = h?.rest.match(SENDER);
-    if (s) out.push(s[1].trim());
+    if (s && !NOTICE.test(s[2].trim())) out.push(s[1].trim());
   }
   return out;
 }
@@ -96,7 +98,7 @@ export function parseChat(raw: string, o: Opts): ParsedChat {
     for (const [x, y] of [[a, b], [b, a]]) if (who.get(x) !== "other" && who.get(y) === "other") who.set(y, who.get(x) === "lead" ? "me" : "lead");
   }
   const dmy = dayFirst(rows.flatMap((r) => (r.head ? [r.head] : [])), o);
-  const messages = rows.filter((r) => r.text).map((r): ChatMsg => {
+  const messages = rows.filter((r) => r.text && !NOTICE.test(r.text)).map((r): ChatMsg => {
     const at = r.head ? toDate(r.head, dmy, o.tz) : null;
     return { at: at && !Number.isNaN(at.getTime()) ? at : null, who: who.get(r.sender)!, sender: r.sender, text: MEDIA.test(r.text) ? "(voice note or file)" : r.text };
   });

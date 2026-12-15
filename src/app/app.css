@@ -86,10 +86,14 @@
 .preview th{position:sticky;top:0;background:var(--glass-strong)}
 .drop{display:grid;place-items:center;gap:8px;padding:28px;border:2px dashed var(--edge);border-radius:16px;text-align:center;color:var(--muted)}
 .drop.over{border-color:var(--accent);background:var(--accent-soft)}
+.drop{position:relative}
+.drop input[type=file].sr-only{width:1px;min-height:0;padding:0}
 /* Chat import: a table on wide screens, one block per chat on phones */
 .imp{overflow-x:auto}
 .imp-file{max-width:220px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .imp-k{display:none}
+.imp-pick{min-width:220px;width:100%}
+.imp-cand{display:flex;flex-wrap:wrap;gap:4px 10px;margin-top:4px;font-size:12.5px;color:var(--muted)}
 @media (max-width:900px){
   .imp thead{display:none}
   .imp table,.imp tbody{display:block;width:100%;min-width:0}

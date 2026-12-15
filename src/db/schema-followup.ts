@@ -19,6 +19,7 @@ export const leadConversation = pgTable("lead_conversation", {
   source: text("source").notNull().default("paste"), // paste | export (a file from WhatsApp's own Export chat)
   firstAt: ts("first_at"), // first and last dated message, when the text has dates
   lastAt: ts("last_at"),
+  contact: text("contact"), // export only: the contact's name from the file name, which tells the lead's lines apart when the lead was picked by hand
   pairs: jsonb("pairs"), // lib/followup/examples Pair[]: how our side answered, for drafts to other leads
   createdBy: text("created_by"),
   confirmedAt: ts("confirmed_at"),

@@ -31,13 +31,20 @@ test("imports WhatsApp chat exports onto the matching leads", async ({ page }) =
   ]);
   const rows = page.locator("tbody tr");
   await expect(rows).toHaveCount(3);
-  await expect(rows.nth(0).getByRole("link", { name: "Import Phone Lead" })).toBeVisible();
-  await expect(rows.nth(1).getByRole("link", { name: /Import Zip Lead/ })).toBeVisible();
-  await expect(rows.nth(1)).toContainText("1 voice note not transcribed");
+  await expect(rows.nth(0).getByRole("combobox")).toHaveValue("Import Phone Lead •0001");
+  await expect(rows.nth(1).getByRole("combobox")).toHaveValue(/^Import Zip Lead .*•0002$/);
+  await expect(rows.nth(1)).toContainText("1 voice note not included");
+  // A wrong match can be changed by searching the leads; clearing it unchecks the row.
+  await rows.nth(0).getByRole("combobox").fill("");
+  await expect(rows.nth(0).getByRole("checkbox")).not.toBeChecked();
+  await rows.nth(0).getByRole("combobox").fill("Import Phone Lead •0001");
+  await expect(rows.nth(0).getByRole("checkbox")).toBeChecked();
   await expect(rows.nth(2)).toContainText("Not a WhatsApp chat export");
   if (shots) for (const [w, h] of [[1440, 900], [768, 1024], [375, 812]]) {
     await page.setViewportSize({ width: w, height: h });
     await page.screenshot({ path: `${shots}/import-${w}.png`, fullPage: true });
+    const wide = await page.evaluate(() => [...document.querySelectorAll("body *")].filter((e) => e.getBoundingClientRect().right > window.innerWidth + 1).slice(0, 5).map((e) => `${e.tagName}.${e.className}`));
+    expect(wide, `wider than ${w}px`).toEqual([]);
   }
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth + 1)).toBe(true);
   await page.getByRole("button", { name: "Save 2 chats" }).click();

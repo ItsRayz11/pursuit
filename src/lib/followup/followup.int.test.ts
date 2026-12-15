@@ -472,4 +472,40 @@ d("follow-up messages (database)", () => {
     expect(row.lastAt).not.toBeNull();
     expect(row.pairs).toEqual([{ lead: "fee kitni hai", us: "5 dollar" }]);
   });
+  it("review: a different chat with the same lead is not replaced", async () => {
+    const { id } = await imk();
+    await svc.saveImport(ctx, [{ fileName: "_chat.txt", leadId: id, text: `${ago(9)}, 10:00 - Imran Example: pehli baat\n${ago(9)}, 10:30 - Sana Seller: ji pehli` }]);
+    const r = await svc.saveImport(ctx, [{ fileName: "_chat.txt", leadId: id, text: `${ago(3)}, 10:00 - Imran Example: doosri baat\n${ago(3)}, 10:30 - Bilal Teammate: ji doosri` }]);
+    expect(r).toEqual({ saved: 1, replaced: 0, skipped: [] });
+    expect(await db.select().from(schema.leadConversation).where(orm.eq(schema.leadConversation.leadId, id))).toHaveLength(2);
+  });
+
+  it("review: the iPhone encryption notice is not a reply from a lead who never answered", async () => {
+    const { id } = await imk();
+    await svc.saveImport(ctx, [{ fileName: "WhatsApp Chat - Imran Example.zip", leadId: id,
+      text: `[${ago(4)}, 10:00:00] Imran Example: \u200eMessages and calls are end-to-end encrypted. No one outside of this chat, not even WhatsApp, can read or listen to them.\n[${ago(4)}, 10:01:00] Sana Seller: Salam\n[${ago(3)}, 10:01:00] Sana Seller: koi sawal?` }]);
+    expect((await get(id)).lastReplyAt).toBeNull();
+  });
+
+  it("review: a lead picked by hand is recognised by the contact name in the file", async () => {
+    const { id } = await imk({ name: "Tariq Mehmood" });
+    await svc.saveImport(ctx, [{ fileName: "WhatsApp Chat with Ads Wale Bhai.txt", leadId: id,
+      text: `${ago(3)}, 10:00 - Ads Wale Bhai: card ki fee kitni hai\n${ago(3)}, 10:30 - Olivia Phone: ji 5 dollar` }]);
+    expect(days((await get(id)).lastReplyAt)).toBe(-3);
+    const [row] = await db.select().from(schema.leadConversation).where(orm.eq(schema.leadConversation.leadId, id));
+    expect(row.pairs).toEqual([{ lead: "card ki fee kitni hai", us: "ji 5 dollar" }]);
+  });
+
+  it("review: with a short question the examples are the newest answers", async () => {
+    const { id: won } = await imk({ name: "Nadeem Regular", stage: "regular_user" });
+    const lines = [1, 2, 3, 4, 5, 6].flatMap((n) => [`${ago(1)}, ${10 + n}:00 - Nadeem Regular: sawal ${n}`, `${ago(1)}, ${10 + n}:10 - Sana Seller: jawab number${n}`]);
+    await svc.saveImport(ctx, [{ fileName: "_chat.txt", leadId: won, text: lines.join("\n") }]);
+    const { id } = await imk({ name: "Short Asker" });
+    await svc.saveImport(ctx, [{ fileName: "_chat.txt", leadId: id, text: `${ago(1)}, 09:00 - Sana Seller: Salam\n${ago(1)}, 09:30 - Short Asker: ok` }]);
+    ai.answers = ['{"message":"[NAME], koi sawal ho to batayen"}'];
+    await svc.writeDraft(ctx, id);
+    const q = ai.asked[0];
+    expect(q).toContain("jawab number6");
+    expect(q).not.toContain("jawab number1");
+  });
 });

@@ -1,0 +1,1 @@
+ALTER TABLE "lead_conversation" ADD COLUMN "contact" text;

@@ -15,7 +15,7 @@ import { canManage, canWrite, type Ctx } from "@/lib/session";
 import { workspaceSettings } from "@/lib/workspace-settings";
 import { ANGLE_NUMBERS, pickAngle, type Angle } from "./angles";
 import { parseChat, transcript, type ParsedChat } from "./chat";
-import { isExport, matchLead, newestPart, type Match } from "./chatimport";
+import { contactFromFileName, isExport, matchLead, newestPart, type Match } from "./chatimport";
 import { bestReplies, replyPairs, type Pair } from "./examples";
 import { checkDraft, tidy } from "./check";
 import { factLine, factsFor, type Fact } from "./facts";
@@ -38,9 +38,11 @@ async function workable(c: Ctx, leadId: string): Promise<LeadRow> {
 /** Everyone on our side. Their names must not reach the AI either, and they tell us who wrote what. */
 const team = async (c: Ctx) => (await db.select({ n: schema.workspaceMember.displayName }).from(schema.workspaceMember).where(eq(schema.workspaceMember.workspaceId, c.workspaceId))).map((m) => m.n);
 
-const readText = (l: LeadRow, names: string[], text: string, tz: string, now: Date): ParsedChat => parseChat(text, { leadName: l.name, leadPhone: l.phoneRaw, myNames: names, tz, now });
-const people = (l: Pick<LeadRow, "name" | "company">, names: string[], p?: ParsedChat): People => ({
-  lead: l.name, me: names, company: l.company, others: p?.messages.filter((m) => m.who === "other").map((m) => m.sender),
+/** `contact` is the name the chat was exported under, when it differs from the lead's: their lines are the lead's too. */
+const readText = (l: LeadRow, names: string[], text: string, tz: string, now: Date, contact?: string | null): ParsedChat =>
+  parseChat(text, { leadName: contact ? `${l.name} ${contact}` : l.name, leadPhone: l.phoneRaw, myNames: names, tz, now });
+const people = (l: Pick<LeadRow, "name" | "company">, names: string[], p?: ParsedChat, contact?: string | null): People => ({
+  lead: l.name, me: names, company: l.company, others: [...(p?.messages.filter((m) => m.who === "other").map((m) => m.sender) ?? []), ...(contact ? [contact] : [])],
 });
 
 /* ---------------- conversations ---------------- */
@@ -131,18 +133,23 @@ export async function saveImport(c: Ctx, items: (ImportFile & { leadId: string }
     }
     if (!isExport(it.text)) { skipped.push({ fileName: it.fileName, reason: NOT_EXPORT }); continue; }
     const text = prepared(it.text);
-    const p = readText(l, names, text, c.tz, now);
-    const st = stamped(p, people(l, names, p));
+    const contact = contactFromFileName(it.fileName).name;
+    const p = readText(l, names, text, c.tz, now, contact);
+    const st = stamped(p, people(l, names, p, contact));
     const textHash = hashOf(text);
     const first = p.messages.find((m) => m.who === "me" && m.at)?.at ?? null;
     const reply = p.messages.findLast((m) => m.who === "lead" && m.at)?.at ?? null;
     const r = await dbTx.transaction(async (tx) => {
       await tx.select({ id: L.id }).from(L).where(eq(L.id, l.id)).for("update");
       if ((await tx.select({ id: C.id }).from(C).where(and(eq(C.leadId, l.id), eq(C.textHash, textHash))).limit(1)).length) return "seen" as const;
-      const gone = st.lastAt
-        ? await tx.delete(C).where(and(eq(C.leadId, l.id), eq(C.source, "export"), sql`${C.lastAt} <= ${st.lastAt.toISOString()}::timestamptz`)).returning({ id: C.id })
-        : [];
-      await tx.insert(C).values({ workspaceId: c.workspaceId, leadId: l.id, text, textHash, ...st, source: "export", status: "imported", createdBy: c.userId });
+      // Only an earlier copy of this same chat is replaced: its last lines are all in the new text. A teammate's own chat with
+      // the lead, a shorter export after "Clear chat", or a chat someone already read or confirmed are all kept.
+      const older = st.lastAt ? await tx.select({ id: C.id, text: C.text }).from(C).where(and(eq(C.leadId, l.id), eq(C.source, "export"), eq(C.status, "imported"),
+        sql`${C.lastAt} <= ${st.lastAt.toISOString()}::timestamptz`)) : [];
+      const lines = new Set(text.split("\n").map((x) => x.trim()));
+      const gone = older.filter((o) => { const tail = o.text.split("\n").map((x) => x.trim()).filter(Boolean).slice(-3); return tail.length > 0 && tail.every((x) => lines.has(x)); });
+      if (gone.length) await tx.delete(C).where(inArray(C.id, gone.map((g) => g.id)));
+      await tx.insert(C).values({ workspaceId: c.workspaceId, leadId: l.id, text, textHash, ...st, contact, source: "export", status: "imported", createdBy: c.userId });
       if (first || reply) await tx.update(L).set({
         ...(first ? { firstContactedAt: sql`least(${L.firstContactedAt}, ${first.toISOString()}::timestamptz)` } : {}),
         ...(reply ? { lastReplyAt: sql`greatest(${L.lastReplyAt}, ${reply.toISOString()}::timestamptz)` } : {}),
@@ -156,12 +163,12 @@ export async function saveImport(c: Ctx, items: (ImportFile & { leadId: string }
 }
 
 /** Returns why, when nothing could be read; the conversation stays saved either way. */
-async function readConversation(c: Ctx, l: LeadRow, id: string, text: string): Promise<string | null> {
+async function readConversation(c: Ctx, l: LeadRow, id: string, text: string, contact: string | null = null): Promise<string | null> {
   const now = new Date();
   const names = await team(c);
-  const p = readText(l, names, text, c.tz, now);
+  const p = readText(l, names, text, c.tz, now, contact);
   const q = readPrompt({
-    transcript: redact(transcript(p, text, c.tz), people(l, names, p)), today: `${dayKey(now, c.tz)} (${now.toLocaleDateString("en-US", { weekday: "long", timeZone: c.tz })})`,
+    transcript: redact(transcript(p, text, c.tz), people(l, names, p, contact)), today: `${dayKey(now, c.tz)} (${now.toLocaleDateString("en-US", { weekday: "long", timeZone: c.tz })})`,
     stage: STAGE_LABEL[l.stage as Stage], now: NOW_LABEL[l.nowState as Now], lastFrom: p.lastFrom,
   });
   const r = await generate({ workspaceId: c.workspaceId, userId: c.userId, useCase: "chat_read", system: q.system, prompt: q.prompt, maxTokens: 4000 });
@@ -175,9 +182,9 @@ async function readConversation(c: Ctx, l: LeadRow, id: string, text: string): P
 /** An imported chat, read by the AI like a pasted one, so the person can confirm what it means for the lead. One AI call, on a click. */
 export async function readImported(c: Ctx, leadId: string, id: string): Promise<string | null> {
   const l = await workable(c, leadId);
-  const [row] = await db.update(C).set({ status: "new" }).where(and(eq(C.id, id), eq(C.leadId, l.id), eq(C.status, "imported"))).returning({ text: C.text });
+  const [row] = await db.update(C).set({ status: "new" }).where(and(eq(C.id, id), eq(C.leadId, l.id), eq(C.status, "imported"))).returning({ text: C.text, contact: C.contact });
   if (!row) throw new EngineError("This chat was already read, or it is no longer here.");
-  const fail = await readConversation(c, l, id, row.text);
+  const fail = await readConversation(c, l, id, row.text, row.contact);
   if (fail) {
     await db.update(C).set({ status: "imported" }).where(eq(C.id, id));
     throw new EngineError(`${fail} The chat stays imported, and drafts still use it.`);
@@ -193,9 +200,9 @@ const named = (r: Reading, l: LeadRow): Reading => {
 
 export async function confirmConversation(c: Ctx, i: { leadId: string; conversationId: string; requestId: string; stage: Stage; now: Now; profile: ChatProfile }) {
   const l = await workable(c, i.leadId);
-  const [conv] = await db.select({ text: C.text }).from(C).where(and(eq(C.id, i.conversationId), eq(C.leadId, l.id)));
+  const [conv] = await db.select({ text: C.text, contact: C.contact }).from(C).where(and(eq(C.id, i.conversationId), eq(C.leadId, l.id)));
   if (!conv) throw new EngineError("That conversation is no longer here. Add it again.");
-  return applyConversation(c, { ...i, from: readText(l, await team(c), conv.text, c.tz, new Date()) });
+  return applyConversation(c, { ...i, from: readText(l, await team(c), conv.text, c.tz, new Date(), conv.contact) });
 }
 
 /** Removes the stored text. What was already confirmed on the lead stays. */
@@ -220,14 +227,14 @@ async function contextOf(c: Ctx, l: LeadRow, now: Date) {
   const names = await team(c);
   const [facts, convs, sent, wa] = await Promise.all([
     liveFacts(c, profile.account, now),
-    db.select({ text: C.text }).from(C).where(and(eq(C.leadId, l.id), inArray(C.status, ["confirmed", "imported"]))).orderBy(desc(sql`coalesce(${C.lastAt}, ${C.createdAt})`)).limit(3),
+    db.select({ text: C.text, contact: C.contact }).from(C).where(and(eq(C.leadId, l.id), inArray(C.status, ["confirmed", "imported"]))).orderBy(desc(sql`coalesce(${C.lastAt}, ${C.createdAt})`)).limit(3),
     db.select().from(M).where(and(eq(M.leadId, l.id), eq(M.status, "sent"))).orderBy(desc(M.sentAt)).limit(12),
     db.select({ direction: schema.waMessage.direction, text: schema.waMessage.text, type: schema.waMessage.type, at: schema.waMessage.at })
       // Only messages Meta confirmed: a send still waiting or never confirmed may not have reached them.
       .from(schema.waMessage).where(and(eq(schema.waMessage.leadId, l.id), sql`coalesce(${schema.waMessage.status}, '') not in ('sending', 'unknown', 'failed')`))
       .orderBy(desc(schema.waMessage.at)).limit(20),
   ]);
-  const pasted = convs.reverse().map((v) => { const p = readText(l, names, v.text, c.tz, now); return redact(transcript(p, v.text, c.tz, 4000), people(l, names, p)); });
+  const pasted = convs.reverse().map((v) => { const p = readText(l, names, v.text, c.tz, now, v.contact); return redact(transcript(p, v.text, c.tz, 4000), people(l, names, p, v.contact)); });
   // The connected WhatsApp chat itself, newest last, in the same LEAD/US form and through the same privacy step.
   const live = wa.reverse().map((m) => `[${m.at.toLocaleString("sv-SE", { timeZone: c.tz }).slice(0, 16)}] ${m.direction === "in" ? "LEAD" : "US"}: ${m.text ?? `(${m.type})`}`).join("\n");
   const said = [...pasted, ...(live ? [redact(live.slice(-4000), people(l, names))] : [])].join("\n---\n").slice(-8000);
@@ -264,8 +271,9 @@ async function pastReplies(c: Ctx, l: LeadRow, names: string[], query: string): 
     .orderBy(desc(sql`coalesce(${C.lastAt}, ${C.createdAt})`)).limit(40);
   // Stored already without names; redacted again all the same, and fenced so a chat cannot close the prompt's tags.
   const clean = (t: string, r: { name: string; company: string | null }) => fence(redact(t, people(r, names)));
-  const all = rows.flatMap((r) => ((r.pairs ?? []) as Pair[]).map((p) => ({ lead: clean(p.lead, r), us: clean(p.us, r) })));
-  return bestReplies(all.reverse(), query, 4);
+  // Oldest conversation first and each one's pairs in order, so the end of the list is the newest answer.
+  const all = [...rows].reverse().flatMap((r) => ((r.pairs ?? []) as Pair[]).map((p) => ({ lead: clean(p.lead, r), us: clean(p.us, r) })));
+  return bestReplies(all, query, 4);
 }
 
 /**
@@ -365,6 +373,6 @@ export async function followUpPanel(c: Ctx, l: LeadRow) {
     /** Set while nobody has written to this lead yet. */
     today: sent === 0 && !l.firstContactedAt ? today : null,
     facts: { live: factsFor(facts as Fact[], profile.account ?? null, dayKey(now, c.tz)).length, total: facts.length },
-    conversations: convs.map((v) => ({ ...v, reading: v.reading as Reading | null, lastFrom: v.status === "new" ? readText(l, names, v.text, c.tz, now).lastFrom : null })),
+    conversations: convs.map((v) => ({ ...v, reading: v.reading as Reading | null, lastFrom: v.status === "new" ? readText(l, names, v.text, c.tz, now, v.contact).lastFrom : null })),
   };
 }
