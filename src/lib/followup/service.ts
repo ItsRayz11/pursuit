@@ -1,5 +1,5 @@
 import "server-only";
-import { knowledgeFor, tabOfLead } from "@/lib/knowledge";
+import { fence, knowledgeFor, tabOfLead } from "@/lib/knowledge";
 import { createHash } from "node:crypto";
 import { and, asc, desc, eq, gt, gte, inArray, isNull, ne, or, sql } from "drizzle-orm";
 import { fromZonedTime } from "date-fns-tz";
@@ -53,8 +53,11 @@ export async function saveConversation(c: Ctx, leadId: string, raw: string): Pro
   const text = raw.replace(/\r\n/g, "\n").trim();
   if (text.length < 3) throw new EngineError("Paste the chat or write what was said.");
   if (text.length > MAX_TEXT) throw new EngineError("That is too long. Paste the most recent part of the chat.");
-  const textHash = createHash("sha256").update(text.replace(/\s+/g, " ")).digest("hex");
-  const [row] = await db.insert(C).values({ workspaceId: c.workspaceId, leadId: l.id, text, textHash, createdBy: c.userId }).onConflictDoNothing().returning({ id: C.id });
+  const textHash = hashOf(text);
+  const names = await team(c);
+  const parsed = readText(l, names, text, c.tz, new Date());
+  const [row] = await db.insert(C).values({ workspaceId: c.workspaceId, leadId: l.id, text, textHash, ...stamped(parsed, people(l, names, parsed)), createdBy: c.userId })
+    .onConflictDoNothing().returning({ id: C.id });
   if (!row) {
     const [old] = await db.select({ id: C.id, status: C.status }).from(C).where(and(eq(C.leadId, l.id), eq(C.textHash, textHash)));
     if (old?.status === "new") return { id: old.id, note: "This text was already added. Check it below." };
@@ -66,10 +69,13 @@ export async function saveConversation(c: Ctx, leadId: string, raw: string): Pro
 
 const hashOf = (text: string) => createHash("sha256").update(text.replace(/\s+/g, " ")).digest("hex");
 
-/** First and last dated message, and how our side answered, kept with the text so drafts need not parse every chat again. */
-function stamped(p: ParsedChat) {
+/**
+ * First and last dated message, and how our side answered, kept with the text so drafts need not parse every chat again.
+ * The pairs are stored without the people's names and numbers, since they are shown to the AI for other leads.
+ */
+function stamped(p: ParsedChat, who: People | null) {
   const dated = p.messages.flatMap((m) => (m.at ? [m.at] : []));
-  const pairs = replyPairs(p);
+  const pairs = who ? replyPairs(p).map((x) => ({ lead: redact(x.lead, who), us: redact(x.us, who) })) : [];
   return { firstAt: dated[0] ?? null, lastAt: dated.at(-1) ?? null, pairs: pairs.length ? pairs : null };
 }
 
@@ -100,7 +106,7 @@ export async function previewImport(c: Ctx, files: ImportFile[]): Promise<Import
     const lead = leads.find((l) => l.id === m.leadId);
     const text = prepared(f.text);
     const p = parseChat(text, { leadName: lead?.name ?? "", leadPhone: lead?.phoneRaw ?? null, myNames: names, tz: c.tz, now });
-    const st = stamped(p);
+    const st = stamped(p, null);
     const seen = lead && (await db.select({ id: C.id }).from(C).where(and(eq(C.leadId, lead.id), eq(C.textHash, hashOf(text)))).limit(1)).length;
     const problem = m.group ? "Group chat" : !lead ? "Pick a lead" : seen ? "Already imported" : null;
     return { fileName: f.fileName, leadId: lead?.id ?? null, leadName: lead?.name ?? null, how: m.how, candidates: m.candidates, messages: p.messages.length, firstAt: st.firstAt, lastAt: st.lastAt, problem };
@@ -126,7 +132,7 @@ export async function saveImport(c: Ctx, items: (ImportFile & { leadId: string }
     if (!isExport(it.text)) { skipped.push({ fileName: it.fileName, reason: NOT_EXPORT }); continue; }
     const text = prepared(it.text);
     const p = readText(l, names, text, c.tz, now);
-    const st = stamped(p);
+    const st = stamped(p, people(l, names, p));
     const textHash = hashOf(text);
     const first = p.messages.find((m) => m.who === "me" && m.at)?.at ?? null;
     const reply = p.messages.findLast((m) => m.who === "lead" && m.at)?.at ?? null;
@@ -256,7 +262,9 @@ async function pastReplies(c: Ctx, l: LeadRow, names: string[], query: string): 
   const rows = await db.select({ pairs: C.pairs, name: L.name, company: L.company }).from(C).innerJoin(L, eq(L.id, C.leadId))
     .where(and(scopeAny(c), ne(L.id, l.id), inArray(L.stage, WENT_WELL), inArray(C.status, ["confirmed", "imported"]), sql`${C.pairs} is not null`))
     .orderBy(desc(sql`coalesce(${C.lastAt}, ${C.createdAt})`)).limit(40);
-  const all = rows.flatMap((r) => ((r.pairs ?? []) as Pair[]).map((p) => ({ lead: redact(p.lead, people(r, names)), us: redact(p.us, people(r, names)) })));
+  // Stored already without names; redacted again all the same, and fenced so a chat cannot close the prompt's tags.
+  const clean = (t: string, r: { name: string; company: string | null }) => fence(redact(t, people(r, names)));
+  const all = rows.flatMap((r) => ((r.pairs ?? []) as Pair[]).map((p) => ({ lead: clean(p.lead, r), us: clean(p.us, r) })));
   return bestReplies(all.reverse(), query, 4);
 }
 
