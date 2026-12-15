@@ -60,7 +60,7 @@ export default async function FollowUps({ searchParams }: { searchParams: Promis
         {today && (today.count >= today.limit
           ? <Warn why="Messaging many new people in one day can get your WhatsApp number reported.">Daily limit reached ({today.count} of {today.limit}). Continue tomorrow.</Warn>
           : <p>New people messaged today: {today.count} of {today.limit}</p>)}</div>
-        {today && <div className="acts"><Link className="btn add" href="/followups/send"><MessageCircle size={18} aria-hidden="true" />Send queue</Link></div>}</header>
+        {today && <div className="acts"><Link className="chip" href="/followups/import">Import chats</Link><Link className="btn add" href="/followups/send"><MessageCircle size={18} aria-hidden="true" />Send queue</Link></div>}</header>
       <section className="panel glass">
         <div className="seg" role="tablist" aria-label="Follow-up views">
           {views.map((v) => (
