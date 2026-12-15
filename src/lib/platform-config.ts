@@ -35,7 +35,6 @@ export const SETTINGS = [
   { key: "WHATSAPP_APP_ID", label: "Meta app ID", secret: false, placeholder: "From App settings > Basic" },
   { key: "WHATSAPP_APP_SECRET", label: "Meta app secret", secret: true, placeholder: "From App settings > Basic > App secret" },
   { key: "WHATSAPP_VERIFY_TOKEN", label: "Webhook verify token", secret: true, placeholder: "Any long random text, also pasted in Meta" },
-  { key: "WHATSAPP_CONFIG_ID", label: "Embedded Signup configuration ID (optional)", secret: false, placeholder: "From Facebook Login for Business > Configurations" },
 ] as const satisfies readonly Def[];
 
 export const SETTING_KEYS = SETTINGS.map((s) => s.key) as SettingKey[];
@@ -47,7 +46,7 @@ export const SETTING_GROUPS = [
   { id: "feeds", title: "Job feeds", what: "Extra job sources for Discover. Each one is optional.", keys: ["TWITTERAPI_IO_KEY", "JOOBLE_API_KEY"] },
   { id: "webhook", title: "Reminder webhook", what: "Forwards reminders to your own endpoint (WhatsApp, email or push relay).", keys: ["WEBHOOK_URL", "WEBHOOK_SECRET"] },
   { id: "whatsapp", title: "WhatsApp (Meta app)", what: "Lets Meta deliver WhatsApp messages to Pursuit, and shows the Connect with Meta button in Settings.",
-    keys: ["WHATSAPP_APP_ID", "WHATSAPP_APP_SECRET", "WHATSAPP_VERIFY_TOKEN", "WHATSAPP_CONFIG_ID"] },
+    keys: ["WHATSAPP_APP_ID", "WHATSAPP_APP_SECRET", "WHATSAPP_VERIFY_TOKEN"] },
   { id: "ai", title: "Platform AI keys", what: "Used when a workspace has no key of its own, up to the daily limit per workspace. Each provider is optional; they are tried in this order.",
     keys: ["ANTHROPIC_API_KEY", "ANTHROPIC_MODEL", "OPENAI_API_KEY", "OPENAI_MODEL", "GOOGLE_AI_API_KEY", "GOOGLE_AI_MODEL", "OPENROUTER_API_KEY", "OPENROUTER_MODEL", "PLATFORM_AI_DAILY_LIMIT"] },
 ] as const satisfies readonly { id: string; title: string; what: string; keys: readonly SettingKey[] }[];

@@ -49,5 +49,10 @@ describe("roles", () => {
     expect(js.test("Senior AI Engineer")).toBe(true);
     expect(js.test("Maintain the website")).toBe(false);
     expect(roleRegex([])).toBeNull();
+    const hr = new RegExp(roleRegex(roleWords({ roles: ["hr", "partnerships"], custom: [] }))!.replace(/\\m/g, "\\b").replace(/\\M/g, "\\b"), "i");
+    expect(hr.test("Senior Technical Recruiter")).toBe(true);
+    expect(hr.test("Head of Partnerships")).toBe(true);
+    expect(hr.test("Recruiting Coordinator")).toBe(true);
+    expect(hr.test("Solidity Engineer")).toBe(false);
   });
 });

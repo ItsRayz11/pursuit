@@ -44,7 +44,7 @@ export const ROLE_GROUPS = [
     { id: "support", label: "Customer support", words: ["support", "customer service", "helpdesk"] },
     { id: "research", label: "Research and analyst", words: ["research", "analyst"] },
     { id: "hr", label: "HR and recruiting", words: ["recruit", "talent", "hr ", "people"] },
-    { id: "finance", label: "Finance and legal", words: ["finance", "accountant", "legal", "compliance", "tax"] },
+    { id: "finance", label: "Finance and legal", words: ["finance", "financial", "accountant", "accounting", "legal", "compliance", "tax"] },
   ] },
 ] as const;
 
@@ -71,8 +71,11 @@ export function roleWords(p: RolePrefs): string[] {
   return [...new Set([...p.roles.flatMap((id) => BY_ID.get(id)?.words ?? []), ...p.custom].map((w) => w.trim().toLowerCase()).filter(Boolean))].slice(0, 60);
 }
 
-/** One Postgres regex (for ~*) matching any of the words as whole words. Null when there are none. */
+/**
+ * One Postgres regex (for ~*) matching any of the words as whole words plus common endings, so "recruit" matches "Recruiter"
+ * and "partnership" matches "Partnerships", while "ai" still does not match "maintain". Null when there are none.
+ */
 export function roleRegex(words: string[]): string | null {
   const esc = words.map((w) => w.replace(/[.*+?^${}()|[\]\\]/g, "\\$&").replace(/\s+/g, "\\s+"));
-  return esc.length ? `\\m(${esc.join("|")})\\M` : null;
+  return esc.length ? `\\m(${esc.join("|")})(s|es|er|ers|ing|ings)?\\M` : null;
 }

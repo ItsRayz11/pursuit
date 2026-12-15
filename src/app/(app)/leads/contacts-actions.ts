@@ -27,20 +27,22 @@ export async function findContactsAction(leadId: string): Promise<ContactsResult
   const row = companyFromRow(lead.sourceRaw);
   const company = lead.company || row.company;
   const keys = await dataKeys(c.workspaceId, [...ENRICH_PROVIDERS, "serper"]);
-  // The company's own site: saved on the lead, in its sheet row, its email's domain (not gmail and the like), or a search on its name.
-  let domain = domainOf(lead.companyDomain) ?? leadDomain(lead.website ?? row.website, lead.email);
+  // The company's own site: the website on the lead (or its sheet row) first, so a website fixed under Details wins; then the
+  // saved company domain, the email's domain (not gmail and the like), or a search on its name.
+  let domain = leadDomain(lead.website || row.website) ?? domainOf(lead.companyDomain) ?? leadDomain(null, lead.email);
   const shared = !domain && domainOf(lead.website);
+  let searchFailed = false;
   if (!domain && company && keys.serper) {
-    try { domain = await websiteFromSearch(company, keys.serper, lead.location); } catch { /* search failed: fall through to the message below */ }
+    try { domain = await websiteFromSearch(company, keys.serper, lead.location); } catch { searchFailed = true; }
   }
   if (!domain) {
     if (shared && isSharedHost(shared)) return { ok: false, error: `${shared} hosts many companies, so a lookup would find its own staff. Add the company's own website under Details.` };
     return { ok: false, error: company
-      ? `No website found for “${company}”. ${keys.serper ? "A Google search found only social or directory pages." : "Connect Serper in Settings to search for it by name,"} or add it under Details.`
+      ? `No website found for “${company}”. ${!keys.serper ? "Connect Serper in Settings to search for it by name, or" : searchFailed ? "The Google search (Serper) failed. Try again, or" : "A Google search found only social or directory pages. You can"} add it under Details.`
       : "This lead has no company website, and its email is a personal address. Add the website under Details." };
   }
-  if (!lead.companyDomain || (!lead.company && company)) {
-    await db.update(schema.lead).set({ companyDomain: lead.companyDomain ?? domain, company: lead.company ?? company }).where(eq(schema.lead.id, lead.id));
+  if (lead.companyDomain !== domain || (!lead.company && company)) {
+    await db.update(schema.lead).set({ companyDomain: domain, company: lead.company || company }).where(eq(schema.lead.id, lead.id));
   }
   delete keys.serper;
   const r = await findContacts(domain, keys);

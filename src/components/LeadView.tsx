@@ -63,12 +63,11 @@ export async function LeadView({ id, modal = false }: { id: string; modal?: bool
   const sc = l.scoreBreakdown as ScoreResult | null;
   const link = app ? safeHref(l.sourceUrl) ?? safeHref(l.website) : null;
   const heading = app ? (l.title || l.name) : l.name;
-  const subhead = app ? [l.company, l.location].filter(Boolean).join(", ") : [l.company, l.phoneRaw, l.email].filter(Boolean).join(" · ");
-
   // Company and website saved on the lead, else read from its sheet row (leads imported before these were read).
   const row = companyFromRow(l.sourceRaw);
-  const company = l.company ?? (app ? null : row.company);
-  const website = l.website ?? (app ? null : row.website);
+  const company = l.company || (app ? null : row.company);
+  const website = l.website || (app ? null : row.website);
+  const subhead = app ? [l.company, l.location].filter(Boolean).join(", ") : [l.company, l.phoneRaw, l.email].filter(Boolean).join(" · ");
   const siteHref = !app && website ? safeHref(/^https?:\/\//i.test(website) ? website : `https://${website}`) : null;
   const msDone = MS.filter(([k]) => Boolean(l[k])).length;
   const ic = (I: typeof Activity) => <I size={17} />;

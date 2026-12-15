@@ -157,9 +157,8 @@ async function validateGroup(id: string, value: (k: SettingKey) => string | null
     try { if (new URL(url).protocol !== "https:") return "The webhook URL must start with https://."; } catch { return "The webhook URL is not a valid address."; }
   }
   if (id === "whatsapp") {
-    const appId = value("WHATSAPP_APP_ID"), secret = value("WHATSAPP_APP_SECRET"), token = value("WHATSAPP_VERIFY_TOKEN"), cfg = value("WHATSAPP_CONFIG_ID");
+    const appId = value("WHATSAPP_APP_ID"), secret = value("WHATSAPP_APP_SECRET"), token = value("WHATSAPP_VERIFY_TOKEN");
     if (appId && !/^\d{5,25}$/.test(appId)) return "The Meta app ID is a number, from App settings > Basic.";
-    if (cfg && !/^\d{5,25}$/.test(cfg)) return "The configuration ID is a number, from Facebook Login for Business > Configurations.";
     if (secret && !/^[0-9a-f]{32}$/i.test(secret)) return "The app secret is 32 letters and digits, from App settings > Basic > App secret.";
     if (token && token.length < 16) return "Make the verify token at least 16 characters, for example a long random phrase.";
     if (appId && secret && (changed.has("WHATSAPP_APP_ID") || changed.has("WHATSAPP_APP_SECRET"))) return metaAppCheck(appId, secret);

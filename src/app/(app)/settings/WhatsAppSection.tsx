@@ -1,4 +1,5 @@
 import Link from "next/link";
+import { settingSource } from "@/lib/platform-config";
 import { and, desc, eq } from "drizzle-orm";
 import { db, schema } from "@/db";
 import type { Ctx } from "@/lib/session";
@@ -38,8 +39,9 @@ export async function WhatsAppSection({ c }: { c: Ctx }) {
   const ready = Boolean(process.env.WHATSAPP_APP_SECRET && process.env.WHATSAPP_VERIFY_TOKEN);
   const hook = `${appUrl()}/api/whatsapp/webhook`;
   // Meta's signup button needs the app and its Embedded Signup configuration; without them only the manual form shows.
-  const signup = process.env.WHATSAPP_APP_ID && process.env.WHATSAPP_CONFIG_ID
-    ? { appId: process.env.WHATSAPP_APP_ID, configId: process.env.WHATSAPP_CONFIG_ID, version: process.env.WHATSAPP_GRAPH_VERSION || "v27.0" } : null;
+  // Both must be host env values: the page's security policy (proxy.ts) allows Meta's SDK only when it sees them.
+  const signup = settingSource("WHATSAPP_APP_ID") === "host" && process.env.WHATSAPP_CONFIG_ID
+    ? { appId: process.env.WHATSAPP_APP_ID ?? "", configId: process.env.WHATSAPP_CONFIG_ID, version: process.env.WHATSAPP_GRAPH_VERSION || "v27.0" } : null;
   return (
     <>
       <p className="sub title-tip">Messages with leads arrive on their lead by themselves, and messages you send from the phone are recorded.
