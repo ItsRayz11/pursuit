@@ -89,4 +89,23 @@ describe("WhatsApp notices", () => {
     const p = parseChat("[11/12/2026, 15:45:10] Ali Khan: \u200eAli Khan is a contact\n[11/12/2026, 15:45:11] Ali Khan: \u200eMissed voice call\n[11/12/2026, 15:45:12] Ali Khan: \u200eThis business uses a secure service from Meta to manage this chat. Tap to learn more.", o);
     expect(p.messages).toEqual([]);
   });
+  it("drops number and security code notices in WhatsApp's own words", () => {
+    const p = parseChat([
+      "[11/12/2026, 15:45:10] Ali Khan: ‎Your security code with Ali Khan changed. Tap to learn more.",
+      "[11/12/2026, 15:45:11] Ali Khan: ‎Ali Khan changed their phone number to a new number. Tap to message or add the new number.",
+      "[11/12/2026, 15:45:12] Ali Khan: ‎Ali Khan changed to +92 300 1234567",
+      "[11/12/2026, 15:45:13] Ali Khan: ‎Disappearing messages were turned off.",
+    ].join("\n"), o);
+    expect(p.messages).toEqual([]);
+  });
+  it("keeps a lead's own words that only sound like a notice", () => {
+    const said = ["my card security code changed, what now?", "I changed to a new number", "disappearing messages kaise band karun", "this business is legit?", "missed voice call aapki, call karo"];
+    const p = parseChat(said.map((t, i) => `[11/12/2026, 15:4${i}:10] Ali Khan: ${t}`).join("\n"), o);
+    expect(p.messages.map((m) => m.text)).toEqual(said);
+  });
+  it("a notice does not make the contact a second person in the chat", () => {
+    // Without the notice there are two people, so the unknown one is the lead.
+    const p = parseChat("[11/12/2026, 15:45:10] Ali Khan: ‎Ali Khan is a contact\n[11/12/2026, 15:46:10] Sana Seller: salam\n[11/12/2026, 15:47:10] Ads Wale: ji fee?", o);
+    expect(p.messages.map((m) => m.who)).toEqual(["me", "lead"]);
+  });
 });

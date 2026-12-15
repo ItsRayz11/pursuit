@@ -52,7 +52,8 @@ export function ChatImport({ leads }: { leads: LeadOpt[] }) {
         part.forEach((x, i) => {
           x.row = r.data[i];
           x.leadId = r.data[i].leadId ?? "";
-          x.pick = labelOf.get(x.leadId) ?? "";
+          // A lead past the page's list is still shown by name, so a ticked row never has an empty lead box.
+          x.pick = labelOf.get(x.leadId) ?? r.data[i].leadName ?? "";
           if (r.data[i].problem && r.data[i].problem !== "Pick a lead") { x.error = r.data[i].problem; x.on = false; }
           // A match by name is a guess worth a look, so it starts unticked; a match by phone is ticked.
           if (!x.leadId || r.data[i].how === "name") x.on = false;
@@ -118,6 +119,7 @@ export function ChatImport({ leads }: { leads: LeadOpt[] }) {
                     <td className="num">{x.row && !x.error ? <><span className="imp-k">Messages </span>{x.row.messages}</> : ""}</td>
                     <td>{x.row && !x.error ? span(x.row) : ""}</td>
                     <td>{x.error ? <span className="err">{x.error}</span>
+                      : x.row?.how === "name" && x.leadId === x.row.leadId && !x.on ? <span className="title-tip">Matched by name <Tip>Check this is the right lead, then tick the row to save it.</Tip></span>
                       : x.audio > 0 && x.voice === 0 ? <span className="title-tip">{x.audio} voice note{x.audio === 1 ? "" : "s"} not included <Tip>Only the text of the chat is imported. What was said in voice notes is not part of it.</Tip></span>
                       : x.voice > 0 ? `${x.voice} voice note${x.voice === 1 ? "" : "s"} as text` : ""}</td>
                   </tr>

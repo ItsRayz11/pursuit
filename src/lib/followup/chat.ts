@@ -24,7 +24,17 @@ const EXPORT = new RegExp(`^\\[?${DATE},?\\s+${TIME}\\]?\\s*(?:-\\s*)?(.*)$`, "i
 const COPIED = new RegExp(`^\\[${TIME},\\s*${DATE}\\]\\s*(.*)$`, "i"); // [3:45 PM, 12/11/2026] Name: text
 const SENDER = /^([^:]{1,60}):\s?([\s\S]*)$/;
 /** Lines WhatsApp writes itself. iPhone exports credit some of them to the contact, so they would read as the lead writing. */
-const NOTICE = /^(messages and calls are end-to-end encrypted|messages to this chat and calls are now secured|this business (uses|is using|works with)|.{1,80} is a contact\.?$|missed (voice|video|group voice|group video) call|.{0,80}security code (with .{1,80} )?changed|.{1,80} changed (their|to) (phone number|a new number)|disappearing messages|.{1,80} (turned on|turned off) disappearing messages|you blocked this contact|you unblocked this contact)/i;
+/** Lines WhatsApp writes itself. iPhone exports credit some of them to the contact, so they would read as the lead writing.
+ *  Matched on WhatsApp's own wording, so a lead who writes "my security code changed" is still heard. */
+const NOTICE = new RegExp(`^(?:${[
+  String.raw`messages and calls are end-to-end encrypted`, String.raw`messages to this chat and calls are now secured`,
+  String.raw`this business (?:uses|is using) a secure service`, String.raw`this business works with other companies`, String.raw`this chat is with a business account`,
+  String.raw`.{1,80} is a contact\.?$`, String.raw`missed (?:group )?(?:voice|video) call\.?$`,
+  String.raw`your security code with .{1,80} changed`, String.raw`.{1,80}'s security code changed`,
+  String.raw`.{1,80} changed their phone number to a new number`, String.raw`.{1,80} changed to \+?[\d\s()-]{7,}\.?$`,
+  String.raw`disappearing messages (?:were|are) (?:turned|now)`, String.raw`.{1,80} turned (?:on|off) disappearing messages`,
+  String.raw`you (?:blocked|unblocked) this contact\.?$`,
+].join("|")})`, "i");
 const MEDIA = /^<?(media|audio|image|video|sticker|document) omitted>?$|^\S+\.(opus|ogg|m4a|mp3|jpg|jpeg|png|mp4|pdf)\s*\(file attached\)$|^<attached: [^>]+>$/i;
 
 type Opts = { leadName: string; leadPhone: string | null; myNames: string[]; tz: string; now: Date };
@@ -75,7 +85,7 @@ export function datedSenders(raw: string): string[] {
 
 export function parseChat(raw: string, o: Opts): ParsedChat {
   const text = raw.replace(/[‎‏‪-‮⁦-⁩]/g, "").replace(/[  ]/g, " ");
-  const rows: { head: Head | null; sender: string; text: string }[] = [];
+  const rows: { head: Head | null; sender: string; text: string; notice?: boolean }[] = [];
   const mine = new Set(o.myNames.flatMap(words));
   const theirs = words(o.leadName);
   const phone = normalizePhone(o.leadPhone);
@@ -85,12 +95,13 @@ export function parseChat(raw: string, o: Opts): ParsedChat {
   for (const line of text.split(/\r?\n/)) {
     const h = head(line);
     const s = (h ? h.rest : line).match(SENDER);
-    if (h) { if (s) rows.push({ head: h, sender: s[1].trim(), text: s[2].trim() }); } // no sender = a WhatsApp notice
+    // No sender = a WhatsApp notice. A notice credited to someone stays as a row, so the lines under it are not added to the message before.
+    if (h) { if (s) rows.push({ head: h, sender: s[1].trim(), text: s[2].trim(), notice: NOTICE.test(s[2].trim()) }); }
     else if (s && (isMe(s[1]) || isLead(s[1]))) rows.push({ head: null, sender: s[1].trim(), text: s[2].trim() });
     else if (rows.length && line.trim()) rows.at(-1)!.text += `\n${line.trim()}`;
   }
 
-  const senders = [...new Set(rows.map((r) => r.sender))];
+  const senders = [...new Set(rows.flatMap((r) => (r.notice ? [] : [r.sender])))];
   const who = new Map<string, Who>(senders.map((s) => [s, isLead(s) ? "lead" : isMe(s) ? "me" : "other"]));
   // Two people talking and one of them is known: the other one is known too.
   if (senders.length === 2) {
@@ -98,7 +109,7 @@ export function parseChat(raw: string, o: Opts): ParsedChat {
     for (const [x, y] of [[a, b], [b, a]]) if (who.get(x) !== "other" && who.get(y) === "other") who.set(y, who.get(x) === "lead" ? "me" : "lead");
   }
   const dmy = dayFirst(rows.flatMap((r) => (r.head ? [r.head] : [])), o);
-  const messages = rows.filter((r) => r.text && !NOTICE.test(r.text)).map((r): ChatMsg => {
+  const messages = rows.filter((r) => r.text && !r.notice).map((r): ChatMsg => {
     const at = r.head ? toDate(r.head, dmy, o.tz) : null;
     return { at: at && !Number.isNaN(at.getTime()) ? at : null, who: who.get(r.sender)!, sender: r.sender, text: MEDIA.test(r.text) ? "(voice note or file)" : r.text };
   });
