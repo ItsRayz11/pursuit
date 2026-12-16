@@ -235,20 +235,22 @@ d("write-back (database, fake Google)", () => {
       expect(r.errors).toEqual([]);
       expect(grid[0][SUM]).toBe("Pursuit summary");
       const line = grid[rowOf(id)][SUM];
-      expect(line).toContain("Seen and replied (WhatsApp)");
-      expect(line).toContain("2 tries");
-      expect(line).toContain("Note: wants card limits");
+      expect(line.split("\n")[0]).toBe("Contacted · 2 tries");
+      expect(line).toMatch(/\n\d+ \w+ · WhatsApp · Seen and replied: “wants card limits”$/);
       expect(grid[rowOf(id)][HEADER.indexOf("Status")]).toBe("💬 WhatsApp"); // nothing else in the row moved
 
       writes = [];
       await write.pushConnection(connId, { leadId: l.id });
       expect(writes).toHaveLength(0); // nothing new: no write
 
-      await db.insert(schema.leadActivity).values({ leadId: l.id, workspaceId, type: "note", actorId: userId, summary: "call after Eid" });
+      await db.insert(schema.leadActivity).values({ leadId: l.id, workspaceId, type: "no_answer", actorId: userId, summary: "No answer (call). Retry scheduled (attempt 1 of 3)", occurredAt: new Date(Date.now() + 60_000) });
       writes = [];
       await write.pushConnection(connId, { leadId: l.id });
-      expect(writes.map((w) => w.range)).toEqual([`'Leads'!K${rowOf(id) + 1}`]); // the header is there now: only the line
-      expect(grid[rowOf(id)][SUM]).toMatch(/Note: call after Eid$/);
+      expect(writes.map((w) => w.range)).toEqual([`'Leads'!K${rowOf(id) + 1}`]); // the header is there now: only the record
+      const lines = grid[rowOf(id)][SUM].split("\n");
+      expect(lines).toHaveLength(3); // newest first
+      expect(lines[1]).toMatch(/ · Call · No answer$/);
+      expect(lines[2]).toMatch(/ · WhatsApp · Seen and replied/);
     } finally {
       await db.update(schema.worksheetMapping).set({ valueMaps: { writeProgress: true } }).where(eq(schema.worksheetMapping.id, mapId));
     }
@@ -279,6 +281,23 @@ d("write-back (database, fake Google)", () => {
     expect((await leadOf(l.id)).custom).not.toHaveProperty("summaryAt");
     await ops.setSummaryWriteback(workspaceId, userId, connId, false);
     await db.update(schema.worksheetMapping).set({ valueMaps: { writeProgress: true } }).where(eq(schema.worksheetMapping.id, mapId));
+  });
+
+  it("rewrites every row once when the record's format is newer than what the cell holds", async () => {
+    const id = `WB${tag}ver`;
+    grid = [[...HEADER, "Pursuit summary"], [...row({ id, full_name: "Ver" }), "old one-line summary"]];
+    await db.update(schema.worksheetMapping).set({ valueMaps: { writeSummary: true } }).where(eq(schema.worksheetMapping.id, mapId));
+    try {
+      const l = await mkLead(id, { name: "Ver", status: "contacted" }, { summaryAt: new Date(Date.now() + 3_600_000).toISOString(), summaryText: "old one-line summary" });
+      await write.pushConnection(connId); // the periodic run, not a one-lead push
+      expect(grid[1][HEADER.length]).toBe("Contacted");
+      expect((await leadOf(l.id)).custom).toMatchObject({ summaryV: "2" });
+      writes = [];
+      await write.pushConnection(connId);
+      expect(writes.filter((w) => w.range.includes("K"))).toHaveLength(0); // done once, not again
+    } finally {
+      await db.update(schema.worksheetMapping).set({ valueMaps: { writeProgress: true } }).where(eq(schema.worksheetMapping.id, mapId));
+    }
   });
 
   it("adds a CRM-created lead as a row once, and links it", async () => {

@@ -7,7 +7,7 @@ import { buildNewRow, indexRows, planLeadWrites, type Values, type WriteField } 
 import { learnLabels, planProgressWrite, sheetText } from "@/lib/sheetlabels";
 import { clean, stateOf } from "@/lib/sheetprogress";
 import { SheetsAccessError, SheetsTransientError, appendRowsApi, prepareColumnApi, readTableApi, serviceAccountConfigured, writeCellsApi } from "@/lib/sheetsapi";
-import { SUMMARY_HEADER, summaryColumn, summaryText } from "@/lib/sheetsummary";
+import { SUMMARY_ACTIONS, SUMMARY_HEADER, SUMMARY_VERSION, summaryColumn, summaryText, type SummaryTouch } from "@/lib/sheetsummary";
 import { isCardFlow } from "@/lib/journey-db";
 
 /**
@@ -222,10 +222,11 @@ async function pushProgress(conn: Conn, m: Mapping, opts: { leadId?: string; dea
   return table;
 }
 
-const SUMMARY_TYPES = ["contacted", "no_answer", "closed", "note", "reopened"] as const;
+const SUMMARY_TYPES = ["contacted", "no_answer", "closed", "reopened"] as const;
 
 /**
- * Writes one short line per lead into the tab's "Pursuit summary" column, for tabs where that switch is on.
+ * Writes each lead's record (where it stands, then its calls and messages, newest first) into the tab's "Pursuit summary"
+ * column, for tabs where that switch is on.
  * Pursuit owns that column; the team's Notes column is never touched. A lead is due when it, or its notes and results, changed
  * after the last summary (custom.summaryAt). Unchanged text is not written again, and a lead whose row is gone is marked done too,
  * so a batch is never stuck on the same leads.
@@ -241,7 +242,9 @@ async function pushSummary(conn: Conn, m: Mapping, opts: { leadId?: string; dead
   const found = await db.select({ lead: L, stamp: sql<string>`(now() - interval '2 minutes')::text` }).from(L).where(and(
     eq(L.connectionId, conn.id), eq(L.sheetGid, m.sheetGid), sql`${L.externalId} is not null`, isNull(L.mergedIntoId),
     // One lead just edited (pushLeadNow) is always looked at; the periodic run takes only those that changed.
+    // A lead whose cell holds an older format of the record (summaryV) is due once, so a new format reaches every row.
     opts.leadId ? eq(L.id, opts.leadId) : sql`(${L.custom}->>'summaryAt' is null or ${L.updatedAt} > ${since}
+      or coalesce(${L.custom}->>'summaryV', '1') <> ${String(SUMMARY_VERSION)}
       or exists (select 1 from ${A} where ${A.leadId} = ${L.id} and ${A.occurredAt} > ${since} and ${inArray(A.type, [...SUMMARY_TYPES])}))`,
   )).limit(BATCH);
   if (!found.length) return;
@@ -252,7 +255,7 @@ async function pushSummary(conn: Conn, m: Mapping, opts: { leadId?: string; dead
     // ahead of the database never leaves a lead due forever.
     const rows = sql.join(done.map((d) => sql`(${d.id}::uuid, ${d.seen.toISOString()}::timestamptz, ${d.text}::text)`), sql`, `);
     await db.execute(sql`update lead set custom = coalesce(lead.custom, '{}'::jsonb)
-        || jsonb_build_object('summaryAt', greatest(${stamp}::timestamptz, v.seen))
+        || jsonb_build_object('summaryAt', greatest(${stamp}::timestamptz, v.seen), 'summaryV', ${String(SUMMARY_VERSION)}::text)
         || case when v.txt is null then '{}'::jsonb else jsonb_build_object('summaryText', v.txt) end
       from (values ${rows}) as v(id, seen, txt) where lead.id = v.id`);
   };
@@ -273,27 +276,27 @@ async function pushSummary(conn: Conn, m: Mapping, opts: { leadId?: string; dead
   const [ws] = await db.select({ tz: schema.workspace.timezone, settings: schema.workspace.settings }).from(schema.workspace).where(eq(schema.workspace.id, conn.workspaceId));
   const tz = ws?.tz ?? "UTC", card = isCardFlow(ws?.settings);
 
-  // The newest logged result and the newest note of each lead, in one query each.
+  // Every result a person logged on these leads, newest first, in one query; each lead lists its newest SUMMARY_ACTIONS.
   const ids = pending.map((p) => p.id);
-  const touches = await db.selectDistinctOn([A.leadId], { leadId: A.leadId, summary: A.summary, at: A.occurredAt, data: A.data }).from(A)
-    .where(and(inArray(A.leadId, ids), inArray(A.type, ["contacted", "no_answer", "closed"]), sql`${A.actorId} is not null`))
+  const logged = await db.select({ leadId: A.leadId, summary: A.summary, at: A.occurredAt, data: A.data }).from(A)
+    .where(and(inArray(A.leadId, ids), inArray(A.type, ["contacted", "no_answer", "closed", "reopened"]), sql`${A.actorId} is not null`))
     .orderBy(A.leadId, sql`${A.occurredAt} desc`);
-  const notes = await db.selectDistinctOn([A.leadId], { leadId: A.leadId, summary: A.summary, at: A.occurredAt }).from(A)
-    .where(and(inArray(A.leadId, ids), eq(A.type, "note"), sql`${A.actorId} is not null`))
-    .orderBy(A.leadId, sql`${A.occurredAt} desc`);
-  const touchOf = new Map(touches.map((t) => [t.leadId, t])), noteOf = new Map(notes.map((n) => [n.leadId, n]));
+  const touchesOf = new Map<string, SummaryTouch[]>();
+  for (const t of logged) {
+    const list = touchesOf.get(t.leadId) ?? [];
+    if (list.length < SUMMARY_ACTIONS) list.push({ text: t.summary ?? "", at: t.at, note: ((t.data ?? {}) as { notes?: string | null }).notes ?? null });
+    touchesOf.set(t.leadId, list);
+  }
 
   const lines: { row: number; text: string }[] = [];
   const done: { id: string; seen: Date; text: string | null }[] = [];
   for (const lead of pending) {
     const row = rows.get((lead.externalId ?? "").trim());
     if (!row) { out.skipped++; done.push({ id: lead.id, seen: lead.updatedAt, text: null }); continue; }
-    const t = touchOf.get(lead.id), n = noteOf.get(lead.id);
     const text = summaryText({
       card: card && lead.kind === "client", status: lead.status, stage: lead.stage, nowState: lead.nowState, attempts: lead.followUpAttempts,
       nextAt: lead.nextFollowUpAt, closedAt: lead.closedAt, outcome: lead.outcome ?? null,
-      touch: t ? { text: t.summary ?? "", at: t.at, note: ((t.data ?? {}) as { notes?: string | null }).notes ?? null } : null,
-      note: n ? { text: n.summary ?? "", at: n.at } : null,
+      touches: touchesOf.get(lead.id) ?? [],
     }, tz);
     if (add || ((table[row - 1] ?? [])[col] ?? "") !== text) lines.push({ row, text });
     done.push({ id: lead.id, seen: lead.updatedAt, text });

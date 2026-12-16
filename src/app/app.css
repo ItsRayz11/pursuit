@@ -735,8 +735,8 @@ select.fu-view{display:none}
 .lead-head .lead-pills::-webkit-scrollbar{display:none}
 .lead-head .lead-pills .pill{flex:none;white-space:nowrap}
 .log-head{display:flex;align-items:center;gap:8px}
-.log-head .seg{flex:1;min-width:0}
-.log-head .seg button{min-height:36px}
+.log-head .seg{flex:1;min-width:0;display:grid;grid-template-columns:1fr 1fr;overflow:visible;padding-bottom:0}
+.log-head .seg button{min-height:36px;justify-content:center;min-width:0}
 .log-head .seg button:disabled{opacity:.45;cursor:not-allowed}
 .icon-x{flex:none;width:36px;height:36px;display:inline-grid;place-items:center;border-radius:10px;border:1px solid var(--edge);background:var(--glass-strong);color:inherit;cursor:pointer}
 .log-result{width:100%}

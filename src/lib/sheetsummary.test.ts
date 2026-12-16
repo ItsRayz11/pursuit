@@ -1,44 +1,64 @@
 import { describe, expect, it } from "vitest";
-import { summaryColumn, summaryText, type SummaryInput } from "@/lib/sheetsummary";
+import { actionLine, SUMMARY_ACTIONS, summaryColumn, summaryText, type SummaryInput } from "@/lib/sheetsummary";
 
 const base: SummaryInput = {
   card: true, status: "interested", stage: "interested", nowState: "waiting", attempts: 3,
   nextAt: new Date("2026-12-18T09:00:00Z"), closedAt: null, outcome: null,
-  touch: { text: "Seen and replied (WhatsApp)", at: new Date("2026-12-16T10:00:00Z"), note: null },
-  note: null,
+  touches: [{ text: "Seen and replied (WhatsApp)", at: new Date("2026-12-16T10:00:00Z"), note: null }],
 };
 
+describe("actionLine", () => {
+  it("puts the channel first and drops Pursuit's scheduling remarks", () => {
+    expect(actionLine("No answer (call). Retry scheduled (attempt 1 of 3)")).toBe("Call · No answer");
+    expect(actionLine("Message sent (WhatsApp)")).toBe("WhatsApp · Message sent");
+  });
+  it("keeps other text as it is", () => {
+    expect(actionLine("Closed as invalid: Bob")).toBe("Closed as invalid: Bob");
+    expect(actionLine("Lead reopened")).toBe("Lead reopened");
+  });
+});
+
 describe("summaryText", () => {
-  it("reads as one short line: last result, where they stand, next date, tries", () => {
-    expect(summaryText(base, "Asia/Karachi")).toBe("16 Dec: Seen and replied (WhatsApp) · Interested, waiting for reply · Next 18 Dec · 3 tries");
+  it("starts with where the lead stands, then one dated line per action", () => {
+    expect(summaryText(base, "Asia/Karachi")).toBe("Interested, waiting for reply · Next 18 Dec · 3 tries\n16 Dec · WhatsApp · Seen and replied");
   });
 
-  it("uses the newest of the result note and the note entry", () => {
-    const older = { ...base, note: { text: "old note", at: new Date("2026-12-10T10:00:00Z") }, touch: { ...base.touch!, note: "wants card limits" } };
-    expect(summaryText(older, "UTC")).toMatch(/Note: wants card limits$/);
-    const newer = { ...older, note: { text: "call  after\nEid", at: new Date("2026-12-17T10:00:00Z") } };
-    expect(summaryText(newer, "UTC")).toMatch(/Note: call after Eid$/);
+  it("lists actions newest first, with the reply they gave", () => {
+    const t = summaryText({ ...base, touches: [
+      { text: "No answer (call). Retry scheduled (attempt 1 of 3)", at: new Date("2026-12-14T10:00:00Z"), note: null },
+      { text: "Interested (WhatsApp)", at: new Date("2026-12-16T10:00:00Z"), note: "will  apply\ntonight" },
+      { text: "Message sent (WhatsApp)", at: new Date("2026-12-15T10:00:00Z"), note: null },
+    ] }, "UTC");
+    expect(t.split("\n").slice(1)).toEqual([
+      "16 Dec · WhatsApp · Interested: “will apply tonight”",
+      "15 Dec · WhatsApp · Message sent",
+      "14 Dec · Call · No answer",
+    ]);
   });
 
   it("says closed and drops the next date for a closed lead", () => {
     const t = summaryText({ ...base, closedAt: new Date("2026-12-16T10:00:00Z"), outcome: "not_interested" }, "UTC");
-    expect(t.startsWith("Closed 16 Dec: Not interested · 16 Dec:")).toBe(true);
+    expect(t.startsWith("Closed 16 Dec: Not interested · 3 tries\n")).toBe(true);
     expect(t).not.toContain("Next");
   });
 
   it("uses the lead status outside the card flow, and the workspace time zone for dates", () => {
-    const t = summaryText({ ...base, card: false, status: "contacted", attempts: 1, touch: { ...base.touch!, at: new Date("2026-12-16T21:00:00Z") } }, "Asia/Karachi");
-    expect(t).toBe("17 Dec: Seen and replied (WhatsApp) · Contacted · Next 18 Dec · 1 try");
+    const t = summaryText({ ...base, card: false, status: "contacted", attempts: 1, touches: [{ ...base.touches[0], at: new Date("2026-12-16T21:00:00Z") }] }, "Asia/Karachi");
+    expect(t).toBe("Contacted · Next 18 Dec · 1 try\n17 Dec · WhatsApp · Seen and replied");
   });
 
-  it("stays short", () => {
-    const t = summaryText({ ...base, note: { text: "x".repeat(1000), at: new Date("2026-12-17T00:00:00Z") } }, "UTC");
-    expect(t.length).toBeLessThanOrEqual(300);
-    expect(t.endsWith("…")).toBe(true);
+  it("lists at most the newest few actions and stays within the cell budget, never cutting a line in half", () => {
+    const many = Array.from({ length: 30 }, (_, k) => ({ text: "Message sent (WhatsApp)", at: new Date(Date.UTC(2026, 11, 1 + k)), note: "x".repeat(500) }));
+    const t = summaryText({ ...base, touches: many }, "UTC");
+    const lines = t.split("\n");
+    expect(lines.length).toBeLessThanOrEqual(1 + SUMMARY_ACTIONS);
+    expect(lines[1].startsWith("30 Dec")).toBe(true);
+    expect(t.length).toBeLessThanOrEqual(900);
+    for (const l of lines.slice(1)) expect(l.endsWith("”")).toBe(true);
   });
 
   it("is empty-safe for a lead nobody has touched", () => {
-    expect(summaryText({ ...base, touch: null, attempts: 0, nextAt: null, stage: "new", nowState: "your_turn" }, "UTC")).toBe("New, your turn");
+    expect(summaryText({ ...base, touches: [], attempts: 0, nextAt: null, stage: "new", nowState: "your_turn" }, "UTC")).toBe("New, your turn");
   });
 });
 
