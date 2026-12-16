@@ -152,6 +152,7 @@ export async function LeadView({ id, modal = false }: { id: string; modal?: bool
         </dl>
         {/* The dated journey only; Stage and Now are changed under Log result > Lead status. */}
         {showMilestones && <JourneyPanel leadId={l.id} stage={l.stage} now={l.nowState} reviewNote={l.reviewNote} history={history} tz={c.tz} write={false} bare
+          fixHint={write ? "Fix it under Log result > Lead status." : undefined}
           acquiredAt={(l.custom as { acquiredDateMissing?: boolean }).acquiredDateMissing ? null : l.acquiredAt} />}
         {followUp && (followUp.conversations.length > 0 || write) && (
           <div className="act-part"><h3><MessagesSquare size={15} aria-hidden /> Conversation</h3><Conversations lead={l} panel={followUp} tz={c.tz} write={write} bare /></div>

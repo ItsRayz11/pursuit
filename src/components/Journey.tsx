@@ -17,14 +17,16 @@ export function JourneyPills({ stage, now }: { stage: string; now: string }) {
 const days = (n: number) => (n === 0 ? "same day" : n === 1 ? "1 day after the form" : `${n} days after the form`);
 
 /** The dated story of a lead, plus a form to correct either label. Corrections are added to the story, never written over it. */
-export function JourneyPanel({ leadId, stage, now, reviewNote, history, acquiredAt, tz, write, bare = false }: {
+export function JourneyPanel({ leadId, stage, now, reviewNote, history, acquiredAt, tz, write, bare = false, fixHint }: {
   leadId: string; stage: string; now: string; reviewNote: string | null; history: JourneyEvent[]; acquiredAt: Date | null; tz: string; write: boolean; bare?: boolean;
+  /** Where to correct the labels when this panel has no form of its own. */
+  fixHint?: string;
 }) {
   const story = moments(history, acquiredAt);
   const fmt = (d: Date) => d.toLocaleDateString("en-GB", { timeZone: tz, day: "numeric", month: "short", year: "numeric" });
   const body = (
     <>
-      {reviewNote && <p className="jreview" role="note"><b>Please check:</b> {reviewNote}{write ? " Fix the stage or status below." : ""}</p>}
+      {reviewNote && <p className="jreview" role="note"><b>Please check:</b> {reviewNote}{write ? " Fix the stage or status below." : fixHint ? ` ${fixHint}` : ""}</p>}
       <ol className="tl">{story.map((m, i) => (
         <li key={i}><div>{m.label}{m.manual && <span className="sub"> (corrected)</span>}
           <div className="t">{m.at ? fmt(m.at) : "Date unknown"}{m.day !== null && i > 0 ? ` · ${days(m.day)}` : ""}{m.reason ? ` · ${m.reason}` : ""}</div></div></li>
