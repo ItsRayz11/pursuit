@@ -1,13 +1,14 @@
 import type { Metadata } from "next";
-import Link from "next/link";
-import { PursuitMark } from "@/components/Nav";
+import { PublicFoot, PublicNav } from "@/components/PublicFrame";
 
 export const metadata: Metadata = { title: "Privacy" };
 
 export default function Privacy() {
   return (
-    <article className="doc">
-      <Link href="/" className="wordmark"><span className="logo"><PursuitMark /></span>Pursuit</Link>
+    <div className="land slim">
+      <PublicNav />
+      <main>
+      <article className="doc">
       <h1>Privacy</h1>
       <p className="sub">Last updated 15 December 2026</p>
       <h2>What we store</h2>
@@ -25,6 +26,9 @@ export default function Privacy() {
       <p>Members of a workspace see that workspace&apos;s records according to their role. The platform operator can see account-level information (email, sign-up date, usage counts) to run and protect the service.</p>
       <h2>Deleting your data</h2>
       <p>Workspace admins can delete records at any time. To delete your account and personal workspace, contact the operator from the email on your account.</p>
-    </article>
+      </article>
+      </main>
+      <PublicFoot />
+    </div>
   );
 }

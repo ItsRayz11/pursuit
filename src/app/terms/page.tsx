@@ -1,13 +1,14 @@
 import type { Metadata } from "next";
-import Link from "next/link";
-import { PursuitMark } from "@/components/Nav";
+import { PublicFoot, PublicNav } from "@/components/PublicFrame";
 
 export const metadata: Metadata = { title: "Terms" };
 
 export default function Terms() {
   return (
-    <article className="doc">
-      <Link href="/" className="wordmark"><span className="logo"><PursuitMark /></span>Pursuit</Link>
+    <div className="land slim">
+      <PublicNav />
+      <main>
+      <article className="doc">
       <h1>Terms of use</h1>
       <p className="sub">Last updated 1 December 2026</p>
       <h2>Using Pursuit</h2>
@@ -20,6 +21,9 @@ export default function Terms() {
       <p>The platform AI allowance is shared and limited per day. Automated scraping of Pursuit, attempts to access other workspaces, or abuse of the service lead to suspension.</p>
       <h2>No warranty</h2>
       <p>The service is provided as it is, without guarantees of availability or results. We may change or stop features with notice where practical.</p>
-    </article>
+      </article>
+      </main>
+      <PublicFoot />
+    </div>
   );
 }

@@ -14,12 +14,12 @@
 :root[data-theme="dark"]{--rim:inset 0 1px 0 rgba(255,255,255,.07)}
 
 /* Glass: rim light plus the existing soft shadow. */
-.glass,.metric,.stat,.lead,.bd,.otabs,.side-card,.reader{box-shadow:var(--rim),var(--shadow)}
+.glass,.metric,.stat,.lead,.bd,.otabs,.side-card{box-shadow:var(--rim),var(--shadow)}
 .sheet,.drawer,.ms-menu{box-shadow:var(--rim),0 24px 60px -12px rgba(10,30,26,.28)}
 
 /* Clay primary buttons: raised body, pressed-in on :active. */
 .btn:not(.ghost),.chip.primary,.seg button.on,.seg a.on{box-shadow:var(--clay)}
-.btn,.chip,.mbtn,.iconbtn,.x,.seg a,.seg button,.otabs a,.opt span,.side a,.tabbar a,.tabbar button,.moregrid a,.lens button,.modesw button{
+.btn,.chip,.mbtn,.iconbtn,.x,.seg a,.seg button,.otabs a,.opt span,.side a,.tabbar a,.tabbar button,.moregrid a,.modesw button{
   transition:background-color var(--t-med) var(--ease-out),color var(--t-med) var(--ease-out),border-color var(--t-med) var(--ease-out),
     box-shadow var(--t-med) var(--ease-out),transform var(--t-fast) var(--ease-press)}
 .btn:active:not(:disabled),.chip:active,.mbtn:active,.iconbtn:active,.x:active,.seg a:active,.seg button:active,.otabs a:active,.moregrid a:active{transform:scale(.97)}
@@ -34,32 +34,14 @@
 .metric{transition:transform var(--t-med) var(--ease-out),box-shadow var(--t-med) var(--ease-out)}
 @media (hover:none){.metric:hover{transform:none}}
 
-/* Two-option switches (mode, landing lens): one indicator slides between the options instead of jumping. */
-.modesw,.lens{position:relative;isolation:isolate}
-.modesw::before,.lens::before{content:"";position:absolute;z-index:-1;top:3px;bottom:3px;left:3px;width:calc(50% - 4px);border-radius:9px;
+/* Two-option switch (mode): one indicator slides between the options instead of jumping. The landing lens has its own in public.css. */
+.modesw{position:relative;isolation:isolate}
+.modesw::before{content:"";position:absolute;z-index:-1;top:3px;bottom:3px;left:3px;width:calc(50% - 4px);border-radius:9px;
   transition:transform var(--t-slow) var(--ease-out),background-color var(--t-slow) var(--ease-out)}
 .modesw::before{background:var(--glass-strong);box-shadow:0 1px 2px rgba(0,0,0,.08),var(--rim)}
 .modesw button.on{background:transparent;box-shadow:none}
-.modesw:has(button:nth-child(2)[aria-checked="true"])::before,.lens:has(button:nth-child(2)[aria-checked="true"])::before{transform:translateX(calc(100% + 2px))}
-.lens::before{background:var(--lens);box-shadow:var(--clay)}
-.lens button.on{background:transparent}
-.lens button{position:relative}
+.modesw:has(button:nth-child(2)[aria-checked="true"])::before{transform:translateX(calc(100% + 2px))}
 
-/* Landing: the lens swap re-reads every post. The line under each post fades in with a short stagger. */
-.posts p{animation:lens-in var(--t-slow) var(--ease-out) backwards}
-.posts li:nth-child(2) p{animation-delay:30ms}.posts li:nth-child(3) p{animation-delay:60ms}.posts li:nth-child(4) p{animation-delay:90ms}
-.posts li:nth-child(5) p{animation-delay:120ms}.posts li:nth-child(n+6) p{animation-delay:150ms}
-@keyframes lens-in{from{opacity:0;transform:translateX(-6px)}to{opacity:1;transform:none}}
-
-/* Landing hero: the one orchestrated entrance on the site. Headline, lede, actions, facts, then the live feed. */
-.hero h1,.hero .lede,.hero .cta,.hero .facts-line,.hero .reader{animation:rise-in 640ms var(--ease-out) backwards}
-.hero h1{animation-name:blur-in}
-/* The lede and the feed are the largest paints on phone and desktop: they move into place but never start hidden. */
-.hero .lede,.hero .reader{animation-name:settle}
-.hero .lede{animation-delay:90ms}.hero .cta{animation-delay:160ms}.hero .facts-line{animation-delay:220ms}.hero .reader{animation-delay:280ms}
-/* The headline stays opaque: it is the largest paint, and an invisible start would delay it for the browser and for people. */
-@keyframes blur-in{from{filter:blur(8px);transform:translateY(8px)}to{filter:none;transform:none}}
-@keyframes settle{from{transform:translateY(10px)}to{transform:none}}
 @keyframes rise-in{from{opacity:0;transform:translateY(12px)}to{opacity:1;transform:none}}
 
 /* Sign-in panel: the latest posts arrive one after another, once. */

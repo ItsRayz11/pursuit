@@ -20,9 +20,12 @@ export const publicStats = unstable_cache(async () => {
         sources: sql<number>`count(distinct ${S.source})::int`,
       }).from(S).where(jobsOnly),
       db.select({ id: S.id, title: S.title, company: S.company, location: S.location, sector: S.sector, postedAt: S.postedAt, source: S.source })
-        .from(S).where(sql`${S.postedAt} is not null and ${S.postedAt} <= now() and ${jobsOnly}`).orderBy(desc(S.postedAt)).limit(8),
+        .from(S).where(sql`${S.postedAt} is not null and ${S.postedAt} <= now() and ${jobsOnly}`).orderBy(desc(S.postedAt)).limit(40),
     ]);
-    return { ...c, latest: latest.map((l) => ({ ...l, postedAt: l.postedAt?.toISOString() ?? null })) as PublicPost[] };
+    // One post per company, so a burst from a single employer does not fill the whole window.
+    const seen = new Set<string>();
+    const varied = latest.filter((l) => { const k = l.company.trim().toLowerCase(); if (seen.has(k)) return false; seen.add(k); return true; }).slice(0, 8);
+    return { ...c, latest: varied.map((l) => ({ ...l, postedAt: l.postedAt?.toISOString() ?? null })) as PublicPost[] };
   } catch {
     return { total: 0, week: 0, companies: 0, sources: 0, latest: [] as PublicPost[] };
   }
