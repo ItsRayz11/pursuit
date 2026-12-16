@@ -105,7 +105,7 @@ export async function WhatsAppSection({ c }: { c: Ctx }) {
           {!ready && <p className="warn-line">The server needs the Meta app secret and a verify token before Meta can deliver messages here.
             {c.platformRole === "admin" ? <> Add them under <Link href="/admin#cfg-whatsapp">Admin &gt; WhatsApp (Meta app)</Link>.</> : " Ask the platform admin to add them under Admin > WhatsApp."}
             <Tip label="Where to find these">App secret: developers.facebook.com &gt; your app &gt; App settings &gt; Basic &gt; App secret (Show). Verify token: any long random text you choose; paste the same text in Meta under WhatsApp &gt; Configuration &gt; Webhook &gt; Verify token.</Tip></p>}
-          <div className="set-row"><div>Webhook address for Meta<small>In your Meta app: WhatsApp &gt; Configuration. Subscribe to messages, smb_message_echoes, history and account_update.</small></div>
+          <div className="set-row"><div>Webhook address for Meta<small>In your Meta app: WhatsApp &gt; Configuration. Subscribe to messages, smb_message_echoes, history, smb_app_state_sync and account_update.</small></div>
             <div className="acts"><code className="num">{hook}</code><CopyButton text={hook} /></div></div>
           <ActionForm action={connectWhatsAppAction} className="fbar fbar-lt" resetOnOk>
             <label className="field"><span>Phone number ID</span><input type="text" name="phoneNumberId" inputMode="numeric" required placeholder="From WhatsApp > API setup" /></label>

@@ -49,7 +49,7 @@ function HelpBody({ id }: { id: string }) {
     whatsapp: [
       <>Open your app at <A href="https://developers.facebook.com/apps">developers.facebook.com/apps</A> &gt; App settings &gt; Basic: copy the App ID and the App secret (Show).</>,
       <>Verify token: press Generate (or type any long random text) and save.</>,
-      <>In the Meta app: WhatsApp &gt; Configuration &gt; Webhook, set the callback URL to <code>{appUrl()}/api/whatsapp/webhook</code> and paste the same verify token. Subscribe to messages, smb_message_echoes, history and account_update.</>,
+      <>In the Meta app: WhatsApp &gt; Configuration &gt; Webhook, set the callback URL to <code>{appUrl()}/api/whatsapp/webhook</code> and paste the same verify token. Subscribe to messages, smb_message_echoes, history, smb_app_state_sync and account_update.</>,
       <>Optional, for the Connect with Meta button: copy the configuration ID from Facebook Login for Business &gt; Configurations, then add <code>WHATSAPP_APP_ID</code> and <code>WHATSAPP_CONFIG_ID</code> as environment variables in Vercel and redeploy. These two must be on the host: the page security rules that allow Meta&apos;s button are set before saved settings load.</>,
       <>Receiving messages is free. Only sending from Pursuit is billed by Meta, and it is off unless a workspace turns it on.</>,
     ],
