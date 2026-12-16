@@ -210,6 +210,7 @@ export type ParsedRow = {
   company: string | null;
   website: string | null;
   /** Raw progress cells; turned into CRM fields by sheetprogress. */
+  /** notes: null when the tab has no Notes column, "" when the cell is empty. */
   progress: { stage: string | null; notes: string | null; card: string | null; salesQualified: string | null; completedMeeting: string | null; onboarded: string | null; referralCode: string | null };
 };
 
@@ -292,7 +293,7 @@ export function parseWorksheet(
       acquiredAt: parseSheetDate(first(r, dateIx), tz, toUtc), raw,
       company: first(r, companyIx).slice(0, 200) || null, website: cleanWebsite(first(r, websiteIx)),
       progress: {
-        stage: first(r, prog.stage) || null, notes: first(r, prog.notes).slice(0, 2000) || null, card: first(r, prog.card) || null,
+        stage: first(r, prog.stage) || null, notes: prog.notes.length ? first(r, prog.notes).slice(0, 2000) : null, card: first(r, prog.card) || null,
         salesQualified: first(r, prog.salesQualified) || null, completedMeeting: first(r, prog.completedMeeting) || null,
         onboarded: first(r, prog.onboarded) || null, referralCode: first(r, prog.referralCode) || null,
       },

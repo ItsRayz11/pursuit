@@ -73,7 +73,7 @@ test("Send now goes from Pursuit inside the 24 hours, a template outside them", 
   }).toPass({ timeout: 15_000 });
   await n.getByRole("button", { name: "Send now" }).click();
   await expect(page.getByText("Sent from your WhatsApp number.")).toBeVisible();
-  await page.getByRole("button", { name: /^WhatsApp\b.*messages/ }).click();
+  await openActivity(page); // WhatsApp messages sit in the Activity box
   await expect(page.locator("#whatsapp").getByText("Faisal bhai, fee 5 dollar hai, wapas mil jati hai.")).toBeVisible();
 
   const [{ id: old }] = await q<{ id: string }>(`insert into lead(workspace_id,owner_id,name,phone_raw,phone_norm,source,acquired_at)
@@ -86,7 +86,7 @@ test("Send now goes from Pursuit inside the 24 hours, a template outside them", 
   await expect(t.getByText("Salam Owais, card ke baare mein koi sawal ho to batayen.")).toBeVisible();
   await t.getByRole("button", { name: "Send template" }).click();
   await expect(page.getByText("Sent from your WhatsApp number.")).toBeVisible();
-  await page.getByRole("button", { name: /^WhatsApp\b.*messages/ }).click();
+  await openActivity(page); // WhatsApp messages sit in the Activity box
   await expect(page.locator("#whatsapp").getByText("Salam Owais, card ke baare mein koi sawal ho to batayen.")).toBeVisible();
 });
 
@@ -100,3 +100,9 @@ test("Settings lets this computer choose WhatsApp Web or the desktop app", async
   await group.getByRole("radio", { name: "WhatsApp Web" }).check();
   expect(await page.evaluate(() => localStorage.getItem("wa-target"))).toBe("web");
 });
+
+/** Opens the lead's Activity box unless it is already open (the page remembers the last open box). */
+async function openActivity(page: import("@playwright/test").Page) {
+  const b = page.getByRole("button", { name: /^Activity/ });
+  if ((await b.getAttribute("aria-expanded")) !== "true") await b.click();
+}

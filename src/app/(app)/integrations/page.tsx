@@ -103,7 +103,8 @@ export default async function IntegrationsPage({ searchParams }: { searchParams:
   const allMaps = cards.flatMap((x) => x.maps);
   const confirmedN = allMaps.filter((m) => m.confirmedAt).length;
   const twoWay = conns.some((x) => x.mode === "two_way");
-  const writesProgress = allMaps.some((m) => (m.valueMaps as { writeProgress?: boolean } | null)?.writeProgress === true);
+  // Status write-back is on for two-way sheets unless someone turned it off.
+  const writesProgress = twoWay && allMaps.some((m) => (m.valueMaps as { writeProgress?: boolean } | null)?.writeProgress !== false);
   const steps = [
     { done: !!saEmail, short: "Access", title: "Give the app access to your sheet", body: saEmail ? <>Share each sheet with <strong>{saEmail}</strong> as Editor.</> : "The server admin adds a Google service account. Until then only link-shared sheets can be read." },
     { done: allMaps.length > 0, short: "Tabs", title: "Pick your tabs", body: allMaps.length ? `${allMaps.length} tab${allMaps.length === 1 ? "" : "s"} tracked.` : "Paste the sheet link below and tick your tabs." },
@@ -156,7 +157,7 @@ export default async function IntegrationsPage({ searchParams }: { searchParams:
         const leadsN = perTab.filter((x) => x.conn === cn.id).reduce((n, x) => n + x.n, 0);
         const tracked = new Set(maps.map((m) => m.sheetGid));
         const untracked = tabs.filter((t) => !tracked.has(t.gid)).map((t) => ({ gid: t.gid, title: visibleTabTitle(t.title) }));
-        const writes = maps.some((m) => (m.valueMaps as { writeProgress?: boolean } | null)?.writeProgress === true);
+        const writes = cn.mode === "two_way" && maps.some((m) => (m.valueMaps as { writeProgress?: boolean } | null)?.writeProgress !== false);
         const sums = maps.some((m) => (m.valueMaps as { writeSummary?: boolean } | null)?.writeSummary === true);
         const sumErr = sums ? maps.map((m) => (m.valueMaps as { summaryError?: string } | null)?.summaryError).find(Boolean) : undefined;
         const last = jobs[0] ? jobView(jobs[0]) : null;

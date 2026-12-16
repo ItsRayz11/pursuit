@@ -264,13 +264,12 @@ d("the journey read from the sheet (database, Google stubbed)", () => {
     expect(await lead(21)).toMatchObject({ stage: "first_payment", nowState: "said_no", reviewNote: expect.stringContaining("First payment") });
   });
 
-  it("settling a difference with the sheet's value keeps the card column", async () => {
-    const ops = await import("@/lib/sheetops");
+  it("a newer sheet status wins over a CRM edit and keeps the card column", async () => {
     await run(row(22, "⭐ Interested", "4.💸 Spending"));
     await db.update(schema.lead).set({ status: "cold" }).where(orm.eq(schema.lead.id, (await lead(22)).id));
     await run(row(22, "📵 No Response", "4.💸 Spending"));
-    const [c] = await db.select().from(schema.syncConflict).where(orm.and(orm.eq(schema.syncConflict.leadId, (await lead(22)).id), orm.isNull(schema.syncConflict.resolvedAt)));
-    await ops.resolveFieldConflict(wsId, uid, c.id, "sheet");
+    const open = await db.select().from(schema.syncConflict).where(orm.and(orm.eq(schema.syncConflict.leadId, (await lead(22)).id), orm.isNull(schema.syncConflict.resolvedAt)));
+    expect(open).toHaveLength(0);
     expect(await lead(22)).toMatchObject({ status: "converted", stage: "first_payment" });
     expect((await lead(22)).custom).toMatchObject({ journeySheet: { card: "spending" } });
   });

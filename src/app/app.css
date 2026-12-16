@@ -727,3 +727,23 @@ select.fu-view{display:none}
 .fu-acts select{min-height:38px;font-size:12.5px}
 .act-row>.log-btn{white-space:nowrap}
 @media(max-width:640px){.fu-card .act-row{gap:4px}.fu-card .act-row>.chip:not(.log-btn){width:38px}.fu-card .act-row>.log-btn{padding:0 8px}}
+
+/* Lead page, Dec 16: owner in the name row, two-part Log result, one Activity box */
+.lead-title .lead-name{flex:1;width:100%}
+.lead-name .owner-mini{margin-left:auto}
+.lead-head .lead-pills{flex-wrap:nowrap;overflow-x:auto;scrollbar-width:none}
+.lead-head .lead-pills::-webkit-scrollbar{display:none}
+.lead-head .lead-pills .pill{flex:none;white-space:nowrap}
+.log-head{display:flex;align-items:center;gap:8px}
+.log-head .seg{flex:1;min-width:0}
+.log-head .seg button{min-height:36px}
+.log-head .seg button:disabled{opacity:.45;cursor:not-allowed}
+.icon-x{flex:none;width:36px;height:36px;display:inline-grid;place-items:center;border-radius:10px;border:1px solid var(--edge);background:var(--glass-strong);color:inherit;cursor:pointer}
+.log-result{width:100%}
+.log-form .check{display:flex;gap:8px;align-items:center;font-size:13px;cursor:pointer}
+.log-save{gap:6px}
+.log-closed{margin:0}
+.log-next{display:grid;gap:8px;padding-top:10px;border-top:1px solid var(--edge)}
+.log-next h3,.act-part h3{font-size:13px;margin:0;display:flex;align-items:center;gap:6px;color:var(--muted)}
+.act-merge{display:grid;gap:14px}
+.act-part{display:grid;gap:8px;padding-top:10px;border-top:1px solid var(--edge)}

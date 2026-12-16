@@ -38,7 +38,7 @@ test("a pasted chat waits for a check, then plans the next step", async ({ page 
   await s.getByRole("button", { name: "Save to lead" }).click();
   await expect(s.getByText("Wants the card, asked to talk in two days").first()).toBeVisible();
   expect(await row()).toMatchObject({ stage: "interested", now_state: "busy" });
-  await page.getByRole("button", { name: /^Next message/ }).click(); // the lead's sections are closed boxes
+  await page.getByRole("button", { name: "Log result" }).first().click(); // the next message sits under the discussion
   await expect(page.locator("#next").getByText("Asked for two days")).toBeVisible();
 });
 
@@ -136,8 +136,8 @@ test("the form message fills the new lead fields", async ({ page }) => {
   await expect(page.getByLabel("Email", { exact: true })).toHaveValue("hina@mail.example");
   await page.getByRole("button", { name: "Save lead" }).click();
   await expect(page.getByRole("heading", { level: 1, name: "Hina Sample" })).toBeVisible();
-  await page.getByRole("button", { name: /^History/ }).click(); // notes sit in the History box
-  await expect(page.getByText("Monthly ad spend: $2,000").first()).toBeVisible();
+  await page.getByRole("button", { name: /^Details/ }).click(); // notes sit in Details, shared with the sheet's Notes
+  await expect(page.locator("#tile-lead-lead-details textarea[name=notes]")).toHaveValue(/Monthly ad spend: \$2,000/);
 });
 
 test("the follow-up list says why, and said no removes the lead from it", async ({ page }) => {
@@ -213,8 +213,9 @@ test("Seen and replied makes it your turn and keeps what they said for the next 
   const form = page.getByRole("region", { name: /Log result for Rafiq Sample/ });
   await form.getByRole("radio", { name: "WhatsApp", exact: true }).check();
   await form.getByLabel("What they said (optional)").fill("Card ki fee kitni hai?");
-  await form.getByRole("radio", { name: "Seen and replied" }).click();
-  await expect(page.getByRole("button", { name: /Journey Talking · Your turn/ })).toBeVisible();
+  await form.getByLabel("Result").selectOption({ label: "Seen and replied" });
+  await form.getByRole("button", { name: "Save", exact: true }).click();
+  await expect(form.locator(".ok-msg")).toContainText("your turn");
   const [l] = await q<{ now_state: string }>(`select now_state from lead where id = $1`, [id]);
   expect(l.now_state).toBe("your_turn");
   const conv = await q<{ text: string }>(`select text from lead_conversation where lead_id = $1`, [id]);

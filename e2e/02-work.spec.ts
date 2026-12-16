@@ -29,7 +29,9 @@ test("the application detail uses job-search words and offers the apply kit", as
   await expect(page.getByRole("heading", { name: "Senior Solidity Engineer" })).toBeVisible();
   await expect(page.getByRole("link", { name: "Apply kit" })).toBeVisible();
   await expect(page.locator("select[name=status] option")).toContainText(["Saved", "Applied", "Interviewing", "Final round", "Withdrawn"]);
-  await expect(page.locator("select[name=outcome] option")).toContainText(["Offer accepted", "Rejected"]);
+  await page.getByRole("button", { name: "Log result" }).first().click();
+  await page.getByRole("tab", { name: "Lead status" }).click();
+  await expect(page.locator("select[name=choice] option")).toContainText(["Applied", "Interviewing", "Final round", "Offer accepted", "Rejected"]);
 });
 
 test("career profile saves and survives a reload", async ({ page }) => {

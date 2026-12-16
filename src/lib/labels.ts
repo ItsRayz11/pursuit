@@ -30,7 +30,6 @@ export const statusLabel = (kind: Kind, status: string) => STATUS[kind][status] 
 export const outcomeLabel = (kind: Kind, outcome: string) => OUTCOME[kind][outcome] ?? outcome.replace(/_/g, " ");
 export const statusOptions = (kind: Kind, only?: string[]) =>
   Object.entries(STATUS[kind]).filter(([k]) => !only || only.includes(k)) as [string, string][];
-export const outcomeOptions = (kind: Kind) => Object.entries(OUTCOME[kind]) as [string, string][];
 
 /** Nouns: "lead"/"leads" vs "application"/"applications". */
 export const noun = (kind: Kind, plural = false) => (kind === "application" ? (plural ? "applications" : "application") : plural ? "leads" : "lead");

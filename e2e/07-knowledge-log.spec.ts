@@ -36,10 +36,12 @@ test("Log result: a custom result can be added, used and removed", async ({ page
   await expect(page.getByRole("heading", { name: "Kamran Custom" })).toBeVisible();
   await page.getByRole("button", { name: /Log result/ }).first().click();
   await page.getByRole("radio", { name: "WhatsApp", exact: true }).check();
-  await page.getByRole("radio", { name: "Asked for price list" }).check(); // one tap saves
-  await expect(page.getByRole("region", { name: /Log result for/ })).toHaveCount(0);
+  const panel = page.getByRole("region", { name: /Log result for/ });
+  await panel.getByLabel("Result").selectOption({ label: "Asked for price list" });
+  await panel.getByRole("button", { name: "Save", exact: true }).click();
+  await expect(panel.locator(".ok-msg")).toHaveText("Saved.");
   await page.getByRole("button", { name: /Activity/ }).click();
-  await expect(page.locator("#tile-lead-lead-activity .tl")).toContainText("Asked for price list (WhatsApp)");
+  await expect(page.locator("#tile-lead-lead-activity ul.tl")).toContainText("Asked for price list (WhatsApp)");
 
   await page.goto("/settings#log-options");
   await page.getByRole("button", { name: "Remove Asked for price list" }).click();

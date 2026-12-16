@@ -51,6 +51,8 @@ export async function enableTabs(c: TabCtx, spreadsheetId: string, good: Tab[], 
   const prior = await db.select({ v: schema.worksheetMapping.valueMaps }).from(schema.worksheetMapping).where(eq(schema.worksheetMapping.connectionId, conn.id));
   const flags: Record<string, boolean> = {};
   for (const k of ["writeProgress", "writeSummary"] as const) if (prior.some((p) => (p.v as Record<string, unknown> | null)?.[k] === true)) flags[k] = true;
+  // Status write-back is on by default; a sheet where it was turned off keeps it off for new tabs too.
+  if (!flags.writeProgress && prior.some((p) => (p.v as Record<string, unknown> | null)?.writeProgress === false)) flags.writeProgress = false;
   for (const t of good) {
     // A tab that was switched off is switched back on and must be confirmed again. Its saved column mapping is kept.
     await db.insert(schema.worksheetMapping).values({

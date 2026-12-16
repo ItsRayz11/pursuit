@@ -29,7 +29,7 @@ export type SourceField = (typeof SOURCE_FIELDS)[number];
 export type Base = Record<SourceField, string | null>;
 
 /** Bump when the importer learns to read something new: every row is then read once more, and nothing else changes. */
-const HASH_VERSION = 5;
+const HASH_VERSION = 6; // 6: every row is read once more for owner names, tab owners, notes and statuses seen but never applied
 /** The card flow reads the same row differently, so switching it on reads every row once more. */
 const hashRow = (r: ParsedRow, cardFlow = false) =>
   createHash("sha256").update(JSON.stringify([HASH_VERSION, r.name, r.phoneRaw, r.email, r.campaign, r.source, r.sheetStatus, r.ownerAlias, r.progress, r.company, r.website, ...(cardFlow ? ["card"] : [])])).digest("hex").slice(0, 32);
@@ -145,16 +145,31 @@ async function ownerResolver(workspaceId: string) {
   const ok = new Map(members.filter((m) => m.role !== "viewer").map((m) => [m.id, m]));
   const byAlias = new Map(aliases.map((a) => [a.alias.toLowerCase(), a.memberId]));
   const byName = new Map(members.map((m) => [m.name.trim().toLowerCase(), m.id]));
+  // The sheet usually says just "Fazal" for "Fazal Elahi": a first name counts when only one active teammate has it.
+  const byFirst = new Map<string, string[]>();
+  for (const m of members) { if (!ok.has(m.id)) continue; const f = m.name.trim().toLowerCase().split(/\s+/)[0]; if (f) byFirst.set(f, [...(byFirst.get(f) ?? []), m.id]); }
   return (alias: string | null): { memberId: string | null; unmapped: boolean } => {
-    if (!alias) return { memberId: null, unmapped: false };
-    const k = alias.toLowerCase();
+    if (!alias?.trim()) return { memberId: null, unmapped: false };
+    const k = alias.trim().toLowerCase();
     if (byAlias.has(k)) { const id = byAlias.get(k) ?? null; return { memberId: id && ok.has(id) ? id : null, unmapped: false }; }
-    const id = byName.get(k);
+    const first = byFirst.get(k);
+    const id = byName.get(k) ?? (first?.length === 1 ? first[0] : undefined);
     return id && ok.has(id) ? { memberId: id, unmapped: false } : { memberId: null, unmapped: true };
   };
 }
 
 type Resolver = Awaited<ReturnType<typeof ownerResolver>>;
+
+/** "Facebook Instant Form - WhatsApp (Fazal)" -> "Fazal": the name in brackets at the end of a tab's title, if any. */
+export function tabOwnerOf(title: string | null | undefined): string | null {
+  return title?.match(/\(([^()]{2,40})\)\s*$/)?.[1]?.trim() || null;
+}
+
+/** Sheet notes and app notes when both changed: the sheet's text, then any app lines it does not already contain. */
+export function mergeNotes(sheet: string, app: string): string {
+  const extra = app.split("\n").map((x) => x.trim()).filter((x) => x && !sheet.includes(x));
+  return [sheet.trim(), ...extra].filter(Boolean).join("\n").slice(0, 4000);
+}
 
 export async function syncConnection(
   connectionId: string, trigger: "manual" | "cron" | "initial", actorUserId?: string, deadline?: number,
@@ -217,7 +232,10 @@ export async function syncConnection(
         total.skipped += skippedN;
         total.skippedReasons.push(...parsed.skipped.map((s) => `${s.count} × ${s.reason}`));
         // ingest adds to `total` as each chunk commits, so counts stay true even if a later chunk fails.
-        await ingest(conn, ws, settings, m.sheetGid, parsed.rows, resolve, total, deadline);
+        // A tab named for one person ("… WhatsApp (Fazal)") owns its rows while their owner cell is still empty, so new leads arrive assigned.
+        const tabOwner = tabOwnerOf(m.sheetTitle);
+        const resolveTab: Resolver = (alias) => resolve(alias?.trim() ? alias : tabOwner);
+        await ingest(conn, ws, settings, m.sheetGid, parsed.rows, resolveTab, total, deadline);
       } catch (e) {
         if (e instanceof BudgetError) { budgetHit = true; break; }
         errors.push(`“${m.sheetTitle}”: ${e instanceof Error ? e.message : "failed"}`);
@@ -303,7 +321,7 @@ export async function applyProgress(tx: Tx, conn: typeof schema.spreadsheetConne
       ownerId = memberId; set.ownerId = memberId; out.assigned++;
       await tx.insert(schema.leadActivity).values({
         leadId: lead.id, workspaceId: conn.workspaceId, type: "assigned", actorId: null,
-        summary: `Assigned from the sheet owner column (“${r.ownerAlias}”)`, idempotencyKey: `assign:sheet:${lead.id}`,
+        summary: r.ownerAlias ? `Assigned from the sheet owner column (“${r.ownerAlias}”)` : "Assigned from the sheet tab’s name", idempotencyKey: `assign:sheet:${lead.id}`,
       }).onConflictDoNothing();
     }
   }
@@ -327,7 +345,13 @@ export async function applyProgress(tx: Tx, conn: typeof schema.spreadsheetConne
   const seen: Seen = { status: r.sheetStatus ?? "", stage: r.progress.stage ?? "" };
   const t0 = cust.sheetProgress;
   const sheetMoved = !!t0 && (clean(seen.status) !== clean(t0.status) || clean(seen.stage) !== clean(t0.stage));
-  const canApply = sheetHasState && mayApplyProgress(lead, base) && (!t0 || sheetMoved || firstLook || !!opts.forced);
+  // Newest change wins: a status or stage someone changed in the sheet since the last look is applied even when the lead was also
+  // changed here (changes made here reach the sheet within seconds, so a sheet edit noticed later is the newer one). A state the sheet
+  // already had but that was never applied (a word not known back then, or a lead changed here at the time) is applied once the lead
+  // is back to what the sheet last gave it, or was never touched here.
+  const lastApplied = cust.sheetApplied as Seen | undefined;
+  const notApplied = !lastApplied || clean(lastApplied.status) !== clean(seen.status) || clean(lastApplied.stage) !== clean(seen.stage);
+  const canApply = sheetHasState && (!!opts.forced || sheetMoved || (mayApplyProgress(lead, base) && (!t0 || firstLook || notApplied)));
   let stepSet: string | null = null;
   if (canApply) {
     if (plan.closeAs) {
@@ -426,7 +450,26 @@ export async function applyProgress(tx: Tx, conn: typeof schema.spreadsheetConne
     }
   }
   // The baseline records what the sheet last gave the CRM. It moves only when the CRM still matched it, so a CRM edit is never overwritten.
-  const newCustom = { ...cust, ...(opts.forced ? {} : { sheetFlags: flags }), sheetProgress: nextT0, ...(cardFlow ? { journeySheet: journeySeen } : {}), ...(canApply ? { progressBase: sourceState } : {}) };
+  if (canApply) {
+    // The sheet's newer state settles any open difference about this lead's progress.
+    await tx.update(schema.syncConflict).set({ resolvedAt: now, resolution: "the sheet’s newer status was applied" })
+      .where(and(eq(schema.syncConflict.leadId, lead.id), eq(schema.syncConflict.field, "progress"), isNull(schema.syncConflict.resolvedAt)));
+  }
+
+  // Notes: the sheet's Notes cell and the lead's notes are one text. Whichever side changed since the last look wins; both changed, both kept.
+  const sheetNote = opts.forced || r.progress.notes === null ? undefined : r.progress.notes.trim();
+  const lastNote = typeof cust.sheetNotes === "string" ? cust.sheetNotes : undefined;
+  if (sheetNote !== undefined && sheetNote !== lastNote) {
+    const app = (lead.notes ?? "").trim();
+    const appChanged = lastNote === undefined ? !!app : app !== lastNote;
+    const next = !appChanged || !app ? sheetNote : app.includes(sheetNote) ? app : mergeNotes(sheetNote, app);
+    if (next !== app) set.notes = next || null;
+  }
+
+  const newCustom = {
+    ...cust, ...(opts.forced ? {} : { sheetFlags: flags }), sheetProgress: nextT0, ...(cardFlow ? { journeySheet: journeySeen } : {}),
+    ...(canApply ? { progressBase: sourceState, sheetApplied: seen } : {}), ...(sheetNote !== undefined ? { sheetNotes: sheetNote } : {}),
+  };
   const changed = Object.keys(set).length > 0;
   if (changed || JSON.stringify(newCustom) !== JSON.stringify(cust)) {
     await tx.update(L).set({ ...set, custom: newCustom, updatedAt: changed ? now : lead.updatedAt, updatedBy: changed ? "sheet-sync" : lead.updatedBy, version: changed ? lead.version + 1 : lead.version }).where(eq(L.id, lead.id));
@@ -588,7 +631,7 @@ async function writeBatch(
             chunkOut.assigned++;
             await tx.insert(schema.leadActivity).values({
               leadId: p.id, workspaceId: conn.workspaceId, type: "assigned", actorId: null,
-              summary: `Assigned from the sheet owner column (“${p.r.ownerAlias}”)${p.due ? "" : ". Older or already-worked lead, so no contact task was created"}`,
+              summary: `${p.r.ownerAlias ? `Assigned from the sheet owner column (“${p.r.ownerAlias}”)` : "Assigned from the sheet tab’s name"}${p.due ? "" : ". Older or already-worked lead, so no contact task was created"}`,
               idempotencyKey: `assign:import:${p.r.externalId}`,
             }).onConflictDoNothing();
           }

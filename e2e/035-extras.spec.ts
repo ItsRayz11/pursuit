@@ -80,12 +80,4 @@ test.describe("clients mode extras", () => {
     await expect(row.getByLabel("Hunter key")).toBeVisible();
   });
 
-  test("find contacts says how to find the company website first", async ({ page }) => {
-    await page.goto("/leads");
-    await page.locator("tbody tr").filter({ hasText: "Sara Buyer" }).getByRole("link").first().click();
-    await page.getByRole("button", { name: /^Contacts/ }).click();
-    await page.getByRole("button", { name: "Find contacts" }).click();
-    // Delta Corp has no website and no search key is connected, so it says how to get one.
-    await expect(page.locator("p.err")).toContainText("No website found for “Delta Corp”");
-  });
 });

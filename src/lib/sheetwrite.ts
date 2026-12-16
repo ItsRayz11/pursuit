@@ -131,18 +131,20 @@ type Conn = typeof schema.spreadsheetConnection.$inferSelect;
 type Mapping = typeof schema.worksheetMapping.$inferSelect;
 
 /**
- * Writes the CRM's status and follow-up stage into the sheet's own dropdown cells, for tabs where that switch is on.
+ * Writes the CRM's status and follow-up stage into the sheet's own dropdown cells, and the lead's notes into the Notes cell.
+ * On for every tab of a two-way sheet unless its switch was turned off.
  * Same three-way rule as the other fields (see planProgressWrite): a change made on both sides becomes a difference for a person to settle.
  */
 async function pushProgress(conn: Conn, m: Mapping, opts: { leadId?: string; deadline?: number }, out: PushSummary, known?: string[][]): Promise<string[][] | undefined> {
-  if ((m.valueMaps as { writeProgress?: boolean } | null)?.writeProgress !== true) return known;
+  if ((m.valueMaps as { writeProgress?: boolean } | null)?.writeProgress === false) return known;
   const saved = colMap(m);
   const pending = await db.select().from(L).where(and(
     eq(L.connectionId, conn.id), eq(L.sheetGid, m.sheetGid), sql`${L.externalId} is not null`, isNull(L.mergedIntoId),
-    sql`${L.custom}->'progressBase' is not null and ${L.custom}->'sheetProgress' is not null`,
-    sql`(${L.status}::text is distinct from ${L.custom}->'progressBase'->>'status'
+    sql`${L.custom}->'sheetProgress' is not null`,
+    sql`((${L.custom}->'progressBase' is not null and (${L.status}::text is distinct from ${L.custom}->'progressBase'->>'status'
       or ${L.followUpStep}::text is distinct from ${L.custom}->'progressBase'->>'step'
-      or (${L.closedAt} is not null) is distinct from ((${L.custom}->'progressBase'->>'closed')::boolean))`,
+      or (${L.closedAt} is not null) is distinct from ((${L.custom}->'progressBase'->>'closed')::boolean)))
+      or (${L.custom} ? 'sheetNotes' and coalesce(${L.notes}, '') is distinct from ${L.custom}->>'sheetNotes'))`,
     opts.leadId ? eq(L.id, opts.leadId) : undefined,
   )).limit(BATCH);
   if (!pending.length) return known;
@@ -152,7 +154,8 @@ async function pushProgress(conn: Conn, m: Mapping, opts: { leadId?: string; dea
   const headers = (table[headerRow] ?? []).map((h) => h ?? "");
   const map = resolveMap(headers, saved); // two "Status" columns: never write a status over the owner's name
   const statusCol = indexesOf(headers, map.sheetStatus)[0], stageCol = indexesOf(headers, map.followUp)[0];
-  if (statusCol === undefined && stageCol === undefined) return table;
+  const notesCol = map.notes && map.notes !== SUMMARY_HEADER ? indexesOf(headers, map.notes)[0] : undefined;
+  if (statusCol === undefined && stageCol === undefined && notesCol === undefined) return table;
   const labels = learnLabels(table, headerRow, map.sheetStatus, map.followUp);
   const rows = indexRows(table, headerRow, indexesOf(headers, map.externalId));
   const open = await db.select({ leadId: schema.syncConflict.leadId }).from(schema.syncConflict).where(and(
@@ -162,10 +165,19 @@ async function pushProgress(conn: Conn, m: Mapping, opts: { leadId?: string; dea
 
   const cells: { row: number; col: number; value: string }[] = [];
   const after: { lead: typeof L.$inferSelect; seen: { status: string; stage: string }; wrote: boolean }[] = [];
+  const notesDone: { lead: typeof L.$inferSelect; text: string }[] = [];
   for (const lead of pending) {
     const row = rows.get((lead.externalId ?? "").trim());
-    if (!row || hasOpen.has(lead.id)) { out.skipped++; continue; }
+    if (!row) { out.skipped++; continue; }
     const line = table[row - 1] ?? [];
+    // Notes: written only while the cell still holds what the sheet last gave Pursuit. If someone changed the cell meanwhile,
+    // the next sync reads it and keeps both texts, so nothing typed on either side is lost.
+    const lastNote = (lead.custom as { sheetNotes?: unknown } | null)?.sheetNotes;
+    const text = (lead.notes ?? "").trim();
+    if (notesCol !== undefined && typeof lastNote === "string" && text !== lastNote && (line[notesCol] ?? "").trim() === lastNote) {
+      cells.push({ row, col: notesCol + 1, value: text }); notesDone.push({ lead, text });
+    }
+    if (hasOpen.has(lead.id) || !(lead.custom as { progressBase?: unknown } | null)?.progressBase) continue;
     const seen = { status: statusCol === undefined ? "" : (line[statusCol] ?? "").trim(), stage: stageCol === undefined ? "" : (line[stageCol] ?? "").trim() };
     const cust = (lead.custom ?? {}) as { progressBase: { status: string; step: string; closed: boolean }; sheetProgress: { status: string; stage: string } };
     const plan = planProgressWrite({
@@ -185,6 +197,14 @@ async function pushProgress(conn: Conn, m: Mapping, opts: { leadId?: string; dea
   }
   // Write first, then move the bookkeeping: if the write fails nothing is recorded and the next run tries again.
   for (let i = 0; i < cells.length; i += 400) await writeCellsApi(conn.spreadsheetId, m.sheetGid, cells.slice(i, i + 400), opts.deadline);
+  for (const n of notesDone) {
+    await db.update(L).set({ custom: sql`jsonb_set(coalesce(${L.custom}, '{}'::jsonb), '{sheetNotes}', to_jsonb(${n.text}::text), true)` }).where(eq(L.id, n.lead.id));
+    out.updated++;
+    await db.insert(schema.leadActivity).values({
+      leadId: n.lead.id, workspaceId: conn.workspaceId, type: "synced", actorId: null, summary: "Wrote the notes to the sheet",
+      idempotencyKey: `pushnotes:${n.lead.id}:${n.lead.version}:${n.text.length}`,
+    }).onConflictDoNothing();
+  }
   for (const a of after) {
     const patch = { progressBase: stateOf({ status: a.lead.status, followUpStep: a.lead.followUpStep, closedAt: a.lead.closedAt, followUpAttempts: 0, firstContactedAt: null }), sheetProgress: a.seen };
     // The journey remembers the same cells, so this write is not read back as news from the sheet.

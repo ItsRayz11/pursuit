@@ -20,6 +20,14 @@ const STATUS: Record<string, { status?: LeadStatus; close?: CloseAs }> = {
   "interested": { status: "interested" },
   "not interested": { close: "not_interested" },
   "no answer": { status: "no_response" },
+  "no response": { status: "no_response" },
+  "contacted": { status: "contacted" },
+  "in discussion": { status: "contacted" },
+  "follow-up": { status: "contacted" },
+  "low quality": { close: "invalid" },
+  "invalid": { close: "invalid" },
+  "invalid lead": { close: "invalid" },
+  "wrong number": { close: "invalid" },
   "onboarded": { close: "converted" },
 };
 

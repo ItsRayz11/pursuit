@@ -38,11 +38,29 @@ test("adds a lead by hand, logs a reached call, and a follow-up is scheduled", a
   await page.getByRole("radio", { name: "Call", exact: true }).check();
   await expect(page.getByRole("link", { name: /^Call/ }).first()).toHaveAttribute("href", "tel:+923001234567"); // direct call next to it
   await page.getByLabel(/What they said/).fill("Wants a call next week");
-  await page.getByRole("radio", { name: "Picked up" }).check(); // one tap saves
-  await expect(page.getByRole("region", { name: /Log result for/ })).toHaveCount(0);
+  const panel = page.getByRole("region", { name: /Log result for/ });
+  await panel.getByLabel("Result").selectOption({ label: "Picked up" });
+  await panel.getByRole("button", { name: "Save", exact: true }).click();
+  await expect(panel.locator(".ok-msg")).toHaveText("Saved."); // the panel stays open for the next entry
   await page.getByRole("button", { name: /Activity/ }).click();
-  await expect(page.locator("#tile-lead-lead-activity .tl")).toContainText("Picked up (call)");
+  await expect(page.locator("#tile-lead-lead-activity ul.tl")).toContainText("Picked up (call)");
   await expect(page.locator(".pill.warn, .pill.crit").first()).toContainText(/24H follow-up|follow-up/);
+
+  // A reply with no result is still saved.
+  await panel.getByLabel(/What they said/).fill("Send me the rates on WhatsApp");
+  await panel.getByRole("button", { name: "Save", exact: true }).click();
+  await expect(page.locator("#tile-lead-lead-activity ul.tl")).toContainText("Call: Send me the rates on WhatsApp");
+
+  // Lead status: a final status with a reason closes it; an open status reopens it.
+  await panel.getByRole("tab", { name: "Lead status" }).click();
+  await panel.getByLabel("Lead status").selectOption({ label: "Low quality / invalid lead" });
+  await panel.getByLabel("Reason").fill("Fake number");
+  await panel.getByRole("button", { name: "Save status" }).click();
+  await expect(page.locator(".pill.ok").first()).toContainText("Closed: Invalid lead");
+  await panel.getByLabel("Lead status").selectOption({ label: "Interested" });
+  await panel.getByRole("button", { name: "Save status" }).click();
+  await expect(page.locator(".pill.ok", { hasText: "Closed" })).toHaveCount(0);
+  await expect(page.locator(".pill.acc").first()).toContainText("Interested");
 });
 
 test("a duplicate phone is caught before saving", async ({ page }) => {

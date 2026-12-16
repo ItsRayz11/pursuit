@@ -30,12 +30,22 @@ const obj = (fd: FormData) => Object.fromEntries(fd) as Record<string, string>;
 export async function logOutcomeAction(_p: R, fd: FormData): Promise<R> {
   const p = z.object({
     leadId: uuid, requestId: req, notes: z.string().max(2000).optional(), nextAt: isoDate,
-    outcome: z.enum(schema.interactionOutcomeEnum.enumValues), channel: z.enum(schema.channelEnum.enumValues),
+    outcome: z.enum(schema.interactionOutcomeEnum.enumValues).optional(), channel: z.enum(schema.channelEnum.enumValues),
     resultLabel: z.string().trim().max(60).optional(), channelLabel: z.string().trim().max(40).optional(), reply: z.literal("1").optional(),
   }).safeParse(obj(fd));
   if (!p.success) return { error: "Choose a channel and a result." };
   try {
     const ctx = await requireCtx();
+    if (!p.data.outcome) {
+      // Only what they said, no result: kept as a note under the channel, so a reply is never lost for want of a result.
+      const text = p.data.notes?.trim();
+      if (!text) return { error: "Choose a result or write what they said." };
+      const label = p.data.channelLabel || { whatsapp: "WhatsApp", call: "Call", email: "Email", sms: "SMS", other: "Other" }[p.data.channel];
+      const r = await addNote(ctx, { leadId: p.data.leadId, requestId: p.data.requestId, text: `${label}: ${text}` });
+      if (!r.duplicate) after(() => pushLeadNow(p.data.leadId));
+      return done(r.duplicate ? "Already saved." : "Saved to the activity.");
+    }
+    const outcome = p.data.outcome;
     if (p.data.reply && p.data.channel === "whatsapp") {
       // "Seen and replied" on a card lead is their answer: it becomes your turn, and what they said feeds the next draft.
       try {
@@ -44,7 +54,7 @@ export async function logOutcomeAction(_p: R, fd: FormData): Promise<R> {
         return done(r.duplicate ? "Already saved." : "Saved. It is your turn: the next message answers them.");
       } catch (e) { if (!(e instanceof NoReplyFlow)) throw e; }
     }
-    const r = await recordOutcome(ctx, { ...p.data, nextAt: p.data.nextAt ? new Date(p.data.nextAt) : null });
+    const r = await recordOutcome(ctx, { ...p.data, outcome, nextAt: p.data.nextAt ? new Date(p.data.nextAt) : null });
     if (!r.duplicate) after(() => pushLeadNow(p.data.leadId)); // the lead's stage may have moved: tell a two-way sheet
     return done(r.duplicate ? "Already saved." : "Saved.");
   } catch (e) { return fail(e); }
@@ -71,25 +81,48 @@ export async function assignAction(_p: R, fd: FormData): Promise<R> {
   } catch (e) { return fail(e); }
 }
 
-export async function closeAction(_p: R, fd: FormData): Promise<R> {
-  const p = z.object({ leadId: uuid, requestId: req, outcome: z.enum(schema.outcomeEnum.enumValues), reason: z.string().max(500).optional() }).safeParse(obj(fd));
-  if (!p.success) return { error: "Choose an outcome." };
+/**
+ * The "Lead status" half of Log result. `choice` is "s:<status>" for an open status, or "c:<outcome>" for a final one, which closes
+ * the lead when `close` is ticked (a win always closes). A closed lead is reopened first, so its status can always be changed here.
+ */
+const OPEN_STATUS = ["new", "contacted", "interested", "proposal_sent", "cold"] as const;
+export async function leadStatusAction(_p: R, fd: FormData): Promise<R> {
+  const p = z.object({
+    leadId: uuid, requestId: req, choice: z.string().regex(/^[sc]:[a-z_]+$/), close: z.literal("1").optional(), reason: z.string().trim().max(500).optional(),
+  }).safeParse(obj(fd));
+  if (!p.success) return { error: "Choose a status." };
+  const [kind, value] = p.data.choice.split(":") as ["s" | "c", string];
+  const outcome = kind === "c" ? schema.outcomeEnum.enumValues.find((o) => o === value) : undefined;
+  const status = kind === "s" ? OPEN_STATUS.find((s) => s === value) : undefined;
+  if (!outcome && !status) return { error: "Choose a status." };
+  const { leadId, requestId, reason } = p.data;
   try {
     const ctx = await requireCtx();
-    await closeLead(ctx, p.data);
-    after(() => pushLeadNow(p.data.leadId));
-    return done("Closed.");
-  } catch (e) { return fail(e); }
-}
-
-export async function reopenAction(_p: R, fd: FormData): Promise<R> {
-  const p = z.object({ leadId: uuid, requestId: req }).safeParse(obj(fd));
-  if (!p.success) return { error: "Invalid request." };
-  try {
-    const ctx = await requireCtx();
-    await reopenLead(ctx, p.data);
-    after(() => pushLeadNow(p.data.leadId));
-    return done("Reopened.");
+    const { db } = await import("@/db");
+    const { and, eq } = await import("drizzle-orm");
+    const [lead] = await db.select({ closedAt: schema.lead.closedAt, outcome: schema.lead.outcome, status: schema.lead.status }).from(schema.lead)
+      .where(and(eq(schema.lead.id, leadId), eq(schema.lead.workspaceId, ctx.workspaceId))).limit(1);
+    if (!lead) return { error: "Lead not found." };
+    const closing = !!outcome && (p.data.close === "1" || outcome === "converted");
+    if (closing && lead.closedAt && lead.outcome === outcome) {
+      if (reason) await addNote(ctx, { leadId, requestId: `${requestId}:n`, text: reason });
+      return done("Already closed with that status.");
+    }
+    if (lead.closedAt) await reopenLead(ctx, { leadId, requestId: `${requestId}:o` });
+    let message: string;
+    if (closing) {
+      await closeLead(ctx, { leadId, requestId: `${requestId}:c`, outcome: outcome!, reason: reason || undefined });
+      message = "Status saved and the lead is closed.";
+    } else {
+      // A final status kept open: the lead stays workable as "Cold", with the status written in its notes.
+      const to = status ?? "cold";
+      if (to !== lead.status) await updateLead(ctx, { leadId, requestId: `${requestId}:s`, status: to });
+      const said = outcome ? `Status: ${outcome.replace(/_/g, " ")} (kept open)${reason ? `. ${reason}` : ""}` : reason;
+      if (said) await addNote(ctx, { leadId, requestId: `${requestId}:n`, text: said });
+      message = lead.closedAt ? "Reopened and status saved." : "Status saved.";
+    }
+    after(() => pushLeadNow(leadId));
+    return done(message);
   } catch (e) { return fail(e); }
 }
 

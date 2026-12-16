@@ -1,13 +1,13 @@
 "use client";
-import { useEffect, useRef, useState, useTransition } from "react";
+import { useEffect, useState, useTransition } from "react";
 import { createPortal, useFormStatus } from "react-dom";
-import { Phone, ClipboardCheck, Clock, Mail, Plus, Settings2, X } from "lucide-react";
+import { Check, Phone, ClipboardCheck, Clock, Mail, Plus, Settings2, X } from "lucide-react";
 import { OpenInWhatsApp } from "@/components/followup/OpenInWhatsApp";
 import { ActionForm, Submit } from "@/components/ActionForm";
 import { ChipPick } from "@/components/ChipPick";
-import { assignAction, logOutcomeAction, scheduleAction } from "@/app/(app)/actions";
+import { assignAction, leadStatusAction, logOutcomeAction, scheduleAction } from "@/app/(app)/actions";
 import { normalizePhone, telHref } from "@/lib/phone";
-import { noun, resultOptions, type Kind } from "@/lib/labels";
+import { noun, outcomeLabel, resultOptions, statusLabel, type Kind } from "@/lib/labels";
 import { BASES, BASE_LABEL, guessBase, mergeOptions, resultsFor, type Base, type LogOptions } from "@/lib/log-options";
 import { addLogChannelAction, addLogResultAction, getLogOptionsAction, removeLogOptionAction } from "@/app/(app)/log-options-actions";
 
@@ -54,31 +54,50 @@ function useLogOptions(active: boolean) {
   return [state, update] as const;
 }
 
+/** What "Lead status" offers. "s:" keeps the lead open with that status; "c:" is a final status that can also close it. */
+const CLIENT_STATUS_CHOICES: { v: string; label: string; final?: boolean }[] = [
+  { v: "s:contacted", label: "Contacted" }, { v: "s:interested", label: "Interested" }, { v: "s:proposal_sent", label: "Proposal sent" },
+  { v: "c:converted", label: "Converted (won)", final: true }, { v: "c:not_interested", label: "Not interested", final: true },
+  { v: "c:no_response", label: "No response", final: true }, { v: "c:invalid", label: "Low quality / invalid lead", final: true },
+  { v: "c:duplicate", label: "Duplicate", final: true }, { v: "c:dropped", label: "Wrong number / dropped", final: true },
+  { v: "c:other", label: "Other (write why)", final: true },
+];
+
+/** Job applications use their own words for the same statuses ("Applied", "Offer accepted"). */
+const statusChoices = (kind: Kind): { v: string; label: string; final?: boolean }[] => kind === "client" ? CLIENT_STATUS_CHOICES : [
+  ...(["contacted", "interested", "proposal_sent"] as const).map((s) => ({ v: `s:${s}`, label: statusLabel(kind, s) })),
+  ...(["converted", "not_interested", "no_response", "dropped", "duplicate", "invalid", "other"] as const).map((o) => ({ v: `c:${o}`, label: outcomeLabel(kind, o), final: true })),
+];
+
 /**
- * Logs what happened with a lead. Pick the channel, optionally type what they said, then tap a result: that saves at once
- * (a call-back first asks for the time). Managers can add and remove channels and results for the workspace.
+ * Logs what happened with a lead, in two parts. Discussion: pick the channel and a result from the list, type what they said,
+ * then Save (a reply with no result is kept as a note). Lead status: set where the lead stands, and close it when that is final.
+ * The panel stays open after saving, so a call and a WhatsApp can be logged one after the other. Managers can edit the options.
  * Opening a link is never treated as proof of contact. In lists (`compact`) only the Log result button shows.
  */
-export function QuickActions({ leadId, name, phone, email, disabled, compact, kind = "client", inline, children }: {
-  leadId: string; name: string; phone: string | null; email?: string | null; disabled?: boolean; compact?: boolean; kind?: Kind; inline?: boolean; children?: React.ReactNode;
+export function QuickActions({ leadId, name, phone, email, disabled, compact, kind = "client", inline, closed, closedLabel, next, children }: {
+  leadId: string; name: string; phone: string | null; email?: string | null; disabled?: boolean; compact?: boolean; kind?: Kind; inline?: boolean;
+  /** The lead is closed: the panel opens on Lead status, where it can be reopened or given another status. */
+  closed?: boolean; closedLabel?: string | null;
+  /** The next message (draft, send), shown under the discussion. */
+  next?: React.ReactNode; children?: React.ReactNode;
 }) {
   const [open, setOpen] = useState(false);
+  const [part, setPart] = useState<"talk" | "status">(closed ? "status" : "talk");
   const [channel, setChannel] = useState<string>("whatsapp");
   const [resultId, setResultId] = useState<string>("");
+  const [text, setText] = useState("");
   const [when, setWhen] = useState("");
   const [cb, setCb] = useState({ min: "", def: "" });
   const [editing, setEditing] = useState(false);
-  const [saveTick, setSaveTick] = useState(0);
-  const anchor = useRef<HTMLInputElement>(null);
+  const [choice, setChoice] = useState("");
   const [state, update] = useLogOptions(open);
   const digits = normalizePhone(phone), tel = telHref(phone);
   const launch = (c: string) => {
     const now = Date.now();
     setCb({ min: localInput(new Date(now)), def: localInput(new Date(now + 86400000)) });
-    setChannel(c); setResultId(""); setWhen(""); setEditing(false); setOpen(true);
+    setChannel(c); setResultId(""); setWhen(""); setEditing(false); setPart(closed ? "status" : "talk"); setOpen(true);
   };
-  // A tapped result saves straight away, once its hidden fields are on the page.
-  useEffect(() => { if (saveTick) anchor.current?.form?.requestSubmit(); }, [saveTick]);
 
   const merged = mergeOptions(state?.options);
   const ch = merged.channels.find((x) => x.id === channel) ?? merged.channels[0];
@@ -89,17 +108,27 @@ export function QuickActions({ leadId, name, phone, email, disabled, compact, ki
   const picked = results.find((x) => x.id === resultId);
   const base = picked?.base ?? "";
   const pick = (id: string) => {
-    if (editing) return; // while editing, a tap near the × must never log a result
+    if (editing) return; // while editing, a tap near the × must never pick a result
     const x = results.find((r) => r.id === id);
     if (x?.base === "callback_requested" && resultId !== id) setWhen(""); // a fresh call-back starts from the shown default
     setResultId(id);
-    if (x && x.base !== "callback_requested") setSaveTick((n) => n + 1);
   };
   const canEdit = Boolean(state?.canEdit) && kind !== "application";
+  const closes = base === "converted" || base === "not_interested" || base === "dropped";
+  // A link to #next (follow-up lists, "Open the draft") opens the panel on the discussion, where the next message lives.
+  useEffect(() => {
+    if (!inline || !next || closed) return;
+    const go = () => { if (location.hash === "#next") launch("whatsapp"); };
+    go();
+    window.addEventListener("hashchange", go);
+    return () => window.removeEventListener("hashchange", go);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [inline, !!next, closed]);
+  const reset = () => { setResultId(""); setText(""); setWhen(""); setEditing(false); };
 
-  const form = (
-    <ActionForm action={logOutcomeAction} className={inline ? "log-form" : "log-form"} onOk={() => { setOpen(false); setResultId(""); setWhen(""); setEditing(false); }}>
-      <input ref={anchor} type="hidden" name="leadId" value={leadId} />
+  const talk = (
+    <ActionForm action={logOutcomeAction} className="log-form" onOk={() => { reset(); if (closes || !inline) setOpen(false); }}>
+      <input type="hidden" name="leadId" value={leadId} />
       <input type="hidden" name="channel" value={ch.base} />
       {ch.custom && <input type="hidden" name="channelLabel" value={ch.label} />}
       {picked && <input type="hidden" name="outcome" value={picked.base} />}
@@ -116,27 +145,71 @@ export function QuickActions({ leadId, name, phone, email, disabled, compact, ki
         options={merged.channels.map((c) => ({ value: c.id, label: c.label }))}
         extra={editing ? (o) => <RemoveOpt id={o.value} label={o.label} onDone={update} /> : undefined} />
       {editing && <AddOpt kind="channel" onDone={update} />}
-      <textarea name="notes" className="log-notes" maxLength={2000} rows={2} aria-label="What they said (optional)"
+      {editing ? (
+        <>
+          <ResultChips results={results} value={resultId} onPick={pick} editing onRemoved={update} />
+          <AddOpt kind="result" channel={ch.id} onDone={update} />
+        </>
+      ) : (
+        <select className="log-result" value={resultId} onChange={(e) => pick(e.target.value)} aria-label="Result">
+          <option value="">{state ? "Result (optional)" : "Loading results…"}</option>
+          {results.map((x) => <option key={x.id} value={x.id}>{x.label}</option>)}
+        </select>
+      )}
+      <textarea name="notes" className="log-notes" maxLength={2000} rows={2} value={text} onChange={(e) => setText(e.target.value)} aria-label="What they said (optional)"
         placeholder={ch.base === "call" ? "What they said (optional)" : ch.base === "whatsapp" ? "Their reply (optional)" : "Their response (optional)"} />
-      <ResultChips results={results} value={resultId} onPick={pick} editing={editing} onRemoved={update} />
-      {editing && <AddOpt kind="result" channel={ch.id} onDone={update} />}
       {base === "callback_requested" && (
-        <div className="log-cb">
-          <label className="field"><span>Call back at</span>
-            <input type="datetime-local" required min={cb.min} defaultValue={cb.def} onChange={(e) => setWhen(toIso(e.target.value))} /></label>
+        <label className="field log-cb"><span>Call back at</span>
+          <input type="datetime-local" required min={cb.min} defaultValue={cb.def} onChange={(e) => setWhen(toIso(e.target.value))} />
           <input type="hidden" name="nextAt" value={when || toIso(cb.def)} />
-          <Submit className="chip primary">Save call-back</Submit>
-        </div>
+        </label>
       )}
       <div className="log-foot">
-        <span className="sub">{base === "callback_requested" ? "Pick the time, then save." : `Tap a result to save it. ${base === "converted" || base === "not_interested" || base === "dropped" ? `This closes the ${noun(kind)}.` : "The next follow-up is planned for you."}`}</span>
+        <span className="sub">{closes ? `Saving this closes the ${noun(kind)}.` : picked ? "The next follow-up is planned for you." : "Pick a result, or just save their reply."}</span>
         {canEdit && (
           <button type="button" className="linkish log-edit" aria-pressed={editing} onClick={() => setEditing((e) => !e)}>
             <Settings2 size={14} aria-hidden />{editing ? "Done" : "Edit options"}</button>
         )}
-        {inline && <button type="button" className="chip sm" onClick={() => setOpen(false)}>Cancel</button>}
+        {!editing && <SaveButton disabled={!picked && !text.trim()} />}
       </div>
     </ActionForm>
+  );
+
+  const choices = statusChoices(kind);
+  const pickedStatus = choices.find((c) => c.v === choice);
+  const status = (
+    <ActionForm action={leadStatusAction} className="log-form" onOk={() => { setChoice(""); if (!inline) setOpen(false); }}>
+      <input type="hidden" name="leadId" value={leadId} />
+      {closed && <p className="sub log-closed">Closed{closedLabel ? `: ${closedLabel}` : ""}. Pick a status to change it; an open status reopens the {noun(kind)}.</p>}
+      <select name="choice" required value={choice} onChange={(e) => setChoice(e.target.value)} aria-label="Lead status">
+        <option value="" disabled>Lead status</option>
+        <optgroup label="Still open">{choices.filter((c) => !c.final).map((c) => <option key={c.v} value={c.v}>{c.label}</option>)}</optgroup>
+        <optgroup label="Final">{choices.filter((c) => c.final).map((c) => <option key={c.v} value={c.v}>{c.label}</option>)}</optgroup>
+      </select>
+      <input type="text" name="reason" maxLength={500} placeholder={choice === "c:other" ? "What is it? (saved with the status)" : "Reason or note (optional)"} aria-label="Reason"
+        required={choice === "c:other"} />
+      {pickedStatus?.final && choice !== "c:converted" && (
+        <label className="check"><input type="checkbox" name="close" value="1" defaultChecked key={choice} /> Close the {noun(kind)} too</label>
+      )}
+      <div className="log-foot">
+        <span className="sub">{choice === "c:converted" ? `A win closes the ${noun(kind)}.` : pickedStatus?.final ? "Untick to keep it open as Cold." : "Saved to the sheet too."}</span>
+        <SaveButton disabled={!choice} label="Save status" />
+      </div>
+    </ActionForm>
+  );
+
+  const panel = (
+    <>
+      <div className="log-head">
+        <div className="seg" role="tablist" aria-label="Log">
+          <button type="button" role="tab" aria-selected={part === "talk"} className={part === "talk" ? "on" : ""} onClick={() => setPart("talk")} disabled={closed}>Discussion</button>
+          <button type="button" role="tab" aria-selected={part === "status"} className={part === "status" ? "on" : ""} onClick={() => setPart("status")}>Lead status</button>
+        </div>
+        {inline && <button type="button" className="icon-x" onClick={() => setOpen(false)} aria-label="Close log panel" title="Close"><X size={16} aria-hidden /></button>}
+      </div>
+      {part === "talk" && !closed ? talk : status}
+      {part === "talk" && !closed && next && <div className="log-next"><h3>Next message</h3>{next}</div>}
+    </>
   );
 
   return (
@@ -145,21 +218,27 @@ export function QuickActions({ leadId, name, phone, email, disabled, compact, ki
         {!compact && tel && !disabled && <a className="chip" href={tel} onClick={() => launch("call")} aria-label={`Call ${name}`} title="Call"><Phone size={16} aria-hidden /><span className="lbl">Call</span></a>}
         {!compact && digits && !disabled && <OpenInWhatsApp digits={digits} onOpen={() => launch("whatsapp")} ariaLabel={`WhatsApp ${name}`} label="WhatsApp" />}
         {!disabled && <button type="button" className={`chip log-btn ${open && inline ? "" : "primary"}`} aria-expanded={inline ? open : undefined} onClick={() => (inline && open ? setOpen(false) : launch(channel))}
-          aria-label={compact ? `Contact or log result: ${name}` : undefined} title={compact ? "Call, WhatsApp or log result" : undefined}><ClipboardCheck size={16} aria-hidden />{compact ? null : "Log result"}</button>}
+          aria-label={compact ? `Contact or log result: ${name}` : undefined} title={compact ? "Call, WhatsApp or log result" : undefined}><ClipboardCheck size={16} aria-hidden />{compact ? null : closed ? "Status" : "Log result"}</button>}
         {children}
       </div>
       {open && inline && (
         <div className="log-inline" role="region" aria-label={`Log result for ${name}`}>
-          {form}
+          {panel}
         </div>
       )}
       {open && !inline && (
         <Sheet title={`Log result: ${name}`} onClose={() => setOpen(false)}>
-          {form}
+          {panel}
         </Sheet>
       )}
     </>
   );
+}
+
+/** The save button of a log form: a tick and a word, busy while saving. */
+function SaveButton({ disabled, label = "Save" }: { disabled?: boolean; label?: string }) {
+  const { pending } = useFormStatus();
+  return <button type="submit" className="chip sm primary log-save" disabled={disabled || pending} aria-busy={pending}><Check size={15} aria-hidden />{pending ? "Saving" : label}</button>;
 }
 
 /** The results as small chips. Disabled while a tapped one is saving, so a second tap cannot log twice. */

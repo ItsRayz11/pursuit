@@ -242,7 +242,7 @@ d("sheet ingestion (database)", () => {
     await db.delete(schema.identityAlias).where(eq(schema.identityAlias.alias, "Someone Else"));
   });
 
-  it("follows later sheet changes while the CRM is untouched, and a CRM edit wins afterwards", async () => {
+  it("follows later sheet changes, and a newer sheet change wins over an older CRM edit", async () => {
     const dee = () => leads().then((r) => r.find((l) => l.externalId === id(10))!);
     body = [`📄 ${memberName},⭐ Interested,${id(10)},${today},camp,fb,Dee Ten,,,🕒 24H Follow-up,Called twice,2.🔗 Referral Code Share,FALSE`];
     await sync.syncConnection(connId, "manual");
@@ -250,14 +250,20 @@ d("sheet ingestion (database)", () => {
     expect(d.status).toBe("interested");
     expect(d.followUpStep).toBe("h24");
 
-    // A teammate changes the status in the CRM. From now on the sheet must not override it.
+    // A teammate changes the status in the CRM. An unrelated change in the row (the note) must not undo it.
     await db.update(schema.lead).set({ status: "proposal_sent" }).where(eq(schema.lead.id, d.id));
-    body = [`📄 ${memberName},✅ Onboarded,${id(10)},${today},camp,fb,Dee Ten,,,⏳ Final Follow-up,Called twice,2.🔗 Referral Code Share,FALSE`];
+    body = [`📄 ${memberName},⭐ Interested,${id(10)},${today},camp,fb,Dee Ten,,,🕒 24H Follow-up,Called three times,2.🔗 Referral Code Share,FALSE`];
     await sync.syncConnection(connId, "manual");
     d = await dee();
     expect(d.status).toBe("proposal_sent");
-    expect(d.closedAt).toBeNull();
-    expect(d.followUpStep).toBe("h24");
+    expect(d.notes).toBe("Called three times");
+    // Then someone changes the status in the sheet: that is the newer change, so it wins.
+    // ("Not Interested" means the same with or without card steps, so this holds whatever the shared test workspace has switched on.)
+    body = [`📄 ${memberName},❌ Not Interested,${id(10)},${today},camp,fb,Dee Ten,,,⏳ Final Follow-up,Called three times,2.🔗 Referral Code Share,FALSE`];
+    await sync.syncConnection(connId, "manual");
+    d = await dee();
+    expect(d.status).toBe("not_interested");
+    expect(d.closedAt).not.toBeNull();
   });
 
   it("an unrelated change in the row does not undo a CRM status the sheet has no wording for", async () => {
@@ -275,6 +281,28 @@ d("sheet ingestion (database)", () => {
     expect(l.status).toBe("proposal_sent");
     const acts = await db.select().from(schema.leadActivity).where(eq(schema.leadActivity.leadId, l.id));
     expect(acts.some((a) => a.summary === "Note from the sheet: Note two")).toBe(true);
+  });
+
+  it("assigns by first name and by the tab's name, and keeps the sheet's notes on the lead", async () => {
+    const first = memberName.trim().split(/\s+/)[0];
+    await db.update(schema.worksheetMapping).set({ sheetTitle: `Facebook Form - WhatsApp (${first})` }).where(eq(schema.worksheetMapping.connectionId, connId));
+    body = [
+      `📄 ${first},⭐ Interested,${id(40)},${today},camp,fb,Owner By First,,,,Asked for rates,,FALSE`,
+      `,,${id(41)},${today},camp,fb,Owner By Tab,,,,,,FALSE`,
+    ];
+    await sync.syncConnection(connId, "manual");
+    const all = await leads();
+    const a = all.find((l) => l.externalId === id(40))!, b = all.find((l) => l.externalId === id(41))!;
+    expect(a.ownerId).toBe(memberId);
+    expect(b.ownerId).toBe(memberId);
+    expect(a.notes).toBe("Asked for rates");
+    // Notes typed in the app and then changed in the sheet: both texts are kept.
+    await db.update(schema.lead).set({ notes: "Asked for rates\nSent the deck" }).where(eq(schema.lead.id, a.id));
+    body[0] = body[0].replace("Asked for rates", "Will decide Monday");
+    await sync.syncConnection(connId, "manual");
+    const a2 = (await leads()).find((l) => l.externalId === id(40))!;
+    expect(a2.notes).toBe("Will decide Monday\nAsked for rates\nSent the deck");
+    await db.update(schema.worksheetMapping).set({ sheetTitle: "t" }).where(eq(schema.worksheetMapping.connectionId, connId));
   });
 
   it("the worker runs every connection, least recently attempted first", async () => {
