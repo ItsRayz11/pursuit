@@ -7,6 +7,8 @@ import { buildNewRow, indexRows, planLeadWrites, type Values, type WriteField } 
 import { learnLabels, planProgressWrite, sheetText } from "@/lib/sheetlabels";
 import { clean, stateOf } from "@/lib/sheetprogress";
 import { SheetsAccessError, SheetsTransientError, appendRowsApi, readTableApi, serviceAccountConfigured, writeCellsApi } from "@/lib/sheetsapi";
+import { SUMMARY_HEADER, summaryColumn, summaryText } from "@/lib/sheetsummary";
+import { isCardFlow } from "@/lib/journey-db";
 
 /**
  * Writes CRM changes back to the Google Sheet (two-way mode only).
@@ -66,7 +68,10 @@ export async function pushConnection(connectionId: string, opts: { leadId?: stri
           or ${L.source} is distinct from ${L.custom}->'sheetBase'->>'source')`,
         opts.leadId ? eq(L.id, opts.leadId) : undefined,
       )).limit(BATCH);
-      if (!pending.length) { await pushProgress(conn, m, opts, out); continue; } // nothing to write: do not even read the sheet
+      if (!pending.length) { // nothing to write: do not even read the sheet
+        await pushSummary(conn, m, opts, out, await pushProgress(conn, m, opts, out));
+        continue;
+      }
 
       const map = colMap(m);
       const headerRow = Math.max(0, m.headerRow - 1);
@@ -113,6 +118,7 @@ export async function pushConnection(connectionId: string, opts: { leadId?: stri
         }
       }
       await pushProgress(conn, m, opts, out, table);
+      await pushSummary(conn, m, opts, out, table);
     } catch (e) {
       out.errors.push(`“${m.sheetTitle}”: ${errText(e)}`);
       if (!(e instanceof SheetsAccessError || e instanceof SheetsTransientError)) console.error("sheet write-back", e);
@@ -128,8 +134,8 @@ type Mapping = typeof schema.worksheetMapping.$inferSelect;
  * Writes the CRM's status and follow-up stage into the sheet's own dropdown cells, for tabs where that switch is on.
  * Same three-way rule as the other fields (see planProgressWrite): a change made on both sides becomes a difference for a person to settle.
  */
-async function pushProgress(conn: Conn, m: Mapping, opts: { leadId?: string; deadline?: number }, out: PushSummary, known?: string[][]) {
-  if ((m.valueMaps as { writeProgress?: boolean } | null)?.writeProgress !== true) return;
+async function pushProgress(conn: Conn, m: Mapping, opts: { leadId?: string; deadline?: number }, out: PushSummary, known?: string[][]): Promise<string[][] | undefined> {
+  if ((m.valueMaps as { writeProgress?: boolean } | null)?.writeProgress !== true) return known;
   const saved = colMap(m);
   const pending = await db.select().from(L).where(and(
     eq(L.connectionId, conn.id), eq(L.sheetGid, m.sheetGid), sql`${L.externalId} is not null`, isNull(L.mergedIntoId),
@@ -139,14 +145,14 @@ async function pushProgress(conn: Conn, m: Mapping, opts: { leadId?: string; dea
       or (${L.closedAt} is not null) is distinct from ((${L.custom}->'progressBase'->>'closed')::boolean))`,
     opts.leadId ? eq(L.id, opts.leadId) : undefined,
   )).limit(BATCH);
-  if (!pending.length) return;
+  if (!pending.length) return known;
 
   const headerRow = Math.max(0, m.headerRow - 1);
   const table = known ?? await readTableApi(conn.spreadsheetId, m.sheetGid, opts.deadline);
   const headers = (table[headerRow] ?? []).map((h) => h ?? "");
   const map = resolveMap(headers, saved); // two "Status" columns: never write a status over the owner's name
   const statusCol = indexesOf(headers, map.sheetStatus)[0], stageCol = indexesOf(headers, map.followUp)[0];
-  if (statusCol === undefined && stageCol === undefined) return;
+  if (statusCol === undefined && stageCol === undefined) return table;
   const labels = learnLabels(table, headerRow, map.sheetStatus, map.followUp);
   const rows = indexRows(table, headerRow, indexesOf(headers, map.externalId));
   const open = await db.select({ leadId: schema.syncConflict.leadId }).from(schema.syncConflict).where(and(
@@ -192,6 +198,84 @@ async function pushProgress(conn: Conn, m: Mapping, opts: { leadId?: string; dea
         summary: `Wrote status and follow-up stage to the sheet: ${sheetText(a.seen)}`, idempotencyKey: `pushprogress:${a.lead.id}:${a.lead.version}`,
       }).onConflictDoNothing();
     } else out.adopted++;
+  }
+  return table;
+}
+
+const SUMMARY_TYPES = ["contacted", "no_answer", "closed", "note", "reopened"] as const;
+
+/**
+ * Writes one short line per lead into the tab's "Pursuit summary" column, for tabs where that switch is on.
+ * Pursuit owns that column; the team's Notes column is never touched. A lead is due when it, or its notes and results, changed
+ * after the last summary (custom.summaryAt). Unchanged text is not written again, and a lead whose row is gone is marked done too,
+ * so a batch is never stuck on the same leads.
+ */
+async function pushSummary(conn: Conn, m: Mapping, opts: { leadId?: string; deadline?: number }, out: PushSummary, known?: string[][]) {
+  if ((m.valueMaps as { writeSummary?: boolean } | null)?.writeSummary !== true) return;
+  const A = schema.leadActivity;
+  const since = sql`coalesce((${L.custom}->>'summaryAt')::timestamptz, 'epoch'::timestamptz)`;
+  // The database clock when the leads were read: anything logged before it is in this summary.
+  const found = await db.select({ lead: L, stamp: sql<string>`now()::text` }).from(L).where(and(
+    eq(L.connectionId, conn.id), eq(L.sheetGid, m.sheetGid), sql`${L.externalId} is not null`, isNull(L.mergedIntoId),
+    sql`(${L.custom}->>'summaryAt' is null or ${L.updatedAt} > ${since}
+      or exists (select 1 from ${A} where ${A.leadId} = ${L.id} and ${A.occurredAt} > ${since} and ${inArray(A.type, [...SUMMARY_TYPES])}))`,
+    opts.leadId ? eq(L.id, opts.leadId) : undefined,
+  )).limit(BATCH);
+  if (!found.length) return;
+  const pending = found.map((f) => f.lead), stamp = found[0].stamp;
+
+  const headerRow = Math.max(0, m.headerRow - 1);
+  const table = known ?? await readTableApi(conn.spreadsheetId, m.sheetGid, opts.deadline);
+  const headers = (table[headerRow] ?? []).map((h) => h ?? "");
+  const map = colMap(m);
+  const { col, add } = summaryColumn(table, headerRow);
+  if (!add && indexesOf(headers, map.notes).includes(col)) return; // the tab reads this column as its notes: writing it would come back as a note
+  const rows = indexRows(table, headerRow, indexesOf(headers, map.externalId));
+  const [ws] = await db.select({ tz: schema.workspace.timezone, settings: schema.workspace.settings }).from(schema.workspace).where(eq(schema.workspace.id, conn.workspaceId));
+  const tz = ws?.tz ?? "UTC", card = isCardFlow(ws?.settings);
+
+  // The newest logged result and the newest note of each lead, in one query each.
+  const ids = pending.map((p) => p.id);
+  const touches = await db.selectDistinctOn([A.leadId], { leadId: A.leadId, summary: A.summary, at: A.occurredAt, data: A.data }).from(A)
+    .where(and(inArray(A.leadId, ids), inArray(A.type, ["contacted", "no_answer", "closed"]), sql`${A.actorId} is not null`))
+    .orderBy(A.leadId, sql`${A.occurredAt} desc`);
+  const notes = await db.selectDistinctOn([A.leadId], { leadId: A.leadId, summary: A.summary, at: A.occurredAt }).from(A)
+    .where(and(inArray(A.leadId, ids), eq(A.type, "note"), sql`${A.actorId} is not null`))
+    .orderBy(A.leadId, sql`${A.occurredAt} desc`);
+  const touchOf = new Map(touches.map((t) => [t.leadId, t])), noteOf = new Map(notes.map((n) => [n.leadId, n]));
+
+  const cells: { row: number; col: number; value: string }[] = [];
+  const done: { id: string; seen: Date; text: string | null; wrote: boolean }[] = [];
+  for (const lead of pending) {
+    const row = rows.get((lead.externalId ?? "").trim());
+    if (!row) { out.skipped++; done.push({ id: lead.id, seen: lead.updatedAt, text: null, wrote: false }); continue; }
+    const t = touchOf.get(lead.id), n = noteOf.get(lead.id);
+    const text = summaryText({
+      card: card && lead.kind === "client", status: lead.status, stage: lead.stage, nowState: lead.nowState, attempts: lead.followUpAttempts,
+      nextAt: lead.nextFollowUpAt, closedAt: lead.closedAt, outcome: lead.outcome ?? null,
+      touch: t ? { text: t.summary ?? "", at: t.at, note: ((t.data ?? {}) as { notes?: string | null }).notes ?? null } : null,
+      note: n ? { text: n.summary ?? "", at: n.at } : null,
+    }, tz);
+    const inSheet = (table[row - 1] ?? [])[col] ?? "";
+    const wrote = inSheet !== text;
+    if (wrote) cells.push({ row, col: col + 1, value: text });
+    done.push({ id: lead.id, seen: lead.updatedAt, text, wrote });
+  }
+  if (cells.length && add) {
+    try { await writeCellsApi(conn.spreadsheetId, m.sheetGid, [{ row: headerRow + 1, col: col + 1, value: SUMMARY_HEADER }], opts.deadline); }
+    catch (e) {
+      if (e instanceof SheetsAccessError) throw new SheetsAccessError(`Could not add the “${SUMMARY_HEADER}” column. Add a column with that header to the tab, then sync again. (${errText(e)})`);
+      throw e;
+    }
+  }
+  // Write first, then record: if the write fails nothing is marked done and the next run tries again.
+  for (let i = 0; i < cells.length; i += 400) await writeCellsApi(conn.spreadsheetId, m.sheetGid, cells.slice(i, i + 400), opts.deadline);
+  for (const d of done) {
+    // The later of the read time and the lead's own edit time, so an app clock a little ahead of the database never leaves a lead due forever.
+    const at = sql`greatest(${stamp}::timestamptz, ${d.seen.toISOString()}::timestamptz)`;
+    const patch = d.text === null ? sql`jsonb_build_object('summaryAt', ${at})` : sql`jsonb_build_object('summaryAt', ${at}, 'summaryText', ${d.text}::text)`;
+    await db.update(L).set({ custom: sql`coalesce(${L.custom}, '{}'::jsonb) || ${patch}` }).where(eq(L.id, d.id));
+    if (d.wrote) out.updated++;
   }
 }
 

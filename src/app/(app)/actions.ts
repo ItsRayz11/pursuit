@@ -47,7 +47,8 @@ export async function scheduleAction(_p: R, fd: FormData): Promise<R> {
   if (!p.success) return { error: "Pick a date and time." };
   try {
     const ctx = await requireCtx();
-    await scheduleNext(ctx, { ...p.data, at: new Date(p.data.at) });
+    const r = await scheduleNext(ctx, { ...p.data, at: new Date(p.data.at) });
+    if (!r.duplicate) after(() => pushLeadNow(p.data.leadId)); // the next date is part of the sheet's summary line
     return done("Follow-up scheduled.");
   } catch (e) { return fail(e); }
 }
@@ -109,7 +110,8 @@ export async function noteAction(_p: R, fd: FormData): Promise<R> {
   if (!p.success) return { error: "Write a note first." };
   try {
     const ctx = await requireCtx();
-    await addNote(ctx, p.data);
+    const r = await addNote(ctx, p.data);
+    if (!r.duplicate) after(() => pushLeadNow(p.data.leadId)); // the newest note is part of the sheet's summary line
     return done("Note added.");
   } catch (e) { return fail(e); }
 }

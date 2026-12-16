@@ -11,7 +11,7 @@ import { ActionForm, Submit } from "@/components/ActionForm";
 import { serviceAccountConfigured, serviceAccountEmail } from "@/lib/sheetsapi";
 import { parseSheetUrl } from "@/lib/sheetparse";
 import { fetchSheetTitle, fetchTabList } from "@/lib/sheetsync";
-import { aliasAction, conflictAction, progressWritebackAction, sheetModeAction, syncNowAction } from "./actions";
+import { aliasAction, conflictAction, progressWritebackAction, sheetModeAction, summaryWritebackAction, syncNowAction } from "./actions";
 import { TabDetail } from "./TabDetail";
 import { RemoveTab } from "./RemoveTab";
 import { AddTabs } from "./AddTabs";
@@ -23,7 +23,7 @@ import { ImportAll } from "./ImportAll";
 import { Flasher } from "@/components/Flash";
 import { Tip } from "@/components/Tip";
 import { visibleTabTitle } from "@/lib/tabs";
-import { AlertTriangle, ArrowDownToLine, ArrowLeftRight, ArrowUpFromLine, Check, ChevronRight, Download, History, KeyRound, Link2, Plus, RefreshCw, Sheet, X } from "lucide-react";
+import { AlertTriangle, ArrowDownToLine, ArrowLeftRight, ArrowUpFromLine, Check, ChevronRight, Download, History, KeyRound, Link2, NotebookPen, Plus, RefreshCw, Sheet, X } from "lucide-react";
 
 export const dynamic = "force-dynamic";
 // Server actions on this page (import, sync) inherit this limit.
@@ -157,6 +157,7 @@ export default async function IntegrationsPage({ searchParams }: { searchParams:
         const tracked = new Set(maps.map((m) => m.sheetGid));
         const untracked = tabs.filter((t) => !tracked.has(t.gid)).map((t) => ({ gid: t.gid, title: visibleTabTitle(t.title) }));
         const writes = maps.some((m) => (m.valueMaps as { writeProgress?: boolean } | null)?.writeProgress === true);
+        const sums = maps.some((m) => (m.valueMaps as { writeSummary?: boolean } | null)?.writeSummary === true);
         const last = jobs[0] ? jobView(jobs[0]) : null;
         // The stored flag misses runs the host cut off; the newest run decides.
         const lastBad = !!jobs[0] && (jobs[0].status === "failed" || (jobs[0].status === "running" && cutOff(jobs[0].startedAt)));
@@ -276,6 +277,15 @@ export default async function IntegrationsPage({ searchParams }: { searchParams:
                   <span className="gs-setting-name"><ArrowUpFromLine size={15} aria-hidden="true" />Write status back
                     <Tip>The sheet&apos;s Status and Lead Follow Up cells follow the CRM, in your sheet&apos;s own wording.</Tip></span>
                   <Switch on={writes} label="Write status back" />
+                </ActionForm>
+              )}
+              {saEmail && cn.mode === "two_way" && (
+                <ActionForm action={summaryWritebackAction} className="gs-setting">
+                  <input type="hidden" name="connectionId" value={cn.id} />
+                  <input type="hidden" name="on" value={sums ? "0" : "1"} />
+                  <span className="gs-setting-name"><NotebookPen size={15} aria-hidden="true" />Write a summary
+                    <Tip>Each lead&apos;s row gets one short line in a &ldquo;Pursuit summary&rdquo; column: last result, where they stand, next date and the newest note. Pursuit adds the column if it is missing. Your own Notes column is never changed.</Tip></span>
+                  <Switch on={sums} label="Write a summary" />
                 </ActionForm>
               )}
             </div>

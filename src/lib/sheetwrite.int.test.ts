@@ -202,6 +202,42 @@ d("write-back (database, fake Google)", () => {
     expect(cell(id, "Lead Follow Up")).toContain("24H");
   });
 
+  it("writes a Pursuit summary line, adds the column once, and rewrites only after a change", async () => {
+    const id = `WB${tag}sum`;
+    grid = [[...HEADER], row({ id, full_name: "Sum", Status: "💬 WhatsApp" })]; // a copy: the header row gets a new cell
+    const SUM = HEADER.length;
+    await db.update(schema.worksheetMapping).set({ valueMaps: { writeProgress: true, writeSummary: true } }).where(eq(schema.worksheetMapping.id, mapId));
+    try {
+      const l = await mkLead(id, { name: "Sum", status: "contacted", followUpAttempts: 2 }, {
+        sheetBase: { name: "Sum", phoneRaw: null, email: null, campaign: null, source: null },
+      });
+      await db.insert(schema.leadActivity).values({
+        leadId: l.id, workspaceId, type: "contacted", actorId: userId, summary: "Seen and replied (WhatsApp)", data: { notes: "wants card limits" },
+      });
+      writes = [];
+      const r = await write.pushConnection(connId, { leadId: l.id });
+      expect(r.errors).toEqual([]);
+      expect(grid[0][SUM]).toBe("Pursuit summary");
+      const line = grid[rowOf(id)][SUM];
+      expect(line).toContain("Seen and replied (WhatsApp)");
+      expect(line).toContain("2 tries");
+      expect(line).toContain("Note: wants card limits");
+      expect(grid[rowOf(id)][HEADER.indexOf("Status")]).toBe("💬 WhatsApp"); // nothing else in the row moved
+
+      writes = [];
+      await write.pushConnection(connId, { leadId: l.id });
+      expect(writes).toHaveLength(0); // nothing new: no write
+
+      await db.insert(schema.leadActivity).values({ leadId: l.id, workspaceId, type: "note", actorId: userId, summary: "call after Eid" });
+      writes = [];
+      await write.pushConnection(connId, { leadId: l.id });
+      expect(writes.map((w) => w.range)).toEqual([`'Leads'!K${rowOf(id) + 1}`]); // the header is there now: only the line
+      expect(grid[rowOf(id)][SUM]).toMatch(/Note: call after Eid$/);
+    } finally {
+      await db.update(schema.worksheetMapping).set({ valueMaps: { writeProgress: true } }).where(eq(schema.worksheetMapping.id, mapId));
+    }
+  });
+
   it("adds a CRM-created lead as a row once, and links it", async () => {
     grid = [HEADER];
     const [l] = await db.insert(schema.lead).values({

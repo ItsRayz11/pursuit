@@ -136,6 +136,17 @@ export async function setProgressWriteback(workspaceId: string, userId: string, 
   await db.insert(schema.auditLog).values({ workspaceId, actorId: userId, action: "sheet.progress_writeback", entity: "spreadsheet_connection", entityId: conn.id, data: { on } });
 }
 
+/** Turns the "Pursuit summary" column on or off for every tab of a two-way connection. */
+export async function setSummaryWriteback(workspaceId: string, userId: string, connectionId: string, on: boolean) {
+  const [conn] = await db.select().from(schema.spreadsheetConnection)
+    .where(and(eq(schema.spreadsheetConnection.id, connectionId), eq(schema.spreadsheetConnection.workspaceId, workspaceId)));
+  if (!conn) throw new PermanentSyncError("Connection not found.");
+  if (on && conn.mode !== "two_way") throw new PermanentSyncError("Turn on two-way sync first.");
+  await db.update(schema.worksheetMapping).set({ valueMaps: sql`coalesce(${schema.worksheetMapping.valueMaps}, '{}'::jsonb) || jsonb_build_object('writeSummary', ${on}::boolean)` })
+    .where(eq(schema.worksheetMapping.connectionId, conn.id));
+  await db.insert(schema.auditLog).values({ workspaceId, actorId: userId, action: "sheet.summary_writeback", entity: "spreadsheet_connection", entityId: conn.id, data: { on } });
+}
+
 /** Switches a connection between read-only import and two-way sync. Turning two-way on needs the service account and Editor access. */
 export async function setSyncMode(workspaceId: string, userId: string, connectionId: string, mode: "read_only" | "two_way") {
   const [conn] = await db.select().from(schema.spreadsheetConnection)

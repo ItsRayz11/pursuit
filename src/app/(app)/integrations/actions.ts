@@ -8,7 +8,7 @@ import { requireCtx } from "@/lib/session";
 import { DEFAULT_COLUMN_MAP, type ColumnMap } from "@/lib/sheetparse";
 import { PermanentSyncError, fetchSheetTitle, fetchTabList, syncConnection } from "@/lib/sheetsync";
 import { parseSheetUrl } from "@/lib/sheetparse";
-import { linkAlias, previewWorksheet, resolveFieldConflict, saveMapping, setProgressWriteback, setSyncMode } from "@/lib/sheetops";
+import { linkAlias, previewWorksheet, resolveFieldConflict, saveMapping, setProgressWriteback, setSummaryWriteback, setSyncMode } from "@/lib/sheetops";
 import { pushConnection } from "@/lib/sheetwrite";
 import { checkTabs, enableTabs, tabNames as names } from "@/lib/tabsave";
 import { problemText } from "@/lib/tabs";
@@ -299,6 +299,18 @@ export async function progressWritebackAction(_p: R, fd: FormData): Promise<R> {
     return ok(p.data.on === "1"
       ? "Status and follow-up stage will now be written to the sheet when they change in the CRM."
       : "Status and follow-up stage are no longer written to the sheet. They are still read from it.");
+  } catch (e) { return fail(e); }
+}
+
+export async function summaryWritebackAction(_p: R, fd: FormData): Promise<R> {
+  const p = z.object({ connectionId: z.string().uuid(), on: z.enum(["1", "0"]) }).safeParse(Object.fromEntries(fd));
+  if (!p.success) return { error: "Invalid request." };
+  try {
+    const c = await manager();
+    await setSummaryWriteback(c.workspaceId, c.userId, p.data.connectionId, p.data.on === "1");
+    return ok(p.data.on === "1"
+      ? "Each lead's row will get a short line in the “Pursuit summary” column. The first leads are written at the next sync."
+      : "The “Pursuit summary” column is no longer updated. What is already there stays.");
   } catch (e) { return fail(e); }
 }
 
