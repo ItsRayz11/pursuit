@@ -147,6 +147,7 @@ export async function listLeads(c: Ctx, seg: Seg, q: string, tab: string | strin
   return db
     .select({
       id: L.id, name: L.name, phone: L.phoneRaw, email: L.email, source: L.source, status: L.status, stage: L.stage, nowState: L.nowState, reviewNote: L.reviewNote, outcome: L.outcome,
+      notQualified: sql<boolean>`coalesce(${L.custom}->>'notQualified', 'false') = 'true'`,
       company: L.company, title: L.title, location: L.location, score: L.score, tier: L.tier, kind: L.kind,
       nextFollowUpAt: L.nextFollowUpAt, acquiredAt: L.acquiredAt, closedAt: L.closedAt,
       ownerId: L.ownerId, owner: schema.workspaceMember.displayName, tabTitle: schema.worksheetMapping.sheetTitle,

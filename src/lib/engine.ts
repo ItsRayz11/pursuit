@@ -11,6 +11,7 @@ import {
   dueFor, nextStep, readSettings, retryAt, type Settings, type Step,
 } from "@/lib/schedule";
 import { cardFlowOf, recordJourney } from "@/lib/journey-db";
+import { isNotQualified } from "@/lib/sheetprogress";
 import { fit, neverReplied, planNext } from "@/lib/followup/timing";
 import type { ParsedChat } from "@/lib/followup/chat";
 import type { ChatProfile } from "@/lib/followup/prompts";
@@ -347,7 +348,8 @@ export async function assignLead(ctx: Ctx, i: { leadId: string; ownerId: string 
     let task = await pendingTask(tx, lead.id);
     if (task) {
       await tx.update(T).set({ ownerId: i.ownerId, updatedAt: now }).where(eq(T.id, task.id));
-    } else if (i.ownerId && !lead.closedAt && !lead.firstContactedAt) {
+    } else if (i.ownerId && !lead.closedAt && !lead.firstContactedAt && !isNotQualified(lead.custom)) {
+      // A lead left out in the sheet ("marketing qualified" unticked) gets no follow-up just because someone took it.
       const at = dueFor("contact_started", now, now, s);
       const due = await cardFlowOf(tx, ctx.workspaceId) ? fit(at, ctx.tz, s.quiet) : at;
       task = await createTask(tx, ctx, lead, "contact_started", due, { ownerId: i.ownerId });

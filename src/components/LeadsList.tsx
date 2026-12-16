@@ -116,7 +116,7 @@ export async function LeadsList({ c, sp }: { c: Ctx; sp: Record<string, string |
                   {mgr && <td><input className="chk" type="checkbox" aria-label={`Select ${label(r)}`} value={r.id} data-sel /></td>}
                   <td><LeadLink id={r.id} style={{ color: "inherit", textDecoration: "none" }}><b>{label(r)}</b><div className="sub">{subline(r)}</div></LeadLink></td>
                   {!app && <td data-col="owner">{mgr ? <AssignControl leadId={r.id} ownerId={r.ownerId} owners={ownersFor(r)} /> : r.owner ?? <span className="pill crit">Unassigned</span>}</td>}
-                  <td data-col="stage">{card ? <JourneyPills stage={r.stage} now={r.nowState} /> : <span className="pill acc">{statusLabel(kind, r.status)}</span>}{r.reviewNote && <div className="sub" title={r.reviewNote}>Needs a check</div>}</td>
+                  <td data-col="stage">{card ? <JourneyPills stage={r.stage} now={r.nowState} /> : <span className="pill acc">{statusLabel(kind, r.status)}</span>}{r.reviewNote && <div className="sub" title={r.reviewNote}>Needs a check</div>}{r.notQualified && <div className="sub" title="“marketing qualified” is unticked in the sheet and no status is written, so this lead gets no follow-ups. Tick the box or write a status to bring it back.">Not qualified</div>}</td>
                   <td data-col="due">{due(r)}</td>
                   {!app && <td data-col="score">{r.score != null ? <span className={`pill tier-${(r.tier ?? "").replace(/\W/g, "")}`}>{r.tier} <span className="num">{r.score}</span></span> : <span className="sub">–</span>}</td>}
                   <td data-col="source">{r.source}</td>

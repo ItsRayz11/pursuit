@@ -80,3 +80,18 @@ describe("a card team's wording", () => {
     expect(card({ status: "❌ Not Interested" })).toMatchObject({ closeAs: "not_interested" });
   });
 });
+
+describe("notQualified", () => {
+  it("is true only for an unticked box with no status written", async () => {
+    const { notQualified, isNotQualified } = await import("@/lib/sheetprogress");
+    expect(notQualified("FALSE", null)).toBe(true);
+    expect(notQualified("false", "  ")).toBe(true);
+    expect(notQualified("FALSE", "📵 No Response")).toBe(false);
+    expect(notQualified("TRUE", null)).toBe(false);
+    expect(notQualified(null, null)).toBe(false); // no such column
+    expect(notQualified("", null)).toBe(false);
+    expect(isNotQualified({ notQualified: true })).toBe(true);
+    expect(isNotQualified({})).toBe(false);
+    expect(isNotQualified(null)).toBe(false);
+  });
+});

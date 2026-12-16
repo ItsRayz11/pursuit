@@ -16,6 +16,8 @@ export type ColumnMap = {
   notes?: string;
   cardStatus?: string; // 1.Downloaded ... 4.Spending
   salesQualified?: string; // checkbox columns
+  /** Unticked = the team does not work this lead: it gets no follow-ups (sheetprogress.notQualified). */
+  marketingQualified?: string;
   completedMeeting?: string;
   onboarded?: string;
   referralCode?: string;
@@ -37,6 +39,7 @@ export const DEFAULT_COLUMN_MAP: ColumnMap = {
   notes: "Notes",
   cardStatus: "Card Status",
   salesQualified: "sales qualified",
+  marketingQualified: "marketing qualified",
   completedMeeting: "completed meeting",
   onboarded: "onboarded",
   referralCode: "referral code",
@@ -211,7 +214,7 @@ export type ParsedRow = {
   website: string | null;
   /** Raw progress cells; turned into CRM fields by sheetprogress. */
   /** notes: null when the tab has no Notes column, "" when the cell is empty. */
-  progress: { stage: string | null; notes: string | null; card: string | null; salesQualified: string | null; completedMeeting: string | null; onboarded: string | null; referralCode: string | null };
+  progress: { stage: string | null; notes: string | null; card: string | null; salesQualified: string | null; marketingQualified: string | null; completedMeeting: string | null; onboarded: string | null; referralCode: string | null };
 };
 
 export type ParseResult = {
@@ -245,7 +248,7 @@ export function parseWorksheet(
   const stIx = need("Status", map.sheetStatus, false);
   const prog = {
     stage: indexesOf(headers, map.followUp), notes: indexesOf(headers, map.notes), card: indexesOf(headers, map.cardStatus),
-    salesQualified: indexesOf(headers, map.salesQualified), completedMeeting: indexesOf(headers, map.completedMeeting),
+    salesQualified: indexesOf(headers, map.salesQualified), marketingQualified: indexesOf(headers, map.marketingQualified), completedMeeting: indexesOf(headers, map.completedMeeting),
     onboarded: indexesOf(headers, map.onboarded), referralCode: indexesOf(headers, map.referralCode),
   };
   const contactIx = map.contact.flatMap((c) => indexesOf(headers, c));
@@ -294,7 +297,7 @@ export function parseWorksheet(
       company: first(r, companyIx).slice(0, 200) || null, website: cleanWebsite(first(r, websiteIx)),
       progress: {
         stage: first(r, prog.stage) || null, notes: prog.notes.length ? first(r, prog.notes).slice(0, 2000) : null, card: first(r, prog.card) || null,
-        salesQualified: first(r, prog.salesQualified) || null, completedMeeting: first(r, prog.completedMeeting) || null,
+        salesQualified: first(r, prog.salesQualified) || null, marketingQualified: prog.marketingQualified.length ? first(r, prog.marketingQualified) : null, completedMeeting: first(r, prog.completedMeeting) || null,
         onboarded: first(r, prog.onboarded) || null, referralCode: first(r, prog.referralCode) || null,
       },
     };

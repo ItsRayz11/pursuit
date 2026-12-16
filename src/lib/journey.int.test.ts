@@ -366,3 +366,132 @@ d("the journey read from the sheet (database, Google stubbed)", () => {
     expect(jobs.every((j) => j.startedAt.getTime() > Date.now() - 15 * 86_400_000)).toBe(true);
   });
 });
+
+d("follow-ups from what the sheet says (database, Google stubbed)", () => {
+  let db: typeof import("@/db").db;
+  let schema: typeof import("@/db").schema;
+  let orm: typeof import("drizzle-orm");
+  let sync: typeof import("@/lib/sheetsync");
+  let eng: typeof import("@/lib/engine");
+  let connId: string, wsId: string, memberId: string, ctx: import("@/lib/session").Ctx;
+  const uid = `fq-${Date.now()}`;
+  const head = `Channel,Status,Status,Card Status,onboarded,"marketing \nqualified",id,created_time,campaign_name,full_name,email,whatsapp_number`;
+  let body: string[] = [];
+  const today = () => formatInTimeZone(new Date(), "Asia/Karachi", "M/d/yyyy");
+  /** `owner` empty leaves the row unassigned, as rows a manager hands out later are. */
+  const row = (n: number, status: string, qualified: "TRUE" | "FALSE", campaign = "c", owner = "📄 Kay") =>
+    `Meta,${owner},${status},,FALSE,${qualified},Q${n},${today()},${campaign},Person ${n},q${n}@example.com,+92031012345${10 + n}`;
+  const run = (...rows: string[]) => { body = rows; return sync.syncConnection(connId, "manual"); };
+  const lead = async (n: number) => (await db.select().from(schema.lead).where(orm.and(orm.eq(schema.lead.connectionId, connId), orm.eq(schema.lead.externalId, `Q${n}`))))[0];
+  const T = () => schema.followUpTask;
+  const pending = async (n: number) => db.select().from(T()).where(orm.and(orm.eq(T().leadId, (await lead(n)).id), orm.eq(T().status, "pending")));
+  const oldTask = async (n: number, step: "contact_started" | "h24" = "contact_started") =>
+    db.insert(T()).values({ workspaceId: wsId, leadId: (await lead(n)).id, step, ownerId: memberId, dueAt: new Date(Date.now() - 3 * 86_400_000), dedupeKey: crypto.randomUUID() });
+  const hours = (d: Date) => (d.getTime() - Date.now()) / 3600e3;
+
+  beforeAll(async () => {
+    ({ db, schema } = await import("@/db"));
+    orm = await import("drizzle-orm");
+    sync = await import("@/lib/sheetsync");
+    eng = await import("@/lib/engine");
+    await db.insert(schema.user).values({ id: uid, name: "Kay", email: `${uid}@test.local` });
+    const [w] = await db.insert(schema.workspace).values({ name: "FQ", ownerUserId: uid, timezone: "Asia/Karachi", settings: { milestones: true } }).returning();
+    wsId = w.id;
+    const [m] = await db.insert(schema.workspaceMember).values({ workspaceId: w.id, userId: uid, role: "admin", displayName: "Kay" }).returning();
+    memberId = m.id;
+    ctx = testCtx({ userId: uid, memberId, name: "Kay", role: "admin", workspaceId: w.id, tz: "Asia/Karachi" });
+    const [c] = await db.insert(schema.spreadsheetConnection).values({ workspaceId: w.id, spreadsheetId: `FQSHEET${Date.now()}`.padEnd(24, "x"), title: "T" }).returning();
+    connId = c.id;
+    await db.insert(schema.worksheetMapping).values({ connectionId: connId, sheetGid: "1", sheetTitle: "t", enabled: true, confirmedAt: new Date(), columnMap: (await import("@/lib/sheetparse")).DEFAULT_COLUMN_MAP });
+    vi.stubGlobal("fetch", async () => new Response([head, ...body].join("\n"), { status: 200, headers: { "content-type": "text/csv" } }));
+  });
+  afterAll(async () => {
+    if (process.env.INTEGRATION !== "1") return;
+    vi.unstubAllGlobals();
+    await db.delete(schema.workspace).where(orm.eq(schema.workspace.id, wsId));
+    await db.delete(schema.user).where(orm.eq(schema.user.id, uid));
+  });
+
+  it("a row with 'marketing qualified' unticked and no status gets no follow-up, and comes back once ticked", async () => {
+    await run(row(1, "", "FALSE"), row(2, "", "TRUE"), row(3, "", "FALSE", "c", ""));
+    expect(await pending(1)).toEqual([]);
+    expect((await lead(1)).custom).toMatchObject({ notQualified: true });
+    expect(await pending(2)).toHaveLength(1); // a fresh qualified lead still gets its first contact task
+    // Taking an unqualified lead does not create one either.
+    await eng.assignLead(ctx, { leadId: (await lead(3)).id, ownerId: memberId, requestId: crypto.randomUUID() });
+    expect(await pending(3)).toEqual([]);
+    // A first-contact task from before this rule is closed on the row's next read; one planned after a talk stays.
+    await oldTask(1);
+    await run(row(1, "", "FALSE", "c2"), row(2, "", "TRUE"));
+    expect(await pending(1)).toEqual([]);
+    await run(row(1, "", "TRUE", "c2"), row(2, "", "TRUE"));
+    expect((await pending(1)).map((t) => t.step)).toEqual(["contact_started"]);
+    expect((await lead(1)).custom).toMatchObject({ notQualified: false });
+  });
+
+  it("a status written on an unticked row still counts as worked", async () => {
+    await run(row(4, "💬 WhatsApp", "FALSE"));
+    expect((await lead(4)).custom).toMatchObject({ notQualified: false });
+  });
+
+  it("'No Response' in the sheet replaces the open follow-up with one last nudge about a week later, once", async () => {
+    await run(row(10, "💬 WhatsApp", "TRUE"));
+    await oldTask(10);
+    await run(row(10, "📵 No Response", "TRUE"));
+    const [t, ...more] = await pending(10);
+    expect(more).toEqual([]);
+    expect(t).toMatchObject({ step: "final", notes: "Last nudge: no response in the sheet" });
+    expect(hours(t.dueAt)).toBeGreaterThan(6 * 24);
+    expect(hours(t.dueAt)).toBeLessThan(9 * 24);
+    expect(await lead(10)).toMatchObject({ followUpStep: "final", nextFollowUpAt: t.dueAt });
+    // Another edit of the row adds no second nudge, and nor does it once the nudge is done.
+    await run(row(10, "📵 No Response", "TRUE", "c2"));
+    expect((await pending(10)).map((x) => x.id)).toEqual([t.id]);
+    await db.update(T()).set({ status: "completed", completedAt: new Date() }).where(orm.eq(T().id, t.id));
+    await run(row(10, "📵 No Response", "TRUE", "c3"));
+    expect(await pending(10)).toEqual([]);
+    // Talking again, then quiet again: a new last nudge.
+    await run(row(10, "💬 In Discussion", "TRUE", "c3"));
+    await run(row(10, "📵 No Answer", "TRUE", "c3"));
+    expect((await pending(10)).map((x) => x.step)).toEqual(["final"]);
+  });
+
+  it("'No Response' leads read before the rule get their nudge counted from when they went quiet, spread 15 a day", async () => {
+    const ids = Array.from({ length: 20 }, (_, i) => 20 + i);
+    await run(...ids.map((n) => row(n, "📵 No Response", "TRUE")));
+    const perDay = new Map<string, number>();
+    for (const n of ids) {
+      const [t] = await pending(n);
+      expect(t.step).toBe("final");
+      const day = formatInTimeZone(t.dueAt, "Asia/Karachi", "yyyy-MM-dd");
+      perDay.set(day, (perDay.get(day) ?? 0) + 1);
+    }
+    expect(Math.max(...perDay.values())).toBeLessThanOrEqual(15);
+    expect(perDay.size).toBeGreaterThanOrEqual(2);
+  });
+
+  it("a lead the sheet marks as contacted swaps its 'Contact started' task for a 24H follow-up", async () => {
+    await run(row(50, "", "TRUE"));
+    expect((await pending(50)).map((t) => t.step)).toEqual(["contact_started"]);
+    await run(row(50, "💬 WhatsApp", "TRUE"));
+    const [t] = await pending(50);
+    expect(t.step).toBe("h24");
+    // Moving forward in the sheet keeps its own timing (today or tomorrow, 15 a day); only the step changes.
+    expect(hours(t.dueAt)).toBeGreaterThan(0);
+    expect(hours(t.dueAt)).toBeLessThan(48);
+    // An overdue one from before: due in the next working hours instead.
+    await run(row(51, "⭐ Interested", "TRUE"));
+    await oldTask(51);
+    await run(row(51, "⭐ Interested", "TRUE", "c2"));
+    const [u] = await pending(51);
+    expect(u.step).toBe("h24");
+    expect(hours(u.dueAt)).toBeGreaterThan(0);
+    expect(hours(u.dueAt)).toBeLessThan(20);
+    // A follow-up someone already planned is left alone.
+    await run(row(52, "⭐ Interested", "TRUE"));
+    await oldTask(52, "h24");
+    const before = (await pending(52))[0];
+    await run(row(52, "⭐ Interested", "TRUE", "c2"));
+    expect((await pending(52))[0]).toMatchObject({ id: before.id, dueAt: before.dueAt });
+  });
+});

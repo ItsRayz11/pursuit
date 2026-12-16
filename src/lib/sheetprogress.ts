@@ -67,6 +67,15 @@ export function cardMilestones(text: string | null | undefined): Milestone[] {
 
 export const isTrue = (v: string | null | undefined) => (v ?? "").trim().toLowerCase() === "true";
 
+/**
+ * "marketing qualified" unticked and no status written: a row the team filters out of the sheet and never works.
+ * It stays a lead, but gets no follow-ups. Writing a status or ticking the box brings it back. No such column: always qualified.
+ */
+export const notQualified = (marketingQualified: string | null | undefined, sheetStatus: string | null | undefined) =>
+  (marketingQualified ?? "").trim().toLowerCase() === "false" && !clean(sheetStatus);
+/** The same rule for a lead already saved: the sheet sync stores it in lead.custom.notQualified. */
+export const isNotQualified = (custom: unknown) => (custom as { notQualified?: unknown } | null | undefined)?.notQualified === true;
+
 export type Progress = {
   status: LeadStatus | null; // null: leave the CRM status alone
   step: Step | null;

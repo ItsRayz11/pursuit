@@ -44,6 +44,7 @@ export async function linkAlias(workspaceId: string, userId: string, aliasRaw: s
   // otherwise linking one name would make hundreds of leads due in the same hour.
   const staged = assigned.length
     ? await db.select({ id: L.id, step: L.followUpStep }).from(L).where(and(inArray(L.id, assigned.map((a) => a.id)), isNull(L.closedAt),
+        sql`coalesce(${L.custom}->>'notQualified', 'false') <> 'true'`,
         or(inArray(L.followUpStep, ["h24", "h48", "final"]), and(eq(L.followUpStep, "contact_started"),
           or(eq(L.nowState, "call_first"), sql`coalesce(${L.custom}->'sheetProgress'->>'stage', '') <> ''`, sql`${L.acquiredAt} > now() - interval '7 days'`)))))
     : [];
@@ -114,7 +115,7 @@ async function settleProgress(tx: Tx, workspaceId: string, userId: string, c: ty
     const [conn] = await tx.select().from(schema.spreadsheetConnection).where(eq(schema.spreadsheetConnection.id, c.connectionId));
     // The card column is part of a card lead's state: without it, choosing the sheet would turn a paying customer back into "interested".
     const flags = await cardFlowOf(tx, workspaceId) ? ((lead.custom as { sheetFlags?: { cardStatus?: string | null; onboarded?: boolean } } | null)?.sheetFlags ?? {}) : {};
-    const row = { sheetStatus: seen.status || null, ownerAlias: null, progress: { stage: seen.stage || null, notes: null, card: flags.cardStatus ?? null, salesQualified: null, completedMeeting: null, onboarded: flags.onboarded ? "TRUE" : "FALSE", referralCode: null } } as unknown as ParsedRow;
+    const row = { sheetStatus: seen.status || null, ownerAlias: null, progress: { stage: seen.stage || null, notes: null, card: flags.cardStatus ?? null, salesQualified: null, marketingQualified: null, completedMeeting: null, onboarded: flags.onboarded ? "TRUE" : "FALSE", referralCode: null } } as unknown as ParsedRow;
     await applyProgress(tx, conn, lead.id, row, () => ({ memberId: null, unmapped: false }), new Date(), { assigned: 0, progressed: 0 }, { forced: true });
     await tx.insert(schema.leadActivity).values({
       leadId: lead.id, workspaceId, type: "edited", actorId: userId, summary: `Took the sheet's status and follow-up stage after a difference: “${c.crmValue ?? ""}” → “${c.sheetValue ?? ""}”`,

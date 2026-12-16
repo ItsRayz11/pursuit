@@ -1,7 +1,7 @@
 import "server-only";
 import { isPlaceholderTitle } from "@/lib/tabs";
 import { createHash, randomUUID } from "node:crypto";
-import { and, count, eq, gte, inArray, isNull, like, lt, or, sql } from "drizzle-orm";
+import { and, count, desc, eq, gte, inArray, isNull, like, lt, or, sql } from "drizzle-orm";
 import { fromZonedTime } from "date-fns-tz";
 import { db, schema } from "@/db";
 import { dbTx, type Tx } from "@/db/tx";
@@ -9,7 +9,7 @@ import { notify } from "@/lib/notify";
 import { dayKey, dueFor, readSettings } from "@/lib/schedule";
 import type { ChatProfile } from "@/lib/followup/prompts";
 import { fit, promisedAt, slotOn } from "@/lib/followup/timing";
-import { clean, mayApplyProgress, planProgress, stateOf, type ProgressBase } from "@/lib/sheetprogress";
+import { clean, isNotQualified, mayApplyProgress, notQualified, planProgress, stateOf, type ProgressBase } from "@/lib/sheetprogress";
 import { cardDue, cardFlowOf, isCardFlow, recordJourney } from "@/lib/journey-db";
 import { STAGE_LABEL, journeyFromSheet, isStop, rank, type Stage } from "@/lib/journey";
 import { sheetText, type Seen } from "@/lib/sheetlabels";
@@ -29,7 +29,9 @@ export type SourceField = (typeof SOURCE_FIELDS)[number];
 export type Base = Record<SourceField, string | null>;
 
 /** Bump when the importer learns to read something new: every row is then read once more, and nothing else changes. */
-const HASH_VERSION = 6; // 6: every row is read once more for owner names, tab owners, notes and statuses seen but never applied
+// 6: every row is read once more for owner names, tab owners, notes and statuses seen but never applied.
+// 7: "marketing qualified" is read, and the follow-up rules for it, "No response" and contacted leads reach every row once.
+const HASH_VERSION = 7;
 /** The card flow reads the same row differently, so switching it on reads every row once more. */
 const hashRow = (r: ParsedRow, cardFlow = false) =>
   createHash("sha256").update(JSON.stringify([HASH_VERSION, r.name, r.phoneRaw, r.email, r.campaign, r.source, r.sheetStatus, r.ownerAlias, r.progress, r.company, r.website, ...(cardFlow ? ["card"] : [])])).digest("hex").slice(0, 32);
@@ -277,20 +279,33 @@ const MOVED = "Moved forward in the sheet";
 /** When many leads move forward at once, at most this many per person fall due on one day. */
 const MOVED_PER_DAY = 15;
 
+/** One last message to someone marked "No response" in the sheet. Task notes start with this, so those tasks can be counted per day. */
+const NUDGE = "Last nudge: no response in the sheet";
+const NUDGE_DAYS = 7;
+const DAY_MS = 86_400_000;
+
 /** The next good moment to write to a lead the sheet just moved forward, on the first day that still has room. */
 async function movedSlot(tx: Tx, workspaceId: string, lead: typeof L.$inferSelect, ownerId: string, now: Date): Promise<Date | null> {
+  return spreadSlot(tx, workspaceId, lead, ownerId, now, MOVED, 0, true);
+}
+
+/**
+ * A time at least `fromDay` days ahead, on the first day where fewer than MOVED_PER_DAY of this person's open tasks carry `tag`.
+ * Spreads a batch (a sheet edited all at once, or every "No response" lead on first sight) so it never lands on one day.
+ */
+async function spreadSlot(tx: Tx, workspaceId: string, lead: typeof L.$inferSelect, ownerId: string, now: Date, tag: string, fromDay: number, keepPromise: boolean): Promise<Date | null> {
   const [ws] = await tx.select({ settings: schema.workspace.settings, timezone: schema.workspace.timezone }).from(schema.workspace).where(eq(schema.workspace.id, workspaceId));
   const profile = (lead.chatProfile ?? {}) as ChatProfile;
   const i = { now, tz: ws.timezone, quiet: readSettings(ws.settings).quiet, replyMin: profile.replyMin, seed: lead.id };
-  if (promisedAt({ ...i, promised: profile.promised })) return null; // they asked for a time: that stays
+  if (keepPromise && promisedAt({ ...i, promised: profile.promised })) return null; // they asked for a time: that stays
   const T = schema.followUpTask;
   // Rows are written several at a time: hold this person's lock until commit, so two rows never both take the last place on a day.
-  await tx.execute(sql`select pg_advisory_xact_lock(hashtext(${"moved:" + ownerId}))`);
-  for (let n = 0; n < 60; n++) {
+  await tx.execute(sql`select pg_advisory_xact_lock(hashtext(${tag + ":" + ownerId}))`);
+  for (let n = fromDay; n < fromDay + 60; n++) {
     const at = slotOn(n, i);
     if (!at) continue;
     const day = fromZonedTime(`${dayKey(at, i.tz)}T00:00:00`, i.tz);
-    const [{ c }] = await tx.select({ c: count() }).from(T).where(and(eq(T.workspaceId, workspaceId), eq(T.ownerId, ownerId), eq(T.status, "pending"), like(T.notes, `${MOVED}%`),
+    const [{ c }] = await tx.select({ c: count() }).from(T).where(and(eq(T.workspaceId, workspaceId), eq(T.ownerId, ownerId), eq(T.status, "pending"), like(T.notes, `${tag}%`),
       gte(T.dueAt, day), lt(T.dueAt, new Date(day.getTime() + 86_400_000))));
     if (c < MOVED_PER_DAY) return at;
   }
@@ -298,6 +313,8 @@ async function movedSlot(tx: Tx, workspaceId: string, lead: typeof L.$inferSelec
 }
 
 const OPEN_STEPS = new Set(["contact_started", "h24", "h48", "final"]);
+/** Statuses that mean someone already talked to the lead. */
+const FORWARD = new Set(["contacted", "interested", "proposal_sent"]);
 const finalOf = (set: { followUpStep?: string }, lead: { followUpStep: string }) => set.followUpStep ?? lead.followUpStep;
 const STEP_LABEL: Record<string, string> = { contact_started: "Contact started", h24: "24H follow-up", h48: "48H follow-up", final: "Final follow-up", completed: "Completed" };
 
@@ -327,6 +344,9 @@ export async function applyProgress(tx: Tx, conn: typeof schema.spreadsheetConne
   }
 
   const plan = planProgress({ status: r.sheetStatus, stage: r.progress.stage, card: r.progress.card, salesQualified: r.progress.salesQualified, completedMeeting: r.progress.completedMeeting, onboarded: r.progress.onboarded }, { cardFlow });
+  // Box unticked and no status written: the team filters these rows out and never works them, so they get no follow-ups.
+  // A person settling a difference passes a row rebuilt from what was seen, without this column: keep what the sheet last said.
+  const unqualified = opts.forced ? isNotQualified(cust) : notQualified(r.progress.marketingQualified, r.sheetStatus);
   // What the sheet says about Stage and Now. On first sight nobody knows when it happened; after that, a change is dated when it is noticed.
   const said2 = { status: r.sheetStatus, stage: r.progress.stage, card: r.progress.card, onboarded: r.progress.onboarded };
   const journey = journeyFromSheet(said2);
@@ -404,8 +424,10 @@ export async function applyProgress(tx: Tx, conn: typeof schema.spreadsheetConne
   // A follow-up stage with an owner needs an open task, or it never shows in the follow-up lists. Due later today, not overdue.
   const finalStep = finalOf(set, lead);
   const closedNow = set.closedAt !== undefined ? set.closedAt !== null : !!lead.closedAt;
+  // Ticked again (or given a status) after being left out: an untouched lead gets its first contact task back.
+  if (isNotQualified(cust) && !unqualified && finalStep === "contact_started" && !lead.firstContactedAt) stepSet = "contact_started";
   if (movedTo) set.lastReplyAt = now; // they did something, so the messages before it no longer count as unanswered
-  const slot = movedTo && ownerId && !closedNow ? await movedSlot(tx, conn.workspaceId, lead, ownerId, now) : null;
+  const slot = movedTo && ownerId && !closedNow && !unqualified ? await movedSlot(tx, conn.workspaceId, lead, ownerId, now) : null;
   if (movedTo && ownerId && slot) {
     const notes = `${MOVED}: ${STAGE_LABEL[movedTo]}`;
     const T = schema.followUpTask;
@@ -419,7 +441,7 @@ export async function applyProgress(tx: Tx, conn: typeof schema.spreadsheetConne
         .onConflictDoNothing().returning({ id: T.id });
       if (t) { set.followUpStep = step; set.nextFollowUpAt = slot; }
     }
-  } else if (stepSet && ownerId && !closedNow && OPEN_STEPS.has(finalStep)) {
+  } else if (stepSet && ownerId && !closedNow && !unqualified && OPEN_STEPS.has(finalStep)) {
     const [open] = await tx.select({ id: schema.followUpTask.id }).from(schema.followUpTask)
       .where(and(eq(schema.followUpTask.leadId, lead.id), eq(schema.followUpTask.status, "pending"))).limit(1);
     if (!open) {
@@ -430,6 +452,54 @@ export async function applyProgress(tx: Tx, conn: typeof schema.spreadsheetConne
         priority: "normal", createdBy: "sheet-sync", dedupeKey: `${lead.id}:${finalStep}:sheet`,
       }).onConflictDoNothing().returning({ id: schema.followUpTask.id });
       if (t) set.nextFollowUpAt = due;
+    }
+  }
+
+  // Which follow-up stays open, from what the sheet says now. Runs on every changed row, so leads read before these rules existed are
+  // put right on their next read too.
+  const sheetNoResponse = plan.status === "no_response" && !plan.closeAs && ((set.status as string | undefined) ?? lead.status) === "no_response";
+  let lastNudge = typeof cust.lastNudge === "string" ? cust.lastNudge : undefined;
+  if (!sheetNoResponse) lastNudge = undefined; // a later "No response" gets its own last nudge
+  if (!closedNow) {
+    const T = schema.followUpTask;
+    const [open] = await tx.select().from(T).where(and(eq(T.leadId, lead.id), eq(T.status, "pending"))).limit(1);
+    const status = (set.status as string | undefined) ?? lead.status;
+    const nowState = (set.nowState as string | undefined) ?? lead.nowState;
+    if (unqualified) {
+      // Only the automatic first-contact task goes. A follow-up someone planned after talking to them stays.
+      if (open?.step === "contact_started") {
+        await tx.update(T).set({ status: "cancelled", updatedAt: now, notes: "Not marketing qualified in the sheet" }).where(eq(T.id, open.id));
+        set.nextFollowUpAt = null;
+      }
+    } else if (sheetNoResponse) {
+      // One last nudge about a week after the sheet first said "No response", then nothing more.
+      if (!lastNudge && ownerId) {
+        let fromDay = NUDGE_DAYS;
+        if (!sheetMoved) {
+          // Read before this rule existed: count the week from when Pursuit first saw it go quiet.
+          const [seenAt] = await tx.select({ at: schema.leadJourney.recordedAt }).from(schema.leadJourney)
+            .where(and(eq(schema.leadJourney.leadId, lead.id), eq(schema.leadJourney.field, "now"), eq(schema.leadJourney.to, "gone_quiet")))
+            .orderBy(desc(schema.leadJourney.seq)).limit(1);
+          if (seenAt) fromDay = Math.max(1, Math.ceil(NUDGE_DAYS - (now.getTime() - seenAt.at.getTime()) / DAY_MS));
+        }
+        const at = await spreadSlot(tx, conn.workspaceId, lead, ownerId, now, NUDGE, fromDay, false);
+        if (at) {
+          if (open) await tx.update(T).set({ status: "cancelled", updatedAt: now, notes: "No response in the sheet: replaced by one last nudge" }).where(eq(T.id, open.id));
+          await tx.insert(T).values({
+            workspaceId: conn.workspaceId, leadId: lead.id, step: "final", dueAt: at, ownerId, notes: NUDGE, priority: "normal",
+            createdBy: "sheet-sync", dedupeKey: `${lead.id}:nudge:${now.getTime()}`,
+          }).onConflictDoNothing();
+          set.followUpStep = "final"; set.nextFollowUpAt = at;
+          lastNudge = now.toISOString();
+        }
+      }
+    } else if (open?.step === "contact_started" && FORWARD.has(status) && nowState !== "call_first") {
+      // The sheet says they were contacted, so "Contact started" is over: the next step is the 24H follow-up.
+      // Just marked in the sheet: 24 hours from now. An old task from before: the next working hours, it is overdue already.
+      const [ws] = await tx.select({ settings: schema.workspace.settings, timezone: schema.workspace.timezone }).from(schema.workspace).where(eq(schema.workspace.id, conn.workspaceId));
+      const due = movedTo ? open.dueAt : cardDue(new Date(now.getTime() + (sheetMoved ? 24 : 2) * 3600e3), ws);
+      await tx.update(T).set({ step: "h24", dueAt: due, updatedAt: now, notes: open.notes ?? "Contacted according to the sheet" }).where(eq(T.id, open.id));
+      set.followUpStep = "h24"; set.nextFollowUpAt = due;
     }
   }
 
@@ -469,7 +539,9 @@ export async function applyProgress(tx: Tx, conn: typeof schema.spreadsheetConne
   const newCustom = {
     ...cust, ...(opts.forced ? {} : { sheetFlags: flags }), sheetProgress: nextT0, ...(cardFlow ? { journeySheet: journeySeen } : {}),
     ...(canApply ? { progressBase: sourceState, sheetApplied: seen } : {}), ...(sheetNote !== undefined ? { sheetNotes: sheetNote } : {}),
+    notQualified: unqualified, lastNudge,
   };
+  if (!lastNudge) delete newCustom.lastNudge;
   const changed = Object.keys(set).length > 0;
   if (changed || JSON.stringify(newCustom) !== JSON.stringify(cust)) {
     await tx.update(L).set({ ...set, custom: newCustom, updatedAt: changed ? now : lead.updatedAt, updatedBy: changed ? "sheet-sync" : lead.updatedBy, version: changed ? lead.version + 1 : lead.version }).where(eq(L.id, lead.id));
@@ -550,7 +622,7 @@ async function ingest(
       // History must not flood people: only recent, untouched leads get an immediate contact task.
       const age = r.acquiredAt ? now.getTime() - r.acquiredAt.getTime() : null;
       const recent = age !== null && age <= RECENT_LEAD_MS && age >= -86_400_000;
-      const untouched = !r.sheetStatus;
+      const untouched = !r.sheetStatus && !notQualified(r.progress.marketingQualified, r.sheetStatus);
       const due = memberId && recent && untouched ? hours(dueFor("contact_started", now, now, settings)) : null;
       return { r, id, memberId, due, dup };
     });
