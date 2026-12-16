@@ -167,8 +167,8 @@ d("follow-up messages (database)", () => {
     expect((await svc.openDraft(ctx, await get(id)))?.text).toContain("7%");
     await db.update(schema.offerFact).set({ endsOn: "2020-01-01" }).where(orm.eq(schema.offerFact.id, live.id));
     expect(await svc.openDraft(ctx, await get(id))).toBeNull();
-    // Two bad answers in a row: nothing is shown.
-    ai.answers = ['{"message":"Aap ko 9% cashback milega."}', '{"message":"Cashback milega."}'];
+    // Three bad answers in a row: nothing is shown.
+    ai.answers = ['{"message":"Aap ko 9% cashback milega."}', '{"message":"Cashback milega."}', '{"message":"Reward bhi milega."}'];
     expect(await svc.writeDraft(ctx, id)).toMatchObject({ ok: false, error: expect.stringMatching(/No safe draft/) });
   });
 

@@ -1,11 +1,13 @@
 "use client";
 import { useEffect, useState, useTransition } from "react";
 import { createPortal, useFormStatus } from "react-dom";
-import { Check, Phone, ClipboardCheck, Clock, Mail, Plus, Settings2, X } from "lucide-react";
+import { Check, Phone, ClipboardCheck, Clock, Plus, Settings2, X } from "lucide-react";
 import { OpenInWhatsApp } from "@/components/followup/OpenInWhatsApp";
 import { ActionForm, Submit } from "@/components/ActionForm";
 import { ChipPick } from "@/components/ChipPick";
-import { assignAction, leadStatusAction, logOutcomeAction, scheduleAction } from "@/app/(app)/actions";
+import { assignAction, journeyAction, leadStatusAction, logOutcomeAction, scheduleAction } from "@/app/(app)/actions";
+import { NOWS, NOW_LABEL, STAGES, STAGE_LABEL } from "@/lib/journey";
+import { Tip } from "@/components/Tip";
 import { normalizePhone, telHref } from "@/lib/phone";
 import { noun, outcomeLabel, resultOptions, statusLabel, type Kind } from "@/lib/labels";
 import { BASES, BASE_LABEL, guessBase, mergeOptions, resultsFor, type Base, type LogOptions } from "@/lib/log-options";
@@ -75,12 +77,15 @@ const statusChoices = (kind: Kind): { v: string; label: string; final?: boolean 
  * The panel stays open after saving, so a call and a WhatsApp can be logged one after the other. Managers can edit the options.
  * Opening a link is never treated as proof of contact. In lists (`compact`) only the Log result button shows.
  */
-export function QuickActions({ leadId, name, phone, email, disabled, compact, kind = "client", inline, closed, closedLabel, next, children }: {
+export function QuickActions({ leadId, name, phone, disabled, compact, kind = "client", inline, closed, closedLabel, next, journey, children }: {
   leadId: string; name: string; phone: string | null; email?: string | null; disabled?: boolean; compact?: boolean; kind?: Kind; inline?: boolean;
   /** The lead is closed: the panel opens on Lead status, where it can be reopened or given another status. */
   closed?: boolean; closedLabel?: string | null;
   /** The next message (draft, send), shown under the discussion. */
-  next?: React.ReactNode; children?: React.ReactNode;
+  next?: React.ReactNode;
+  /** Card leads: Stage and Now, corrected under Lead status. */
+  journey?: { stage: string; now: string } | null;
+  children?: React.ReactNode;
 }) {
   const [open, setOpen] = useState(false);
   const [part, setPart] = useState<"talk" | "status">(closed ? "status" : "talk");
@@ -134,13 +139,6 @@ export function QuickActions({ leadId, name, phone, email, disabled, compact, ki
       {picked && <input type="hidden" name="outcome" value={picked.base} />}
       {picked && kind !== "application" && <input type="hidden" name="resultLabel" value={picked.label} />}
       {picked?.id === "wa_replied" && <input type="hidden" name="reply" value="1" />}
-      {!inline && (tel || digits || email) && (
-        <div className="log-contact" aria-label="Contact now">
-          {tel && <a className="chip sm" href={tel} onClick={() => { setChannel("call"); setResultId(""); }}><Phone size={15} aria-hidden />Call</a>}
-          {digits && <OpenInWhatsApp digits={digits} className="chip sm" onOpen={() => { setChannel("whatsapp"); setResultId(""); }} label="WhatsApp" />}
-          {email && <a className="chip sm" href={`mailto:${encodeURIComponent(email)}`} onClick={() => { setChannel("email"); setResultId(""); }}><Mail size={15} aria-hidden />Email</a>}
-        </div>
-      )}
       <ChipPick label="Channel" name="ch-pick" value={ch.id} max={editing ? 99 : 2} wrap={editing} onChange={(v) => { setChannel(v); setResultId(""); }}
         options={merged.channels.map((c) => ({ value: c.id, label: c.label }))}
         extra={editing ? (o) => <RemoveOpt id={o.value} label={o.label} onDone={update} /> : undefined} />
@@ -165,12 +163,11 @@ export function QuickActions({ leadId, name, phone, email, disabled, compact, ki
         </label>
       )}
       <div className="log-foot">
-        <span className="sub">{closes ? `Saving this closes the ${noun(kind)}.` : picked ? "The next follow-up is planned for you." : "Pick a result, or just save their reply."}</span>
+        {!editing && <SaveButton disabled={!picked && !text.trim()} label={closes ? `Save and close` : "Save"} />}
         {canEdit && (
           <button type="button" className="linkish log-edit" aria-pressed={editing} onClick={() => setEditing((e) => !e)}>
             <Settings2 size={14} aria-hidden />{editing ? "Done" : "Edit options"}</button>
         )}
-        {!editing && <SaveButton disabled={!picked && !text.trim()} />}
       </div>
     </ActionForm>
   );
@@ -192,8 +189,25 @@ export function QuickActions({ leadId, name, phone, email, disabled, compact, ki
         <label className="check"><input type="checkbox" name="close" value="1" defaultChecked key={choice} /> Close the {noun(kind)} too</label>
       )}
       <div className="log-foot">
-        <span className="sub">{choice === "c:converted" ? `A win closes the ${noun(kind)}.` : pickedStatus?.final ? "Untick to keep it open as Cold." : "Saved to the sheet too."}</span>
         <SaveButton disabled={!choice} label="Save status" />
+        <span className="sub">{choice === "c:converted" ? `A win closes the ${noun(kind)}.` : pickedStatus?.final ? "Untick to keep it open as Cold." : "Saved to the sheet too."}</span>
+      </div>
+    </ActionForm>
+  );
+
+  // Stage (how far they got) and Now (what is happening): the journey labels, corrected here rather than on the Activity tile.
+  const journeyForm = journey && (
+    <ActionForm action={journeyAction} className="log-form log-journey" key={`${journey.stage}:${journey.now}`}>
+      <input type="hidden" name="leadId" value={leadId} />
+      <input type="hidden" name="wasStage" value={journey.stage} /><input type="hidden" name="wasNow" value={journey.now} />
+      <h3 className="title-tip">Journey <Tip>Stage is how far they ever got; Now is what is happening today. “Said no” and “Not a fit” stop follow-ups. Changes are added to the history, never written over it.</Tip></h3>
+      <div className="log-pair">
+        <select name="stage" defaultValue={journey.stage} aria-label="Stage: how far they got">{STAGES.map((s) => <option key={s} value={s}>{STAGE_LABEL[s]}</option>)}</select>
+        <select name="now" defaultValue={journey.now} aria-label="Now: what is happening">{NOWS.map((n) => <option key={n} value={n}>{NOW_LABEL[n]}</option>)}</select>
+      </div>
+      <div className="log-foot">
+        <input type="text" name="reason" maxLength={300} placeholder="Reason (optional)" aria-label="Journey reason" />
+        <SaveButton label="Update journey" />
       </div>
     </ActionForm>
   );
@@ -207,8 +221,8 @@ export function QuickActions({ leadId, name, phone, email, disabled, compact, ki
         </div>
         {inline && <button type="button" className="icon-x" onClick={() => setOpen(false)} aria-label="Close log panel" title="Close"><X size={16} aria-hidden /></button>}
       </div>
-      {part === "talk" && !closed ? talk : status}
-      {part === "talk" && !closed && next && <div className="log-next"><h3>Next message</h3>{next}</div>}
+      {part === "talk" && !closed ? talk : <>{status}{journeyForm}</>}
+      {part === "talk" && !closed && next && <div className="log-next">{next}</div>}
     </>
   );
 

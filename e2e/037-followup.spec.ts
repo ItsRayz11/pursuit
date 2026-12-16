@@ -136,8 +136,8 @@ test("the form message fills the new lead fields", async ({ page }) => {
   await expect(page.getByLabel("Email", { exact: true })).toHaveValue("hina@mail.example");
   await page.getByRole("button", { name: "Save lead" }).click();
   await expect(page.getByRole("heading", { level: 1, name: "Hina Sample" })).toBeVisible();
-  await page.getByRole("button", { name: /^Details/ }).click(); // notes sit in Details, shared with the sheet's Notes
-  await expect(page.locator("#tile-lead-lead-details textarea[name=notes]")).toHaveValue(/Monthly ad spend: \$2,000/);
+  await page.getByRole("button", { name: /^Activity/ }).click(); // notes sit in Activity, shared with the sheet's Notes
+  await expect(page.locator("#tile-lead-lead-activity textarea[name=notes]")).toHaveValue(/Monthly ad spend: \$2,000/);
 });
 
 test("the follow-up list says why, and said no removes the lead from it", async ({ page }) => {
@@ -171,7 +171,12 @@ test("protects the WhatsApp number: daily count, the same text, and two messages
     await n.getByRole("textbox").fill(text);
   };
   await page.goto(`/leads/${id}#next`);
-  await expect(n.getByText(/Daily limit reached \(\d+ of 1\)|New people messaged today: 0 of 1/)).toBeVisible();
+  // Under the limit the count sits behind the (i) next to "Next message"; at the limit it is a warning.
+  await expect(n.locator(".next-head")).toBeVisible();
+  if (!(await n.getByText(/Daily limit reached \(\d+ of 1\)/).isVisible())) {
+    await n.locator(".next-head").getByRole("button", { name: "More info" }).click();
+    await expect(n.getByRole("tooltip")).toContainText("New people messaged today: 0 of 1");
+  }
   await write("Bilal, setup kis step par hai abhi?");
   await expect(n.getByText(/Almost the same as your message to Imran Example/)).toBeVisible();
   await n.getByRole("textbox").fill("Salam, aap ne card ka form bhara tha, koi sawal ho to batayen");

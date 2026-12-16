@@ -2,7 +2,9 @@ import { defineConfig, devices } from "@playwright/test";
 import { E2E_DB_URL } from "./e2e/db";
 
 // Runs against a production build and the local test database (.env.staging, see scripts/dev-db.mts). Never production.
-export const E2E = { base: "http://localhost:3100", owner: "owner@e2e.test", claim: "e2e-owner-claim-secret-0123456789abcdef", cron: "e2e-cron-secret-0123456789", ingest: "e2e-ingest-secret-0123456789" };
+// E2E_PORT: another port when 3100 is taken by something else on this computer.
+const PORT = process.env.E2E_PORT || "3100";
+export const E2E = { base: `http://localhost:${PORT}`, owner: "owner@e2e.test", claim: "e2e-owner-claim-secret-0123456789abcdef", cron: "e2e-cron-secret-0123456789", ingest: "e2e-ingest-secret-0123456789" };
 
 export default defineConfig({
   testDir: "./e2e",
@@ -14,7 +16,7 @@ export default defineConfig({
   globalSetup: "./e2e/global-setup.ts",
   use: { baseURL: E2E.base, trace: "retain-on-failure", screenshot: "only-on-failure", ...devices["Desktop Chrome"], viewport: { width: 1440, height: 900 } },
   webServer: {
-    command: "npx next build && npx next start -p 3100",
+    command: `npx next build && npx next start -p ${PORT}`,
     url: `${E2E.base}/welcome`,
     timeout: 600_000,
     reuseExistingServer: false,

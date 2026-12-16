@@ -33,6 +33,7 @@ export const maxDuration = 60;
 const cutOff = (startedAt: Date) => startedAt.getTime() < Date.now() - 3 * 60_000;
 const fmtTime = (d: Date, tz: string) => d.toLocaleTimeString([], { timeZone: tz, hour: "numeric", minute: "2-digit" });
 const fmt = (d: Date | null, tz: string) => (d ? d.toLocaleString([], { timeZone: tz }) : "Never");
+const fmtShort = (d: Date, tz: string) => d.toLocaleString([], { timeZone: tz, month: "short", day: "numeric", hour: "numeric", minute: "2-digit" });
 
 export default async function IntegrationsPage({ searchParams }: { searchParams: Promise<Record<string, string | string[] | undefined>> }) {
   const c = await requireCtx();
@@ -179,20 +180,20 @@ export default async function IntegrationsPage({ searchParams }: { searchParams:
                 <span className="gs-sheet-icon" aria-hidden="true"><Sheet size={18} /></span>
                 <div>
                   <h2>{cn.title ?? "Google Sheet"} <span className={`gs-dot ${healthy ? "ok" : "crit"}`} role="img" aria-label={healthy ? "Healthy" : "Needs attention"} title={healthy ? "Healthy" : "Needs attention"} /></h2>
-                  <p className="gs-chips">
-                    <span className="gs-chip">{cn.mode === "two_way" ? <ArrowLeftRight size={13} aria-hidden="true" /> : <ArrowDownToLine size={13} aria-hidden="true" />}{cn.mode === "two_way" ? "Two-way" : "Read-only"}</span>
-                    <span className="gs-chip"><RefreshCw size={13} aria-hidden="true" />{cn.lastSuccessfulSyncAt ? fmt(cn.lastSuccessfulSyncAt, c.tz) : "Not synced yet"}</span>
-                    <span className="gs-chip">{saEmail ? <KeyRound size={13} aria-hidden="true" /> : <Link2 size={13} aria-hidden="true" />}{saEmail ? "Service account" : "Link sharing"}</span>
-                  </p>
                 </div>
               </div>
               <div className="gs-head-act">
                 {leadsN === 0 && <RemoveSheet connectionId={cn.id} title={cn.title ?? "Google Sheet"} />}
                 {liveN > 0
-                  ? <ActionForm action={syncNowAction}><input type="hidden" name="connectionId" value={cn.id} /><Submit className="btn ghost sm" pendingText="Syncing"><RefreshCw size={14} aria-hidden="true" /> Sync now</Submit></ActionForm>
+                  ? <ActionForm action={syncNowAction}><input type="hidden" name="connectionId" value={cn.id} /><Submit className="btn ghost sm gs-sync" pendingText="Syncing" aria-label="Sync now" title="Sync now"><RefreshCw size={14} aria-hidden="true" /><span className="gs-sync-lbl"> Sync now</span></Submit></ActionForm>
                   : maps.length > 0 && <span className="btn ghost sm" aria-disabled="true" title="Import a tab first: open it below and press Import"><RefreshCw size={14} aria-hidden="true" /> Sync now</span>}
                 <CollapseButton id={`sheet-${cn.id}`} label={cn.title ?? "Google Sheet"} />
               </div>
+              <p className="gs-chips">
+                <span className="gs-chip">{cn.mode === "two_way" ? <ArrowLeftRight size={13} aria-hidden="true" /> : <ArrowDownToLine size={13} aria-hidden="true" />}{cn.mode === "two_way" ? "Two-way" : "Read-only"}</span>
+                <span className="gs-chip"><RefreshCw size={13} aria-hidden="true" />{cn.lastSuccessfulSyncAt ? <span title={fmt(cn.lastSuccessfulSyncAt, c.tz)}>{fmtShort(cn.lastSuccessfulSyncAt, c.tz)}</span> : "Not synced yet"}</span>
+                <span className="gs-chip" title={saEmail ? "Service account" : "Link sharing"}>{saEmail ? <KeyRound size={13} aria-hidden="true" /> : <Link2 size={13} aria-hidden="true" />}<span className="gs-chip-lbl">{saEmail ? "Service account" : "Link sharing"}</span></span>
+              </p>
             </div>
 
             <dl className="gs-stats-row">

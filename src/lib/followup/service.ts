@@ -306,8 +306,8 @@ export async function writeDraft(c: Ctx, leadId: string): Promise<{ ok: true } |
 
   let fix: string[] | undefined;
   const started = Date.now();
-  // The second try needs time left in this request: hosts stop one after about a minute.
-  for (let i = 0; i < 2 && (i === 0 || Date.now() - started < 25_000); i++) {
+  // Later tries need time left in this request: hosts stop one after about a minute.
+  for (let i = 0; i < 3 && (i === 0 || Date.now() - started < 25_000); i++) {
     const q = draftPrompt({
       angle, today, stage: STAGE_LABEL[l.stage as Stage], now: NOW_LABEL[l.nowState as Now], sells: Array.isArray(services) ? services.join(", ") : "", profile, facts: x.facts,
       conversation: x.said, notes: x.notes, sent: x.sent.filter((m) => m.text).slice(-6).map((m) => hide(m.text).slice(0, 400)), samples, fix, knowledge, examples,

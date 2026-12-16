@@ -29,21 +29,31 @@ export function NextMessage({ lead, panel, tz, autoDraft = false, send = null, q
   const when = task?.dueAt.toLocaleString("en-GB", { timeZone: tz, weekday: "short", day: "numeric", month: "short", hour: "numeric", minute: "2-digit", hour12: true });
   const decide = task?.notes?.includes("Decide whether to stop");
   const Box = bare ? BareBox : NextBox;
+  const noFacts = facts.live === 0 ? (facts.total ? "No confirmed offer fact fits this lead, so messages will not mention terms." : "There are no offer facts yet, so messages will not mention terms.") : null;
+  const limitHit = !!panel.today && panel.today.count >= panel.today.limit;
+  // On the lead page the explanations sit behind one (i), and Snooze is the clock button next to Log result.
+  const head = bare ? (
+    <div className="next-head">
+      <h3 className="title-tip">Next message <Tip>{when ? "" : "Nothing is planned yet. Send a message or add a conversation, and the next one is planned for you. "}
+        {panel.today && !limitHit ? `New people messaged today: ${panel.today.count} of ${panel.today.limit}. ` : ""}{noFacts ?? "Messages state offer terms only from your confirmed offer facts."}</Tip></h3>
+      <Link className="linkish" href="/settings/offer">{noFacts ? "Add offer facts" : "Offer facts"}</Link>
+    </div>
+  ) : <RescheduleButton leadId={lead.id} name={lead.name} label="Snooze" />;
   return (
-    <Box head={<RescheduleButton leadId={lead.id} name={lead.name} label="Snooze" />} foldId={autoDraft ? "sendq-next" : "lead-next"}>
-      <p className="why">{when ? <><b>{when}</b>{task?.notes ? ` · ${task.notes}` : ""}</> : "Nothing is planned yet. Send a message or add a conversation, and the next one is planned for you."}</p>
+    <Box head={head} foldId={autoDraft ? "sendq-next" : "lead-next"}>
+      {(when || !bare) && <p className="why">{when ? <><b>{when}</b>{task?.notes ? ` · ${task.notes}` : ""}</> : "Nothing is planned yet. Send a message or add a conversation, and the next one is planned for you."}</p>}
       {decide && <p className="sub title-tip">Stop or send one more? <Tip>To stop, set Now to “Said no” or “Not a fit” under Journey. To keep going, send one more message.</Tip></p>}
       {profile.handoff && <p className="jreview" role="note"><b>Answer this one yourself:</b> {profile.handoff}</p>}
-      {panel.today && (panel.today.count >= panel.today.limit
+      {panel.today && (limitHit
         ? <Warn why="Messaging many new people in one day can get your WhatsApp number reported.">Daily limit reached ({panel.today.count} of {panel.today.limit}). Leave this one for tomorrow.</Warn>
-        : <p className="sub">New people messaged today: {panel.today.count} of {panel.today.limit}</p>)}
+        : !bare && <p className="sub">New people messaged today: {panel.today.count} of {panel.today.limit}</p>)}
       {panel.stop > 0 ? <>
         <Warn why={<>Another message could get your number reported. If they answer the call, log the result. If they wrote to you, {queue ? "press They replied" : "log it as Seen and replied"}. Otherwise close the lead.</>}>No reply after {panel.stop} messages. Call instead.</Warn>
         {queue && <div className="acts sendq-bar"><span className="sendq-pos" aria-label={`Lead ${queue.pos} of ${queue.total}`}>{queue.pos}/{queue.total}</span><Link className="chip primary" href={queue.skipHref}>Next lead</Link></div>}
       </>
       : <DraftBox key={draft?.id ?? "none"} leadId={lead.id} name={lead.name} recent={panel.recent} digits={normalizePhone(lead.phoneRaw)} canDraft={!profile.handoff} autoDraft={autoDraft} send={send} queue={queue}
         draft={draft && { id: draft.id, text: draft.text, angle: draft.angle && ANGLE_LABEL[draft.angle as Angle], voice: draft.voice, needsAnswer: draft.needsAnswer }} />}
-      {facts.live === 0 && <p className="sub">{facts.total ? "No confirmed offer fact fits this lead, so messages will not mention terms." : "There are no offer facts yet, so messages will not mention terms."} <Link href="/settings/offer">Open offer facts</Link></p>}
+      {!bare && facts.live === 0 && <p className="sub">{facts.total ? "No confirmed offer fact fits this lead, so messages will not mention terms." : "There are no offer facts yet, so messages will not mention terms."} <Link href="/settings/offer">Open offer facts</Link></p>}
     </Box>
   );
 }
@@ -55,7 +65,7 @@ const NextBox = ({ head, foldId, children }: { head: React.ReactNode; foldId: st
   </section>
 );
 const BareBox = ({ head, children }: { head: React.ReactNode; foldId: string; children: React.ReactNode }) => (
-  <div className="tile-body" id="next"><div className="acts tile-tools">{head}</div>{children}</div>
+  <div className="tile-body next-bare" id="next">{head}{children}</div>
 );
 
 /** Who wrote last is read from the chat itself and beats the AI's guess, except for a clear no or a request for time. */
@@ -127,10 +137,10 @@ export function Conversations({ lead, panel, tz, write, bare = false }: { lead: 
       {write && (
         <ActionForm action={addConversationAction} resetOnOk className={`panel-in${open.length || p.summary ? " split" : ""}`}>
           <input type="hidden" name="leadId" value={lead.id} />
-          <label className="field"><span>Add a conversation</span>
-            <textarea name="text" rows={4} required placeholder="Paste the WhatsApp chat, or write what was said on the call" /></label>
-          <p className="sub title-tip">Private details are removed first <Tip label="Privacy">Names we know, phone numbers, emails and wallet addresses are removed before the AI reads it. Nothing changes on the lead until you check the result.</Tip> · <Link href="/followups/import">Import WhatsApp chats</Link></p>
-          <div><Submit className="chip primary" pendingText="Reading">Add</Submit></div>
+          {/* The (i) sits outside the <label>: a button inside it would take the label away from the text box. */}
+          <div className="field"><span className="title-tip"><label htmlFor={`conv-${lead.id}`}>Add a conversation</label> <Tip label="Privacy">Private details are removed first: names we know, phone numbers, emails and wallet addresses are taken out before the AI reads it. Nothing changes on the lead until you check the result.</Tip></span>
+            <textarea id={`conv-${lead.id}`} name="text" rows={2} required placeholder="Paste the WhatsApp chat, or write what was said on the call" /></div>
+          <div className="log-foot"><Submit className="chip sm primary" pendingText="Reading">Add</Submit><Link className="linkish" href="/followups/import">Import WhatsApp chats</Link></div>
         </ActionForm>
       )}
       {imported.length > 0 && (

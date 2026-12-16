@@ -747,3 +747,52 @@ select.fu-view{display:none}
 .log-next h3,.act-part h3{font-size:13px;margin:0;display:flex;align-items:center;gap:6px;color:var(--muted)}
 .act-merge{display:grid;gap:14px}
 .act-part{display:grid;gap:8px;padding-top:10px;border-top:1px solid var(--edge)}
+
+/* ---- Dec 16 (2): no sideways panning on phones, tighter lead page ---- */
+/* Nothing on the page may push it wider than the screen, so it never pans left and right. */
+html,body{overflow-x:clip}
+/* iPhone Safari zooms into any field with text under 16px and stays zoomed, which cuts the page off at the side. */
+@supports (-webkit-touch-callout:none){
+  @media(pointer:coarse){input,select,textarea{font-size:16px!important}}
+}
+/* Log result */
+.log-pair{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:8px}
+.log-pair select{min-width:0}
+.log-journey{padding-top:10px;border-top:1px solid var(--edge)}
+.log-journey h3{font-size:13px;margin:0;color:var(--muted)}
+.log-journey .log-foot{flex-wrap:nowrap}
+.log-journey .log-foot input{flex:1;min-width:0}
+.log-journey .log-foot .log-save{flex:none}
+.log-foot .linkish{font-size:12.5px}
+.next-head{display:flex;align-items:center;justify-content:space-between;gap:8px;min-width:0}
+.next-head h3{font-size:13px;margin:0;color:var(--muted)}
+.next-head .linkish{font-size:12.5px;white-space:nowrap}
+.next-bare{gap:8px}
+.next-bare .why{margin:0}
+/* Activity: one compact strip of facts */
+.act-stats{display:grid;grid-template-columns:repeat(auto-fill,minmax(112px,1fr));margin:0;border:1px solid var(--edge);border-radius:12px;overflow:hidden;background:var(--glass-strong)}
+.act-stats>div{padding:7px 10px;min-width:0;border-right:1px solid var(--edge);border-bottom:1px solid var(--edge);margin:0 -1px -1px 0}
+.act-stats dt{font-size:10.5px;color:var(--muted);white-space:nowrap}
+.act-stats dd{margin:1px 0 0;font-size:12.5px;font-weight:650;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.act-stats .wide{grid-column:1/-1}
+.act-stats .wide dd{white-space:normal}
+.act-merge{gap:10px}
+.act-merge .tl{margin:0}
+.notes-form{gap:6px}
+.notes-form .field{gap:4px}
+.notes-form textarea.grow{min-height:3.2em}
+.panel-in .field textarea{min-height:56px}
+/* Sheets: title, then the chips on one line; Sync now stays top right */
+.gs-head{flex-wrap:wrap;row-gap:6px}
+.gs-head>.gs-chips{flex:1 1 100%;flex-wrap:nowrap;overflow:hidden;margin:0 0 0 50px}
+.gs-chip{flex:none;white-space:nowrap}
+.gs-head-main{flex:1 1 0;align-items:center}
+.gs-head-main>div{min-width:0}
+.gs-head-act{flex:none;flex-wrap:nowrap}
+@media(max-width:640px){
+  .gs-chip-lbl,.gs-sync-lbl{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0,0,0,0);white-space:nowrap}
+  .gs-sync{width:40px;padding:0;justify-content:center}
+  .gs-head-main{gap:8px}
+  .gs-sheet-icon{display:none}
+  .gs-head>.gs-chips{margin-left:0}
+}

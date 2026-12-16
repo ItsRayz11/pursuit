@@ -1,4 +1,4 @@
-import { expect, test } from "@playwright/test";
+import { expect, test, type Page } from "@playwright/test";
 import { q } from "./db";
 import { OWNER } from "./helpers";
 
@@ -31,15 +31,24 @@ test("the list shows how far each lead got and what is happening now", async ({ 
   await expect(page.getByRole("row", { name: /Journey Check/ })).toBeVisible();
 });
 
+/** Stage and Now are corrected under Log result > Lead status. */
+async function journeyForm(page: Page) {
+  await page.getByRole("button", { name: "Log result" }).first().click();
+  const panel = page.getByRole("region", { name: /Log result for/ });
+  await panel.getByRole("tab", { name: "Lead status" }).click();
+  return panel;
+}
+
 test("a quiet lead who pays keeps the whole story", async ({ page }) => {
   await page.goto(`/leads/${quiet}#journey`);
   const j = page.locator("#journey");
   await expect(j.getByRole("listitem")).toHaveCount(4);
   await expect(j.getByText("Date unknown")).toBeVisible();
-  await j.getByLabel("Stage: how far they got").selectOption("first_payment");
-  await j.getByLabel("Now: what is happening").selectOption("your_turn");
-  await j.getByLabel("Reason (optional)").fill("Paid for ads");
-  await j.getByRole("button", { name: "Update journey" }).click();
+  const log = await journeyForm(page);
+  await log.getByLabel("Stage: how far they got").selectOption("first_payment");
+  await log.getByLabel("Now: what is happening").selectOption("your_turn");
+  await log.getByLabel("Journey reason").fill("Paid for ads");
+  await log.getByRole("button", { name: "Update journey" }).click();
   await expect(j.getByText("27 days after the form · Paid for ads").first()).toBeVisible();
   await expect(j.getByRole("listitem").filter({ hasText: "Gone quiet" })).toBeVisible();
   const [l] = await q<{ status: string; paid: boolean }>(`select status, converted_at is not null paid from lead where id = $1`, [quiet]);
@@ -54,8 +63,9 @@ test("said no stops the follow-ups", async ({ page }) => {
   await page.goto(`/leads/${plain}#journey`);
   expect(await page.getByRole("link", { name: /^WhatsApp/ }).getAttribute("href")).toBe("https://web.whatsapp.com/send?phone=923001234567"); // a computer skips the wa.me landing page
   expect(await page.getByRole("link", { name: /^Call/ }).first().getAttribute("href")).toBe("tel:+923001234567");
-  await page.getByLabel("Now: what is happening").selectOption("said_no");
-  await page.getByRole("button", { name: "Update journey" }).click();
+  const log = await journeyForm(page);
+  await log.getByLabel("Now: what is happening").selectOption("said_no");
+  await log.getByRole("button", { name: "Update journey" }).click();
   await expect(page.getByText("Closed: Not interested").first()).toBeVisible();
 });
 
@@ -63,8 +73,9 @@ test("a page left open does not undo a newer stage", async ({ page }) => {
   const [{ id }] = await q<{ id: string }>(`insert into lead(workspace_id,owner_id,name,acquired_at) values($1,$2,'Journey Stale',now()) returning id`, [ws, me]);
   await page.goto(`/leads/${id}#journey`);
   await q(`update lead set stage = 'card_active', card_purchased_at = now() where id = $1`, [id]); // the sheet moved it meanwhile
-  await page.getByLabel("Now: what is happening").selectOption("busy");
-  await page.getByRole("button", { name: "Update journey" }).click();
+  const log = await journeyForm(page);
+  await log.getByLabel("Now: what is happening").selectOption("busy");
+  await log.getByRole("button", { name: "Update journey" }).click();
   await expect.poll(async () => (await q(`select stage, now_state from lead where id = $1`, [id]))[0]).toEqual({ stage: "card_active", now_state: "busy" });
 });
 

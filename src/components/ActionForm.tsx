@@ -1,5 +1,5 @@
 "use client";
-import { useActionState, useEffect, useRef } from "react";
+import { useActionState, useEffect, useRef, useState } from "react";
 import { useFormStatus } from "react-dom";
 import type { R } from "@/app/(app)/actions";
 
@@ -38,11 +38,18 @@ export function ActionForm({
   useEffect(() => {
     if (state?.error && ref.current && sent.current) restore(ref.current, sent.current);
   }, [state]);
+  // A success message is read once and then gets out of the way.
+  const [faded, setFaded] = useState<R>(undefined);
+  useEffect(() => {
+    if (!state?.ok || !state.message || state.link) return;
+    const t = setTimeout(() => setFaded(state), 8000);
+    return () => clearTimeout(t);
+  }, [state]);
   return (
     <form ref={ref} action={run} className={className}>
       {children}
       {state?.error && <p className="err" role="alert">{state.error}</p>}
-      {state?.ok && state.message && <p className="ok-msg" role="status">{state.message}</p>}
+      {state?.ok && state.message && faded !== state && <p className="ok-msg" role="status">{state.message}</p>}
       {state?.ok && state.link && (
         <label className="field"><span>Invitation link (shown once)</span>
           <input type="text" readOnly value={state.link} onFocus={(e) => e.currentTarget.select()} aria-label="Invitation link" /></label>

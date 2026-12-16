@@ -1,7 +1,7 @@
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import { and, desc, eq } from "drizzle-orm";
-import { Activity, BadgeCheck, ClipboardList, ExternalLink, FileSpreadsheet, Gauge, Globe, MessageCircle, MessagesSquare, Sparkles } from "lucide-react";
+import { Activity, BadgeCheck, ClipboardList, ExternalLink, FileSpreadsheet, Gauge, Globe, MessageCircle, MessagesSquare, NotebookPen, Sparkles } from "lucide-react";
 import { Tiles, type TileItem } from "@/components/Tiles";
 import { companyFromRow } from "@/lib/sheetparse";
 import { domainOf } from "@/lib/discovery/enrich";
@@ -10,7 +10,8 @@ import { canManage, canWrite, requireCtx } from "@/lib/session";
 import { relTime, scopeAny } from "@/lib/leads";
 import { ActionForm, Submit } from "@/components/ActionForm";
 import { AssignControl, QuickActions, RescheduleButton } from "@/components/FollowUpActions";
-import { milestoneAction, noteAction, updateLeadAction } from "@/app/(app)/actions";
+import { milestoneAction, updateLeadAction } from "@/app/(app)/actions";
+import { Tip } from "@/components/Tip";
 import { safeHref } from "@/lib/url";
 import { listPath, outcomeLabel, statusLabel, statusOptions, stepLabel } from "@/lib/labels";
 import { DIMENSION_HINTS, DIMENSION_LABELS, type Dimension, type ScoreResult } from "@/lib/scoring/score";
@@ -102,7 +103,6 @@ export async function LeadView({ id, modal = false }: { id: string; modal?: bool
           <label className="field"><span>Priority</span><select name="priority" defaultValue={l.priority}>{["low", "normal", "high", "urgent"].map((p) => <option key={p}>{p}</option>)}</select></label>
           {!l.closedAt && !showMilestones && EDITABLE.includes(l.status) && <label className="field"><span>Stage</span><select name="status" defaultValue={l.status}>{statusOptions(kind, EDITABLE).map(([v, t]) => <option key={v} value={v}>{t}</option>)}</select></label>}
         </div>
-        <label className="field"><span>Notes{l.connectionId ? <small className="from-sheet"> · same as the sheet’s Notes</small> : null}</span><textarea name="notes" rows={4} defaultValue={l.notes ?? ""} maxLength={4000} /></label>
         <Submit>Save changes</Submit>
       </ActionForm>
     ) });
@@ -141,28 +141,31 @@ export async function LeadView({ id, modal = false }: { id: string; modal?: bool
     tone: toCheck ? "acc" : l.reviewNote ? "warn" : undefined,
     content: (
       <div className="act-merge">
-        <dl className="facts-grid">
+        <dl className="act-stats">
           {app && l.name && l.name !== l.company && <div><dt>Contact</dt><dd>{l.name}</dd></div>}
           <div><dt>{app ? "Saved" : "Acquired"}</dt><dd>{fmt(l.acquiredAt)}</dd></div>
-          <div><dt>Attempts</dt><dd className="num">{l.followUpAttempts}</dd></div>
+          <div><dt>Tries</dt><dd className="num">{l.followUpAttempts}</dd></div>
           <div><dt>First contact</dt><dd>{l.firstContactedAt ? fmt(l.firstContactedAt) : <span className="sub">Not yet</span>}</dd></div>
           <div><dt>Last contact</dt><dd>{l.lastContactedAt ? fmt(l.lastContactedAt) : <span className="sub">Not yet</span>}</dd></div>
           <div><dt>Last result</dt><dd>{l.lastResult ? l.lastResult.replace(/_/g, " ") : <span className="sub">None</span>}</dd></div>
           {l.closureReason && <div className="wide"><dt>Closure reason</dt><dd>{l.closureReason}</dd></div>}
         </dl>
-        {showMilestones && <JourneyPanel leadId={l.id} stage={l.stage} now={l.nowState} reviewNote={l.reviewNote} history={history} tz={c.tz} write={write} bare
+        {/* The dated journey only; Stage and Now are changed under Log result > Lead status. */}
+        {showMilestones && <JourneyPanel leadId={l.id} stage={l.stage} now={l.nowState} reviewNote={l.reviewNote} history={history} tz={c.tz} write={false} bare
           acquiredAt={(l.custom as { acquiredDateMissing?: boolean }).acquiredDateMissing ? null : l.acquiredAt} />}
         {followUp && (followUp.conversations.length > 0 || write) && (
           <div className="act-part"><h3><MessagesSquare size={15} aria-hidden /> Conversation</h3><Conversations lead={l} panel={followUp} tz={c.tz} write={write} bare /></div>
         )}
         {wa.length > 0 && <div className="act-part"><h3><MessageCircle size={15} aria-hidden /> WhatsApp</h3><WaThread rows={wa} tz={c.tz} bare /></div>}
-        {write && (
-          <ActionForm action={noteAction} resetOnOk className="panel">
+        {/* One Notes text: the same as the sheet's Notes cell for sheet leads, synced both ways. */}
+        {write ? (
+          <ActionForm action={updateLeadAction} className="act-part notes-form" key={l.notes ?? ""}>
             {hid}
-            <label className="field"><span>Add a note</span><textarea name="text" maxLength={2000} required /></label>
-            <Submit className="chip primary">Save note</Submit>
+            <div className="field"><span className="title-tip"><NotebookPen size={15} aria-hidden /> <label htmlFor={`notes-${l.id}`}>Notes</label>{l.connectionId ? <Tip>The same text as the Notes cell in the Google Sheet. A change on either side reaches the other at the next sync; if both changed, both texts are kept.</Tip> : null}</span>
+              <textarea id={`notes-${l.id}`} name="notes" rows={2} defaultValue={l.notes ?? ""} maxLength={4000} placeholder="Anything the team should know" className="grow" /></div>
+            <div className="log-foot"><Submit className="chip sm primary">Save notes</Submit></div>
           </ActionForm>
-        )}
+        ) : l.notes ? <div className="act-part"><h3><NotebookPen size={15} aria-hidden /> Notes</h3><p className="prose">{l.notes}</p></div> : null}
         <ul className="tl">{acts.map((a) => (
           <li key={a.id}><div>{a.summary ?? a.type}<div className="t">{a.actorId ? "" : "System · "}{fmt(a.occurredAt)}{a.channel ? ` · ${a.channel}` : ""}</div></div></li>
         ))}</ul>
@@ -202,7 +205,8 @@ export async function LeadView({ id, modal = false }: { id: string; modal?: bool
         </div>
         {write && (
           <QuickActions leadId={l.id} name={l.name} phone={l.phoneRaw} email={l.email} kind={kind} inline
-            closed={!!l.closedAt} closedLabel={l.outcome ? outcomeLabel(kind, l.outcome) : null} next={next}>
+            closed={!!l.closedAt} closedLabel={l.outcome ? outcomeLabel(kind, l.outcome) : null} next={next}
+            journey={showMilestones ? { stage: l.stage, now: l.nowState } : null}>
             {!l.closedAt && <RescheduleButton leadId={l.id} name={l.name} />}
             {!app && !followUp && !l.closedAt && <AiDraftButton leadId={l.id} name={l.name} phone={l.phoneRaw} email={l.email} channel={outreachChannelOf(ws?.s as Record<string, unknown> | undefined)} />}
           </QuickActions>

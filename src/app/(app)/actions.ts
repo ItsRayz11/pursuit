@@ -116,7 +116,8 @@ export async function leadStatusAction(_p: R, fd: FormData): Promise<R> {
     } else {
       // A final status kept open: the lead stays workable as "Cold", with the status written in its notes.
       const to = status ?? "cold";
-      if (to !== lead.status) await updateLead(ctx, { leadId, requestId: `${requestId}:s`, status: to });
+      // Reopening sets a status of its own, so after a reopen the chosen one is always written.
+      if (lead.closedAt || to !== lead.status) await updateLead(ctx, { leadId, requestId: `${requestId}:s`, status: to });
       const said = outcome ? `Status: ${outcome.replace(/_/g, " ")} (kept open)${reason ? `. ${reason}` : ""}` : reason;
       if (said) await addNote(ctx, { leadId, requestId: `${requestId}:n`, text: said });
       message = lead.closedAt ? "Reopened and status saved." : "Status saved.";

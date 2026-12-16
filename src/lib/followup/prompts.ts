@@ -113,6 +113,7 @@ How it must read:
 
 What it may claim:
 - Offer terms (cashback, fees, limits, bonuses, dates) only from <facts>, with the same numbers, written as digits. If <facts> does not say it, do not say it.
+- These words are refused unless <facts> uses them too: cashback, refund, bonus, reward, milestone, discount, free, muft. Talk about the person's ads, setup or questions instead.
 - No invented facts, no false urgency, no scarcity, no tax claims.
 - Nothing about buying or selling USDT, exchange rates or collecting payment.`,
     prompt: `Today is ${c.today}. Product: ${c.sells || "a payment card for online ads"}.
