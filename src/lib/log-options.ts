@@ -57,7 +57,10 @@ export const resultsFor = (results: LogResult[], channel: string) => results.fil
 /** A sensible "what happens next" for a new result, read from its name. The person can still change it. */
 export function guessBase(label: string): Base {
   const t = label.toLowerCase();
-  if (/\b(won|convert|paid|bought|purchas|activated)/.test(t)) return "converted";
+  // A negative name ("Won't pick up", "Not paid yet") is never a win.
+  const neg = /\b(not|no|won't|wont|didn't|didnt|never)\b/.test(t) && !/\bnot interested\b/.test(t);
+  if (neg && /\b(won't|wont|didn't|didnt|never)\b|\b(reply|answer|response|pick|deliver|available|reach)/.test(t)) return "no_answer";
+  if (!neg && /\b(won|converted|paid|bought|purchased|activated)\b/.test(t)) return "converted";
   if (/\bnot interested|\brefus|\bdeclin|\bsaid no\b/.test(t)) return "not_interested";
   if (/\bwrong|\bspam|\bfake|\bduplicate/.test(t)) return "dropped";
   if (/\bcall ?back|\blater\b|\btomorrow/.test(t)) return "callback_requested";

@@ -32,7 +32,7 @@ function Manual() {
       <Guide what={<><b>Manual sending (free).</b> You send from your own WhatsApp.</>} label="How it works"><Steps items={[
         <>Pursuit writes the message and reminds you who is due.</>,
         <>Open in WhatsApp opens the chat with the message typed, and you press Send. Or copy the message and paste it.</>,
-        <>Afterwards Pursuit asks whether you sent it. When someone answers, press They replied on the lead.</>,
+        <>Afterwards Pursuit asks whether you sent it. When someone answers, tap Log result and pick Seen and replied.</>,
       ]} /></Guide>
       <WaTargetSetting />
     </>

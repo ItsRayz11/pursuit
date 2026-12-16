@@ -204,3 +204,19 @@ for (const [name, width] of [["phone", 375], ["tablet", 768], ["desktop", 1440]]
       if (SHOTS) await page.screenshot({ path: `${SHOTS}/${k}-${name}.png`, fullPage: true });
     }
   });
+
+test("Seen and replied makes it your turn and keeps what they said for the next draft", async ({ page }) => {
+  const [{ id }] = await q<{ id: string }>(`insert into lead(workspace_id,owner_id,name,phone_raw,phone_norm,acquired_at,now_state,stage)
+    values($1,$2,'Rafiq Sample','0300 7654323','923007654323',now(),'waiting','talking') returning id`, [ws, me]);
+  await page.goto(`/leads/${id}`);
+  await page.getByRole("button", { name: "Log result" }).first().click();
+  const form = page.getByRole("region", { name: /Log result for Rafiq Sample/ });
+  await form.getByRole("radio", { name: "WhatsApp", exact: true }).check();
+  await form.getByLabel("What they said (optional)").fill("Card ki fee kitni hai?");
+  await form.getByRole("radio", { name: "Seen and replied" }).click();
+  await expect(page.getByRole("button", { name: /Journey Talking · Your turn/ })).toBeVisible();
+  const [l] = await q<{ now_state: string }>(`select now_state from lead where id = $1`, [id]);
+  expect(l.now_state).toBe("your_turn");
+  const conv = await q<{ text: string }>(`select text from lead_conversation where lead_id = $1`, [id]);
+  expect(conv.map((c) => c.text)).toEqual(["Lead: Card ki fee kitni hai?"]);
+});

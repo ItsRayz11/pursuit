@@ -12,6 +12,10 @@ const HEADER = ["Contacted y", "Status", "Lead Follow Up", "id", "created_time",
 let grid: string[][] = [];
 let writes: { range: string; value: string }[] = [];
 let appended: string[][] = [];
+/** Columns (0-based) holding formulas that show nothing: empty in the normal read, filled in the formula read. */
+let formulaCols = new Set<number>();
+let gridCols = 26;
+let grown = 0;
 
 const colIndex = (letters: string) => letters.split("").reduce((n, ch) => n * 26 + ch.charCodeAt(0) - 64, 0) - 1;
 const json = (o: unknown) => new Response(JSON.stringify(o), { status: 200, headers: { "content-type": "application/json" } });
@@ -20,7 +24,19 @@ const json = (o: unknown) => new Response(JSON.stringify(o), { status: 200, head
 async function fakeGoogle(url: string, init?: RequestInit) {
   const u = String(url);
   if (u.includes("oauth2.googleapis.com")) return json({ access_token: "t", expires_in: 3600 });
-  if (u.includes("fields=sheets.properties")) return json({ sheets: [{ properties: { sheetId: 5, title: "Leads" } }] });
+  if (u.includes("fields=sheets.properties")) return json({ sheets: [{ properties: { sheetId: 5, title: "Leads", gridProperties: { columnCount: gridCols } } }] });
+  if (u.includes("/values:batchGet")) {
+    const m = decodeURIComponent(u).match(/!([A-Z]+):([A-Z]+)/)!;
+    const a = colIndex(m[1]), b = colIndex(m[2]);
+    const cols: string[][] = [];
+    for (let c = a; c <= b; c++) cols.push(grid.map((r) => r[c] ?? (formulaCols.has(c) ? "=IF(A1=\"\",\"\",1)" : "")));
+    return json({ valueRanges: [{ values: cols }] });
+  }
+  if (u.endsWith(":batchUpdate") && !u.includes("/values")) {
+    const body = JSON.parse(String(init?.body)) as { requests: { appendDimension: { length: number } }[] };
+    grown += body.requests[0].appendDimension.length; gridCols += body.requests[0].appendDimension.length;
+    return json({});
+  }
   if (u.includes("/values:batchUpdate")) {
     const body = JSON.parse(String(init?.body)) as { data: { range: string; values: string[][] }[] };
     for (const x of body.data) {
@@ -236,6 +252,33 @@ d("write-back (database, fake Google)", () => {
     } finally {
       await db.update(schema.worksheetMapping).set({ valueMaps: { writeProgress: true } }).where(eq(schema.worksheetMapping.id, mapId));
     }
+  });
+
+  it("never writes the new column over formulas, and grows a full grid", async () => {
+    const id = `WB${tag}frm`;
+    grid = [[...HEADER], row({ id, full_name: "Frm" })];
+    formulaCols = new Set([HEADER.length]); gridCols = HEADER.length + 1; grown = 0; // K holds formulas and is the last grid column
+    await db.update(schema.worksheetMapping).set({ valueMaps: { writeSummary: true } }).where(eq(schema.worksheetMapping.id, mapId));
+    try {
+      const l = await mkLead(id, { name: "Frm" }, { sheetBase: { name: "Frm", phoneRaw: null, email: null, campaign: null, source: null } });
+      const r = await write.pushConnection(connId, { leadId: l.id });
+      expect(r.errors).toEqual([]);
+      expect(grid[0][HEADER.length]).toBeUndefined(); // K untouched
+      expect(grid[0][HEADER.length + 1]).toBe("Pursuit summary"); // L, after one new grid column
+      expect(grown).toBe(1);
+    } finally {
+      formulaCols = new Set(); gridCols = 26;
+      await db.update(schema.worksheetMapping).set({ valueMaps: { writeProgress: true } }).where(eq(schema.worksheetMapping.id, mapId));
+    }
+  });
+
+  it("turning the summary on makes every lead of the sheet due again", async () => {
+    const id = `WB${tag}due`;
+    const l = await mkLead(id, { name: "Due" }, { summaryAt: new Date().toISOString(), summaryText: "old" });
+    await ops.setSummaryWriteback(workspaceId, userId, connId, true);
+    expect((await leadOf(l.id)).custom).not.toHaveProperty("summaryAt");
+    await ops.setSummaryWriteback(workspaceId, userId, connId, false);
+    await db.update(schema.worksheetMapping).set({ valueMaps: { writeProgress: true } }).where(eq(schema.worksheetMapping.id, mapId));
   });
 
   it("adds a CRM-created lead as a row once, and links it", async () => {

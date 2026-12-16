@@ -23,6 +23,8 @@ const M = schema.leadMessage;
 const C = schema.leadConversation;
 
 export class EngineError extends Error {}
+/** Replies are logged this way only for client leads with activation milestones on; the caller logs a plain result instead. */
+export class NoReplyFlow extends EngineError {}
 
 export type Outcome = (typeof schema.interactionOutcomeEnum.enumValues)[number];
 export type Channel = (typeof schema.channelEnum.enumValues)[number];
@@ -698,7 +700,7 @@ export async function recordReply(ctx: Ctx, i: { leadId: string; requestId: stri
     const lead = await loadLead(tx, ctx, i.leadId);
     const key = `reply:${i.requestId}`;
     if (await seen(tx, lead.id, key)) return { duplicate: true as const };
-    if (lead.kind !== "client" || !(await cardFlowOf(tx, ctx.workspaceId))) throw new EngineError("Turn on activation milestones in Settings to log replies.");
+    if (lead.kind !== "client" || !(await cardFlowOf(tx, ctx.workspaceId))) throw new NoReplyFlow("Turn on activation milestones in Settings to log replies.");
     const now = new Date();
     // Never in the future, and at most 90 days back (an imported lead can have replied before it reached Pursuit).
     const floor = now.getTime() - 90 * 86_400_000;

@@ -42,3 +42,9 @@ describe("log options", () => {
     expect(guessBase("Asked about fees")).toBe("reached");
   });
 });
+
+describe("guessBase never reads a negative name as a win", () => {
+  it.each([["Won't pick up", "no_answer"], ["Not paid yet", "reached"], ["Didn't answer", "no_answer"], ["Not activated", "reached"], ["Paid", "converted"], ["Card activated", "converted"], ["Not interested", "not_interested"], ["No reply", "no_answer"]])("%s → %s", (label, base) => {
+    expect(guessBase(label)).toBe(base);
+  });
+});

@@ -213,7 +213,7 @@ export async function LeadView({ id, modal = false }: { id: string; modal?: bool
           <h1>{heading}</h1>
           {siteHref && <a className="icon-link" href={siteHref} target="_blank" rel="noopener noreferrer nofollow" aria-label="Open website" title="Website"><Globe size={16} aria-hidden /></a>}
           {sheetHref && <a className="icon-link" href={sheetHref} target="_blank" rel="noopener noreferrer nofollow" aria-label="Open in Google Sheet" title="Google Sheet"><FileSpreadsheet size={16} aria-hidden /></a>}
-          {app && subhead && <p className="num lead-sub">{subhead}</p>}
+          {subhead && (app || !write) && <p className="num lead-sub">{subhead}</p>}
         </div>
         <div className="acts">
           {app && <Link className="chip" href={`/documents/new?lead=${l.id}`}><Sparkles size={16} aria-hidden />Apply kit</Link>}

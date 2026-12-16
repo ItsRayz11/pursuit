@@ -163,6 +163,35 @@ export async function writeCellsApi(spreadsheetId: string, gid: string, cells: {
   });
 }
 
+/**
+ * Finds room for a new column at or after `from` (0-based): the first column that is truly empty, formulas included
+ * (a formula showing nothing still counts as used), within the next ten. Adds grid columns when the sheet has none left.
+ * Returns the 0-based column.
+ */
+export async function prepareColumnApi(spreadsheetId: string, gid: string, from: number, deadline?: number): Promise<number> {
+  const title = await tabTitle(spreadsheetId, gid, deadline);
+  const meta = await call<{ sheets?: { properties: { sheetId: number; gridProperties?: { columnCount?: number } } }[] }>(
+    `/${enc(spreadsheetId)}?fields=sheets.properties(sheetId,gridProperties.columnCount)`, { deadline });
+  const have = meta.sheets?.find((x) => String(x.properties.sheetId) === gid)?.properties.gridProperties?.columnCount ?? 0;
+  let col = from;
+  if (from < have) {
+    const last = Math.min(have, from + 10);
+    const j = await call<{ valueRanges?: { values?: unknown[][] }[] }>(
+      `/${enc(spreadsheetId)}/values:batchGet?majorDimension=COLUMNS&valueRenderOption=FORMULA&ranges=${enc(`${quote(title)}!${colLetter(from + 1)}:${colLetter(last)}`)}`, { deadline });
+    const cols = j.valueRanges?.[0]?.values ?? [];
+    col = from;
+    while (col < last && (cols[col - from] ?? []).some((v) => v !== null && v !== undefined && String(v) !== "")) col++;
+    if (col === last && last < have) col = have; // ten used columns in a row: add one at the end instead
+  }
+  if (col + 1 > have) {
+    await call(`/${enc(spreadsheetId)}:batchUpdate`, {
+      method: "POST", deadline,
+      body: JSON.stringify({ requests: [{ appendDimension: { sheetId: Number(gid), dimension: "COLUMNS", length: col + 1 - have } }] }),
+    });
+  }
+  return col;
+}
+
 /** Adds rows under the last row that has data. */
 export async function appendRowsApi(spreadsheetId: string, gid: string, rows: string[][], deadline?: number): Promise<void> {
   if (!rows.length) return;

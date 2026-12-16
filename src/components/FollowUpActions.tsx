@@ -75,7 +75,7 @@ export function QuickActions({ leadId, name, phone, email, disabled, compact, ki
   const launch = (c: string) => {
     const now = Date.now();
     setCb({ min: localInput(new Date(now)), def: localInput(new Date(now + 86400000)) });
-    setChannel(c); setResultId(""); setEditing(false); setOpen(true);
+    setChannel(c); setResultId(""); setWhen(""); setEditing(false); setOpen(true);
   };
   // A tapped result saves straight away, once its hidden fields are on the page.
   useEffect(() => { if (saveTick) anchor.current?.form?.requestSubmit(); }, [saveTick]);
@@ -89,19 +89,22 @@ export function QuickActions({ leadId, name, phone, email, disabled, compact, ki
   const picked = results.find((x) => x.id === resultId);
   const base = picked?.base ?? "";
   const pick = (id: string) => {
+    if (editing) return; // while editing, a tap near the × must never log a result
     const x = results.find((r) => r.id === id);
+    if (x?.base === "callback_requested" && resultId !== id) setWhen(""); // a fresh call-back starts from the shown default
     setResultId(id);
     if (x && x.base !== "callback_requested") setSaveTick((n) => n + 1);
   };
   const canEdit = Boolean(state?.canEdit) && kind !== "application";
 
   const form = (
-    <ActionForm action={logOutcomeAction} className={inline ? "log-form" : "log-form"} onOk={() => { setOpen(false); setResultId(""); setEditing(false); }}>
+    <ActionForm action={logOutcomeAction} className={inline ? "log-form" : "log-form"} onOk={() => { setOpen(false); setResultId(""); setWhen(""); setEditing(false); }}>
       <input ref={anchor} type="hidden" name="leadId" value={leadId} />
       <input type="hidden" name="channel" value={ch.base} />
       {ch.custom && <input type="hidden" name="channelLabel" value={ch.label} />}
       {picked && <input type="hidden" name="outcome" value={picked.base} />}
       {picked && kind !== "application" && <input type="hidden" name="resultLabel" value={picked.label} />}
+      {picked?.id === "wa_replied" && <input type="hidden" name="reply" value="1" />}
       {!inline && (tel || digits || email) && (
         <div className="log-contact" aria-label="Contact now">
           {tel && <a className="chip sm" href={tel} onClick={() => { setChannel("call"); setResultId(""); }}><Phone size={15} aria-hidden />Call</a>}
@@ -167,7 +170,8 @@ function ResultChips({ results, value, onPick, editing, onRemoved }: {
   return (
     <div className="opt xs" role="radiogroup" aria-label="Result">{results.map((x) => (
       <label key={x.id} className={editing ? "opt-edit" : undefined}>
-        <input type="radio" name="result-pick" value={x.id} required checked={value === x.id} disabled={pending} onChange={() => onPick(x.id)} /><span>{x.label}</span>
+        {/* onClick, not onChange: tapping the same result again after a failed save must try again. */}
+        <input type="radio" name="result-pick" value={x.id} required checked={value === x.id} disabled={pending || editing} onChange={() => {}} onClick={() => onPick(x.id)} /><span>{x.label}</span>
         {editing && <RemoveOpt id={x.id} label={x.label} onDone={onRemoved} />}
       </label>
     ))}</div>

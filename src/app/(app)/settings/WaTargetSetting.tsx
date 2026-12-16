@@ -12,7 +12,7 @@ export function WaTargetSetting() {
     <>
     <div className="set-row touch-only">
       <div className="title-tip">On this phone, open
-        <Tip>WhatsApp Business can be picked on Android. On iPhone, links open whichever WhatsApp app the phone uses.</Tip></div>
+        <Tip>Saved on this phone only. On Android, WhatsApp Business always opens. On iPhone with both apps installed, WhatsApp Business opens first; if iPhone asks, pick Open in WhatsApp Business.</Tip></div>
       <div className="opt sm" role="radiogroup" aria-label="WhatsApp app on this phone">
         {([["app", "WhatsApp"], ["business", "WhatsApp Business"]] as const).map(([v, l]) => (
           <label key={v}><input type="radio" name="wa-phone-app" value={v} checked={app === v} onChange={() => setErr(!setApp(v))} /><span>{l}</span></label>

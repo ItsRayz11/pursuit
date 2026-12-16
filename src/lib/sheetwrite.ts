@@ -6,7 +6,7 @@ import { DEFAULT_COLUMN_MAP, indexesOf, resolveMap, type ColumnMap } from "@/lib
 import { buildNewRow, indexRows, planLeadWrites, type Values, type WriteField } from "@/lib/sheetplan";
 import { learnLabels, planProgressWrite, sheetText } from "@/lib/sheetlabels";
 import { clean, stateOf } from "@/lib/sheetprogress";
-import { SheetsAccessError, SheetsTransientError, appendRowsApi, readTableApi, serviceAccountConfigured, writeCellsApi } from "@/lib/sheetsapi";
+import { SheetsAccessError, SheetsTransientError, appendRowsApi, prepareColumnApi, readTableApi, serviceAccountConfigured, writeCellsApi } from "@/lib/sheetsapi";
 import { SUMMARY_HEADER, summaryColumn, summaryText } from "@/lib/sheetsummary";
 import { isCardFlow } from "@/lib/journey-db";
 
@@ -211,25 +211,44 @@ const SUMMARY_TYPES = ["contacted", "no_answer", "closed", "note", "reopened"] a
  * so a batch is never stuck on the same leads.
  */
 async function pushSummary(conn: Conn, m: Mapping, opts: { leadId?: string; deadline?: number }, out: PushSummary, known?: string[][]) {
-  if ((m.valueMaps as { writeSummary?: boolean } | null)?.writeSummary !== true) return;
+  const vm = (m.valueMaps ?? {}) as { writeSummary?: boolean; summaryError?: string };
+  if (vm.writeSummary !== true) return;
+  if (vm.summaryError) return; // stopped with a reason shown on the Sheets page, until the switch is turned on again
   const A = schema.leadActivity;
   const since = sql`coalesce((${L.custom}->>'summaryAt')::timestamptz, 'epoch'::timestamptz)`;
-  // The database clock when the leads were read: anything logged before it is in this summary.
-  const found = await db.select({ lead: L, stamp: sql<string>`now()::text` }).from(L).where(and(
+  // A little before the database clock at the read: a note or result saved in a transaction still open now has an older
+  // timestamp, so the next run looks again. That costs no write when the text is unchanged.
+  const found = await db.select({ lead: L, stamp: sql<string>`(now() - interval '2 minutes')::text` }).from(L).where(and(
     eq(L.connectionId, conn.id), eq(L.sheetGid, m.sheetGid), sql`${L.externalId} is not null`, isNull(L.mergedIntoId),
-    sql`(${L.custom}->>'summaryAt' is null or ${L.updatedAt} > ${since}
+    // One lead just edited (pushLeadNow) is always looked at; the periodic run takes only those that changed.
+    opts.leadId ? eq(L.id, opts.leadId) : sql`(${L.custom}->>'summaryAt' is null or ${L.updatedAt} > ${since}
       or exists (select 1 from ${A} where ${A.leadId} = ${L.id} and ${A.occurredAt} > ${since} and ${inArray(A.type, [...SUMMARY_TYPES])}))`,
-    opts.leadId ? eq(L.id, opts.leadId) : undefined,
   )).limit(BATCH);
   if (!found.length) return;
   const pending = found.map((f) => f.lead), stamp = found[0].stamp;
+  const mark = async (done: { id: string; seen: Date; text: string | null }[]) => {
+    if (!done.length) return;
+    // One statement for the whole batch. The later of the read time and the lead's own edit time, so an app clock a little
+    // ahead of the database never leaves a lead due forever.
+    const rows = sql.join(done.map((d) => sql`(${d.id}::uuid, ${d.seen.toISOString()}::timestamptz, ${d.text}::text)`), sql`, `);
+    await db.execute(sql`update lead set custom = coalesce(lead.custom, '{}'::jsonb)
+        || jsonb_build_object('summaryAt', greatest(${stamp}::timestamptz, v.seen))
+        || case when v.txt is null then '{}'::jsonb else jsonb_build_object('summaryText', v.txt) end
+      from (values ${rows}) as v(id, seen, txt) where lead.id = v.id`);
+  };
 
   const headerRow = Math.max(0, m.headerRow - 1);
   const table = known ?? await readTableApi(conn.spreadsheetId, m.sheetGid, opts.deadline);
   const headers = (table[headerRow] ?? []).map((h) => h ?? "");
   const map = colMap(m);
-  const { col, add } = summaryColumn(table, headerRow);
-  if (!add && indexesOf(headers, map.notes).includes(col)) return; // the tab reads this column as its notes: writing it would come back as a note
+  const spot = summaryColumn(table, headerRow);
+  const add = spot.add;
+  let col = spot.col;
+  if (!add && indexesOf(headers, map.notes).includes(col)) {
+    // This tab reads that column as its notes: writing there would come back as a note. Say so once and stop trying.
+    await stopSummary(m, `The “${SUMMARY_HEADER}” column is also chosen as the Notes column. Pick another Notes column, then turn Write a summary off and on again.`, out);
+    return;
+  }
   const rows = indexRows(table, headerRow, indexesOf(headers, map.externalId));
   const [ws] = await db.select({ tz: schema.workspace.timezone, settings: schema.workspace.settings }).from(schema.workspace).where(eq(schema.workspace.id, conn.workspaceId));
   const tz = ws?.tz ?? "UTC", card = isCardFlow(ws?.settings);
@@ -244,11 +263,11 @@ async function pushSummary(conn: Conn, m: Mapping, opts: { leadId?: string; dead
     .orderBy(A.leadId, sql`${A.occurredAt} desc`);
   const touchOf = new Map(touches.map((t) => [t.leadId, t])), noteOf = new Map(notes.map((n) => [n.leadId, n]));
 
-  const cells: { row: number; col: number; value: string }[] = [];
-  const done: { id: string; seen: Date; text: string | null; wrote: boolean }[] = [];
+  const lines: { row: number; text: string }[] = [];
+  const done: { id: string; seen: Date; text: string | null }[] = [];
   for (const lead of pending) {
     const row = rows.get((lead.externalId ?? "").trim());
-    if (!row) { out.skipped++; done.push({ id: lead.id, seen: lead.updatedAt, text: null, wrote: false }); continue; }
+    if (!row) { out.skipped++; done.push({ id: lead.id, seen: lead.updatedAt, text: null }); continue; }
     const t = touchOf.get(lead.id), n = noteOf.get(lead.id);
     const text = summaryText({
       card: card && lead.kind === "client", status: lead.status, stage: lead.stage, nowState: lead.nowState, attempts: lead.followUpAttempts,
@@ -256,27 +275,38 @@ async function pushSummary(conn: Conn, m: Mapping, opts: { leadId?: string; dead
       touch: t ? { text: t.summary ?? "", at: t.at, note: ((t.data ?? {}) as { notes?: string | null }).notes ?? null } : null,
       note: n ? { text: n.summary ?? "", at: n.at } : null,
     }, tz);
-    const inSheet = (table[row - 1] ?? [])[col] ?? "";
-    const wrote = inSheet !== text;
-    if (wrote) cells.push({ row, col: col + 1, value: text });
-    done.push({ id: lead.id, seen: lead.updatedAt, text, wrote });
+    if (add || ((table[row - 1] ?? [])[col] ?? "") !== text) lines.push({ row, text });
+    done.push({ id: lead.id, seen: lead.updatedAt, text });
   }
-  if (cells.length && add) {
-    try { await writeCellsApi(conn.spreadsheetId, m.sheetGid, [{ row: headerRow + 1, col: col + 1, value: SUMMARY_HEADER }], opts.deadline); }
-    catch (e) {
-      if (e instanceof SheetsAccessError) throw new SheetsAccessError(`Could not add the “${SUMMARY_HEADER}” column. Add a column with that header to the tab, then sync again. (${errText(e)})`);
+  if (opts.deadline && Date.now() > opts.deadline - 3_000) return; // out of time: nothing is marked, the next run does it
+
+  if (lines.length && add) {
+    try {
+      // Never over a column that only looks empty (formulas showing nothing), and grow the grid when it is full.
+      col = await prepareColumnApi(conn.spreadsheetId, m.sheetGid, col, opts.deadline);
+      await writeCellsApi(conn.spreadsheetId, m.sheetGid, [{ row: headerRow + 1, col: col + 1, value: SUMMARY_HEADER }], opts.deadline);
+    } catch (e) {
+      if (e instanceof SheetsAccessError) {
+        await stopSummary(m, `Could not add the “${SUMMARY_HEADER}” column (${errText(e)}). Add a column with that header, then turn Write a summary off and on again.`, out);
+        return;
+      }
       throw e;
     }
+    // A new column is empty for every row: all of this tab's leads are filled in over the next runs, not only the ones that changed.
+    await db.update(L).set({ custom: sql`${L.custom} - 'summaryAt'` }).where(and(eq(L.connectionId, conn.id), eq(L.sheetGid, m.sheetGid)));
   }
   // Write first, then record: if the write fails nothing is marked done and the next run tries again.
+  const cells = lines.map((x) => ({ row: x.row, col: col + 1, value: x.text }));
   for (let i = 0; i < cells.length; i += 400) await writeCellsApi(conn.spreadsheetId, m.sheetGid, cells.slice(i, i + 400), opts.deadline);
-  for (const d of done) {
-    // The later of the read time and the lead's own edit time, so an app clock a little ahead of the database never leaves a lead due forever.
-    const at = sql`greatest(${stamp}::timestamptz, ${d.seen.toISOString()}::timestamptz)`;
-    const patch = d.text === null ? sql`jsonb_build_object('summaryAt', ${at})` : sql`jsonb_build_object('summaryAt', ${at}, 'summaryText', ${d.text}::text)`;
-    await db.update(L).set({ custom: sql`coalesce(${L.custom}, '{}'::jsonb) || ${patch}` }).where(eq(L.id, d.id));
-    if (d.wrote) out.updated++;
-  }
+  await mark(done);
+  out.updated += lines.length;
+}
+
+/** Stops the summary for one tab with a reason the Sheets page shows, so a sheet that cannot take it is not read on every run. */
+async function stopSummary(m: Mapping, why: string, out: PushSummary) {
+  await db.update(schema.worksheetMapping).set({ valueMaps: sql`coalesce(${schema.worksheetMapping.valueMaps}, '{}'::jsonb) || jsonb_build_object('summaryError', ${why}::text)` })
+    .where(eq(schema.worksheetMapping.id, m.id));
+  out.errors.push(`“${m.sheetTitle}”: ${why}`);
 }
 
 /** Best-effort push right after a lead is edited, so the sheet updates in seconds. The periodic run covers any failure. */

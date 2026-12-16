@@ -158,6 +158,7 @@ export default async function IntegrationsPage({ searchParams }: { searchParams:
         const untracked = tabs.filter((t) => !tracked.has(t.gid)).map((t) => ({ gid: t.gid, title: visibleTabTitle(t.title) }));
         const writes = maps.some((m) => (m.valueMaps as { writeProgress?: boolean } | null)?.writeProgress === true);
         const sums = maps.some((m) => (m.valueMaps as { writeSummary?: boolean } | null)?.writeSummary === true);
+        const sumErr = sums ? maps.map((m) => (m.valueMaps as { summaryError?: string } | null)?.summaryError).find(Boolean) : undefined;
         const last = jobs[0] ? jobView(jobs[0]) : null;
         // The stored flag misses runs the host cut off; the newest run decides.
         const lastBad = !!jobs[0] && (jobs[0].status === "failed" || (jobs[0].status === "running" && cutOff(jobs[0].startedAt)));
@@ -286,6 +287,7 @@ export default async function IntegrationsPage({ searchParams }: { searchParams:
                   <span className="gs-setting-name"><NotebookPen size={15} aria-hidden="true" />Write a summary
                     <Tip>Each lead&apos;s row gets one short line in a &ldquo;Pursuit summary&rdquo; column: last result, where they stand, next date and the newest note. Pursuit adds the column if it is missing. Your own Notes column is never changed.</Tip></span>
                   <Switch on={sums} label="Write a summary" />
+                  {sumErr && <p className="err" role="alert">{sumErr}</p>}
                 </ActionForm>
               )}
             </div>

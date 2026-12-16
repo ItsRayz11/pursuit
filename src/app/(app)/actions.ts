@@ -5,7 +5,7 @@ import { z } from "zod";
 import { requireCtx } from "@/lib/session";
 import { pushLeadNow } from "@/lib/sheetwrite";
 import {
-  EngineError, addNote, assignLead, bulkAssign, bulkReschedule, closeLead, recordOutcome, reopenLead,
+  EngineError, NoReplyFlow, addNote, assignLead, bulkAssign, bulkReschedule, closeLead, recordOutcome, recordReply, reopenLead,
   scheduleNext, setJourney, setMilestone, updateLead,
 } from "@/lib/engine";
 import { schema } from "@/db";
@@ -31,11 +31,19 @@ export async function logOutcomeAction(_p: R, fd: FormData): Promise<R> {
   const p = z.object({
     leadId: uuid, requestId: req, notes: z.string().max(2000).optional(), nextAt: isoDate,
     outcome: z.enum(schema.interactionOutcomeEnum.enumValues), channel: z.enum(schema.channelEnum.enumValues),
-    resultLabel: z.string().trim().max(60).optional(), channelLabel: z.string().trim().max(40).optional(),
+    resultLabel: z.string().trim().max(60).optional(), channelLabel: z.string().trim().max(40).optional(), reply: z.literal("1").optional(),
   }).safeParse(obj(fd));
   if (!p.success) return { error: "Choose a channel and a result." };
   try {
     const ctx = await requireCtx();
+    if (p.data.reply && p.data.channel === "whatsapp") {
+      // "Seen and replied" on a card lead is their answer: it becomes your turn, and what they said feeds the next draft.
+      try {
+        const r = await recordReply(ctx, { leadId: p.data.leadId, requestId: p.data.requestId, text: p.data.notes, at: new Date() });
+        if (!r.duplicate) after(() => pushLeadNow(p.data.leadId));
+        return done(r.duplicate ? "Already saved." : "Saved. It is your turn: the next message answers them.");
+      } catch (e) { if (!(e instanceof NoReplyFlow)) throw e; }
+    }
     const r = await recordOutcome(ctx, { ...p.data, nextAt: p.data.nextAt ? new Date(p.data.nextAt) : null });
     if (!r.duplicate) after(() => pushLeadNow(p.data.leadId)); // the lead's stage may have moved: tell a two-way sheet
     return done(r.duplicate ? "Already saved." : "Saved.");

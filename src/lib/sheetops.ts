@@ -142,8 +142,10 @@ export async function setSummaryWriteback(workspaceId: string, userId: string, c
     .where(and(eq(schema.spreadsheetConnection.id, connectionId), eq(schema.spreadsheetConnection.workspaceId, workspaceId)));
   if (!conn) throw new PermanentSyncError("Connection not found.");
   if (on && conn.mode !== "two_way") throw new PermanentSyncError("Turn on two-way sync first.");
-  await db.update(schema.worksheetMapping).set({ valueMaps: sql`coalesce(${schema.worksheetMapping.valueMaps}, '{}'::jsonb) || jsonb_build_object('writeSummary', ${on}::boolean)` })
+  await db.update(schema.worksheetMapping).set({ valueMaps: sql`(coalesce(${schema.worksheetMapping.valueMaps}, '{}'::jsonb) - 'summaryError') || jsonb_build_object('writeSummary', ${on}::boolean)` })
     .where(eq(schema.worksheetMapping.connectionId, conn.id));
+  // Turning it on fills every row again, so a column cleared or deleted while it was off comes back whole.
+  if (on) await db.update(schema.lead).set({ custom: sql`${schema.lead.custom} - 'summaryAt'` }).where(eq(schema.lead.connectionId, conn.id));
   await db.insert(schema.auditLog).values({ workspaceId, actorId: userId, action: "sheet.summary_writeback", entity: "spreadsheet_connection", entityId: conn.id, data: { on } });
 }
 

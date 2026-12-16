@@ -20,7 +20,7 @@ export function OpenInWhatsApp({ digits, text, onOpen, className = "chip", label
   const tooLong = Boolean(text?.trim()) && !withText;
   return (
     <>
-      <a className={className} href={href} target={target === "desktop" || target === "business" ? undefined : "_blank"} rel="noopener noreferrer" data-target={target}
+      <a className={className} href={href} target={target === "app" || target === "web" ? "_blank" : undefined} rel="noopener noreferrer" data-target={target}
         aria-label={ariaLabel ?? (iconOnly ? label : undefined)} title={iconOnly ? label : undefined}
         onClick={() => {
           if (!tooLong) { onOpen?.(null); return; }

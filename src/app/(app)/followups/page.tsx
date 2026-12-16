@@ -70,7 +70,8 @@ export default async function FollowUps({ searchParams }: { searchParams: Promis
             </Link>
           ))}
         </div>
-        <form className="fu-filter" action="/followups" role="search">
+        {/* Keyed on the current view, so a tab or owner link remounts the selects with fresh values. */}
+        <form key={`${view}|${ownerId}|${sort}|${q}`} className="fu-filter" action="/followups" role="search">
           <AutoSubmitSelect name="view" defaultValue={view} aria-label="View" className="fu-view">
             {views.map((v) => <option key={v.key} value={v.key}>{v.label} ({counts[v.key]})</option>)}
           </AutoSubmitSelect>

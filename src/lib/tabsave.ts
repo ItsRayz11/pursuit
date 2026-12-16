@@ -47,11 +47,15 @@ export async function enableTabs(c: TabCtx, spreadsheetId: string, good: Tab[], 
     workspaceId: c.workspaceId, spreadsheetId, title: "Google Sheet", mode: "read_only",
   }).onConflictDoUpdate({ target: [schema.spreadsheetConnection.workspaceId, schema.spreadsheetConnection.spreadsheetId], set: { healthy: true, lastError: null } })
     .returning({ id: schema.spreadsheetConnection.id });
+  // A tab added later follows the switches already on for this sheet (write status back, write a summary).
+  const prior = await db.select({ v: schema.worksheetMapping.valueMaps }).from(schema.worksheetMapping).where(eq(schema.worksheetMapping.connectionId, conn.id));
+  const flags: Record<string, boolean> = {};
+  for (const k of ["writeProgress", "writeSummary"] as const) if (prior.some((p) => (p.v as Record<string, unknown> | null)?.[k] === true)) flags[k] = true;
   for (const t of good) {
     // A tab that was switched off is switched back on and must be confirmed again. Its saved column mapping is kept.
     await db.insert(schema.worksheetMapping).values({
       connectionId: conn.id, sheetGid: t.gid, sheetTitle: t.title, enabled: true, headerRow: 1,
-      columnMap: DEFAULT_COLUMN_MAP, identityStrategy: "source_id_column",
+      columnMap: DEFAULT_COLUMN_MAP, identityStrategy: "source_id_column", ...(Object.keys(flags).length ? { valueMaps: flags } : {}),
     }).onConflictDoUpdate({ target: [schema.worksheetMapping.connectionId, schema.worksheetMapping.sheetGid], set: { enabled: true, sheetTitle: t.title, confirmedAt: null } });
   }
   await db.insert(schema.auditLog).values({ workspaceId: c.workspaceId, actorId: c.userId, action: "sheet.connect", entity: "spreadsheet_connection", entityId: conn.id, data: { via, gids: good.map((t) => t.gid) } });
