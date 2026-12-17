@@ -69,8 +69,14 @@ export async function LeadView({ id, modal = false }: { id: string; modal?: bool
   const row = companyFromRow(l.sourceRaw);
   const company = l.company || (app ? null : row.company);
   const website = l.website || (app ? null : row.website);
-  const subhead = app ? [l.company, l.location].filter(Boolean).join(", ") : [l.phoneRaw, l.email, company].filter(Boolean).join(" · ");
   const siteHref = !app && website ? safeHref(/^https?:\/\//i.test(website) ? website : `https://${website}`) : null;
+  // Anything the sheet form asked that isn't one of our own fields (expected spend, "do you use USDT?", ...): shown
+  // read-only so a new form question appears here without any setup — there is no separate admin mapping to maintain.
+  const KNOWN_HEADER = /^(id|full[_ ]name|name|created[_ ]time|campaign[_ ]name|platform|contacted y|status|whatsapp[_ ]number|phone[_ ]number|email|lead follow up|notes|card status|sales qualified|marketing qualified|completed meeting|onboarded|referral code)(#\d+)?$/i;
+  const knownValues = new Set([l.name, l.phoneRaw, l.email, company, website].filter(Boolean));
+  const extraAnswers = !app && l.sourceRaw && typeof l.sourceRaw === "object"
+    ? Object.entries(l.sourceRaw as Record<string, string>).filter(([h, v]) => v && !knownValues.has(v) && !KNOWN_HEADER.test(h.trim()))
+    : [];
   const msDone = MS.filter(([k]) => Boolean(l[k])).length;
   const ic = (I: typeof Activity) => <I size={17} />;
   const sections: TileItem[] = [];
@@ -78,6 +84,7 @@ export async function LeadView({ id, modal = false }: { id: string; modal?: bool
     meta: [company, domainOf(website) ?? website].filter(Boolean).join(" · ") || (app ? "Role, company, links" : "No company or website yet"),
     tone: !app && !company && !website ? "warn" : undefined,
     content: (
+      <>
       <ActionForm action={updateLeadAction} className="panel">
         {hid}
         <div className="grid2" style={{ gap: 10 }}>
@@ -105,6 +112,10 @@ export async function LeadView({ id, modal = false }: { id: string; modal?: bool
         </div>
         <Submit>Save changes</Submit>
       </ActionForm>
+      {extraAnswers.length > 0 && (
+        <dl className="facts-grid" style={{ marginTop: 12 }}>{extraAnswers.map(([h, v]) => <div key={h}><dt>{h}</dt><dd>{v}</dd></div>)}</dl>
+      )}
+      </>
     ) });
   if (showMilestones) sections.push({ id: "lead-card-steps", title: "Card steps", icon: ic(BadgeCheck), meta: `${msDone} of ${MS.length} done`, tone: msDone ? "ok" : undefined,
     content: (
@@ -184,7 +195,6 @@ export async function LeadView({ id, modal = false }: { id: string; modal?: bool
           {siteHref && <a className="icon-link" href={siteHref} target="_blank" rel="noopener noreferrer nofollow" aria-label="Open website" title="Website"><Globe size={16} aria-hidden /></a>}
           {sheetHref && <a className="icon-link" href={sheetHref} target="_blank" rel="noopener noreferrer nofollow" aria-label="Open in Google Sheet" title="Google Sheet"><FileSpreadsheet size={16} aria-hidden /></a>}
           {!app && <div className="owner-mini">{mgr ? <AssignControl leadId={l.id} ownerId={l.ownerId} owners={owners} /> : <span className="sub">{owner?.n ?? "Unassigned"}</span>}</div>}
-          {subhead && <p className="num lead-sub">{subhead}</p>}
         </div>
         <div className="acts">
           {app && <Link className="chip" href={`/documents/new?lead=${l.id}`}><Sparkles size={16} aria-hidden />Apply kit</Link>}

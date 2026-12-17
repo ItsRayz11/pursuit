@@ -132,16 +132,24 @@ export function QuickActions({ leadId, name, phone, disabled, compact, kind = "c
   const reset = () => { setResultId(""); setText(""); setWhen(""); setEditing(false); };
 
   const talk = (
-    <ActionForm action={logOutcomeAction} className="log-form" onOk={() => { reset(); if (closes || !inline) setOpen(false); }}>
+    // The panel stays open after a save (even one that closes the lead) so several results can be logged in a row;
+    // only the × or the scrim closes it.
+    <ActionForm action={logOutcomeAction} className="log-form" onOk={() => reset()}>
       <input type="hidden" name="leadId" value={leadId} />
       <input type="hidden" name="channel" value={ch.base} />
       {ch.custom && <input type="hidden" name="channelLabel" value={ch.label} />}
       {picked && <input type="hidden" name="outcome" value={picked.base} />}
       {picked && kind !== "application" && <input type="hidden" name="resultLabel" value={picked.label} />}
       {picked?.id === "wa_replied" && <input type="hidden" name="reply" value="1" />}
-      <ChipPick label="Channel" name="ch-pick" value={ch.id} max={editing ? 99 : 2} wrap={editing} onChange={(v) => { setChannel(v); setResultId(""); }}
-        options={merged.channels.map((c) => ({ value: c.id, label: c.label }))}
-        extra={editing ? (o) => <RemoveOpt id={o.value} label={o.label} onDone={update} /> : undefined} />
+      {editing ? (
+        <ChipPick label="Channel" name="ch-pick" value={ch.id} max={99} wrap onChange={(v) => { setChannel(v); setResultId(""); }}
+          options={merged.channels.map((c) => ({ value: c.id, label: c.label }))}
+          extra={(o) => <RemoveOpt id={o.value} label={o.label} onDone={update} />} />
+      ) : (
+        <select className="log-result" value={ch.id} onChange={(e) => { setChannel(e.target.value); setResultId(""); }} aria-label="Channel">
+          {merged.channels.map((c) => <option key={c.id} value={c.id}>{c.label}</option>)}
+        </select>
+      )}
       {editing && <AddOpt kind="channel" onDone={update} />}
       {editing ? (
         <>
@@ -175,9 +183,9 @@ export function QuickActions({ leadId, name, phone, disabled, compact, kind = "c
   const choices = statusChoices(kind);
   const pickedStatus = choices.find((c) => c.v === choice);
   const status = (
-    <ActionForm action={leadStatusAction} className="log-form" onOk={() => { setChoice(""); if (!inline) setOpen(false); }}>
+    <ActionForm action={leadStatusAction} className="log-form" onOk={() => setChoice("")}>
       <input type="hidden" name="leadId" value={leadId} />
-      {closed && <p className="sub log-closed">Closed{closedLabel ? `: ${closedLabel}` : ""}. Pick a status to change it; an open status reopens the {noun(kind)}.</p>}
+      {closed && <p className="sub log-closed">Closed{closedLabel ? `: ${closedLabel}` : ""}. Picking a status reopens the {noun(kind)}.</p>}
       <select name="choice" required value={choice} onChange={(e) => setChoice(e.target.value)} aria-label="Lead status">
         <option value="" disabled>Lead status</option>
         <optgroup label="Still open">{choices.filter((c) => !c.final).map((c) => <option key={c.v} value={c.v}>{c.label}</option>)}</optgroup>
@@ -190,7 +198,6 @@ export function QuickActions({ leadId, name, phone, disabled, compact, kind = "c
       )}
       <div className="log-foot">
         <SaveButton disabled={!choice} label="Save status" />
-        <span className="sub">{choice === "c:converted" ? `A win closes the ${noun(kind)}.` : pickedStatus?.final ? "Untick to keep it open as Cold." : "Saved to the sheet too."}</span>
       </div>
     </ActionForm>
   );

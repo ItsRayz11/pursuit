@@ -731,6 +731,12 @@ select.fu-view{display:none}
 /* Lead page, Dec 16: owner in the name row, two-part Log result, one Activity box */
 .lead-title .lead-name{flex:1;width:100%}
 .lead-name .owner-mini{margin-left:auto}
+/* Dec 17: name row stays on one line (name shrinks before it wraps); contact details live only in Details now. */
+.lead-name h1{font-size:clamp(17px,5vw,22px);flex:1 1 auto;min-width:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.owner-mini .sub{font-size:12.5px}
+/* Log result: the channel dropdown and result dropdown each take the full width of the panel, one below the other. */
+.log-form select.log-result{min-height:42px}
+.log-closed{font-size:12.5px;color:var(--muted)}
 .lead-head .lead-pills{flex-wrap:nowrap;overflow-x:auto;scrollbar-width:none}
 .lead-head .lead-pills::-webkit-scrollbar{display:none}
 .lead-head .lead-pills .pill{flex:none;white-space:nowrap}
@@ -767,8 +773,10 @@ html,body{overflow-x:clip}
 .next-head{display:flex;align-items:center;justify-content:space-between;gap:8px;min-width:0}
 .next-head h3{font-size:13px;margin:0;color:var(--muted)}
 .next-head .linkish{font-size:12.5px;white-space:nowrap}
-.next-bare{gap:8px}
-.next-bare .why{margin:0}
+.next-bare{gap:10px}
+.next-bare .why{margin:0;padding-bottom:8px;border-bottom:1px solid var(--edge)}
+.next-bare .field-head{display:flex;align-items:center;justify-content:space-between;gap:8px;margin-bottom:2px}
+.next-bare .field-head label{font-size:12.5px;font-weight:600;color:var(--muted)}
 /* Activity: one compact strip of facts */
 .act-stats{display:grid;grid-template-columns:repeat(auto-fill,minmax(112px,1fr));margin:0;border:1px solid var(--edge);border-radius:12px;overflow:hidden;background:var(--glass-strong)}
 .act-stats>div{padding:7px 10px;min-width:0;border-right:1px solid var(--edge);border-bottom:1px solid var(--edge);margin:0 -1px -1px 0}

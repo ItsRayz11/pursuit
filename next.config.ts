@@ -14,6 +14,12 @@ const nextConfig: NextConfig = {
   env: { AUTH_IP_HEADER: authIpHeader },
   // Imports send up to 5,000 mapped rows to a server action; 1 MB (the default) is too small for that.
   experimental: { serverActions: { bodySizeLimit: "6mb" } },
+  // Next 16's strict route matching locates a parallel slot's parent by its *normalized* (route-group-stripped) path.
+  // Our @modal slot lives under the (app) group, so its parent normalizes to the site root — the same root every
+  // other top-level route (/login, /admin, /onboarding, ...) sits at, outside that group's layout entirely. The
+  // checker then wrongly demands those unrelated routes also satisfy @modal and flags them as unreachable, even
+  // though they render fine. Loose matching (the documented escape hatch) turns that false-positive check off.
+  deprecated: { looseRouteMatching: true },
   // Pages get a nonce-based Content-Security-Policy from src/proxy.ts; API routes get API_CSP here.
   async headers() {
     return [{
