@@ -117,6 +117,20 @@ d("sheet operator actions (database)", () => {
     expect(m.confirmedAt).toBeNull();
     expect((m.columnMap as { campaign?: string }).campaign).toBe("platform");
     await expect(ops.saveMapping(workspaceId, userId, mapId, { ...base, externalId: "campaign_name" })).rejects.toThrow(/duplicate them|locked/);
+    await expect(ops.saveMapping(workspaceId, userId, mapId, { ...base, summary: "no_such_column" })).rejects.toThrow(/not in row/);
+  });
+
+  it("a live tab stays live when only the columns Pursuit writes to change", async () => {
+    const base = (await import("@/lib/sheetparse")).DEFAULT_COLUMN_MAP;
+    await ops.saveMapping(workspaceId, userId, mapId, { ...base, campaign: "platform" });
+    await db.update(schema.worksheetMapping).set({ confirmedAt: new Date() }).where(eq(schema.worksheetMapping.id, mapId));
+    await ops.saveMapping(workspaceId, userId, mapId, { ...base, campaign: "platform", summary: "full_name" });
+    const [m] = await db.select().from(schema.worksheetMapping).where(eq(schema.worksheetMapping.id, mapId));
+    expect(m.confirmedAt).not.toBeNull();
+    expect((m.columnMap as { summary?: string }).summary).toBe("full_name");
+    await ops.saveMapping(workspaceId, userId, mapId, { ...base, campaign: "campaign_name" });
+    const [m2] = await db.select().from(schema.worksheetMapping).where(eq(schema.worksheetMapping.id, mapId));
+    expect(m2.confirmedAt).toBeNull();
   });
 
   it("preview reports rows, skipped counts and samples without importing", async () => {

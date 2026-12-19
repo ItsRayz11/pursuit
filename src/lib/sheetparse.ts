@@ -14,6 +14,8 @@ export type ColumnMap = {
   // Progress the team already tracks in the sheet. All optional: a tab without them still imports.
   followUp?: string; // stage: Contact Started, 24H, 48H, Final, Not Interested, No Response
   notes?: string;
+  /** Where Pursuit writes its summary. Not set: a column headed "Pursuit summary", added when missing. May be the Notes column. */
+  summary?: string;
   cardStatus?: string; // 1.Downloaded ... 4.Spending
   salesQualified?: string; // checkbox columns
   /** Unticked = the team does not work this lead: it gets no follow-ups (sheetprogress.notQualified). */

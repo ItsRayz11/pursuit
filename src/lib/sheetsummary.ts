@@ -1,7 +1,7 @@
 import { formatInTimeZone } from "date-fns-tz";
 import { NOW_LABEL, STAGE_LABEL, type Now, type Stage } from "@/lib/journey";
 
-/** The one column Pursuit writes its own record into. The team's Notes column is never touched. */
+/** The column Pursuit adds for its record when the tab has not chosen one (ColumnMap.summary). */
 export const SUMMARY_HEADER = "Pursuit summary";
 /** Raise when the record's format changes: every row is written again once. 2 = status line plus dated actions. */
 export const SUMMARY_VERSION = 2;
@@ -36,7 +36,10 @@ export type SummaryInput = {
   outcome: string | null;
   /** Logged results, any order; the newest SUMMARY_ACTIONS are listed. */
   touches: SummaryTouch[];
+  /** The lead's own notes, shown under the status line when the summary lives in the team's Notes column. */
+  notes?: string | null;
 };
+const NOTES_MAX = 300;
 
 /**
  * "No answer (Call). Retry scheduled (attempt 1 of 3)" reads as "Call · No answer": the channel, then the result, without
@@ -68,6 +71,8 @@ export function summaryText(i: SummaryInput, tz: string): string {
   if (i.attempts > 0) head.push(`${i.attempts} ${i.attempts === 1 ? "try" : "tries"}`);
 
   const lines = [head.join(" · ")];
+  const own = i.notes ? flat(i.notes) : "";
+  if (own) lines.push(`Notes: ${cut(own, NOTES_MAX)}`);
   const newest = [...i.touches].sort((a, b) => b.at.getTime() - a.at.getTime()).slice(0, SUMMARY_ACTIONS);
   for (const t of newest) {
     const reply = t.note ? flat(t.note) : "";

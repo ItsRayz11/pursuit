@@ -339,10 +339,12 @@ export async function saveMappingAction(_p: R, fd: FormData): Promise<R> {
   const p = z.object({
     mappingId: z.string().uuid(), externalId: z.string().min(1).max(120), name: z.string().min(1).max(120),
     acquiredAt: z.string().max(120), campaign: z.string().max(120), source: z.string().max(120), owner: z.string().max(120), sheetStatus: z.string().max(120),
+    followUp: z.string().max(120), notes: z.string().max(120), summary: z.string().max(120),
     headerRow: z.coerce.number().int().min(1).max(20),
   }).safeParse({
     mappingId: g("mappingId"), externalId: g("externalId"), name: g("name"), acquiredAt: g("acquiredAt"), campaign: g("campaign"),
-    source: g("source"), owner: g("owner"), sheetStatus: g("sheetStatus"), headerRow: g("headerRow") || "1",
+    source: g("source"), owner: g("owner"), sheetStatus: g("sheetStatus"), followUp: g("followUp"), notes: g("notes"), summary: g("summary"),
+    headerRow: g("headerRow") || "1",
   });
   if (!p.success) return { error: "Choose the lead id column and the name column." };
   const contact = fd.getAll("contact").map(String).map((x) => x.trim()).filter(Boolean).slice(0, 10);

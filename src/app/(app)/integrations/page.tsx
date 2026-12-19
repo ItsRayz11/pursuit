@@ -287,7 +287,7 @@ export default async function IntegrationsPage({ searchParams }: { searchParams:
                   <input type="hidden" name="connectionId" value={cn.id} />
                   <input type="hidden" name="on" value={sums ? "0" : "1"} />
                   <span className="gs-setting-name"><NotebookPen size={15} aria-hidden="true" />Write a summary
-                    <Tip>Each lead&apos;s row gets one short line in a &ldquo;Pursuit summary&rdquo; column: last result, where they stand, next date and the newest note. Pursuit adds the column if it is missing. Your own Notes column is never changed.</Tip></span>
+                    <Tip>Each lead&apos;s row gets where they stand, the next date and their latest calls and messages. It goes into the column picked as &ldquo;Pursuit summary&rdquo; in the tab&apos;s columns, which can be your Notes column (the lead&apos;s notes are kept in it). With none picked, Pursuit adds a &ldquo;Pursuit summary&rdquo; column.</Tip></span>
                   <Switch on={sums} label="Write a summary" />
                   {sumErr && <p className="err" role="alert">{sumErr}</p>}
                 </ActionForm>

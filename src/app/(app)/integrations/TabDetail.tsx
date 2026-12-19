@@ -90,7 +90,7 @@ export async function TabDetail({ spreadsheetId, m, tz, leads, card = false }: {
                 key={JSON.stringify([map, m.headerRow, pv.headers])}
                 mappingId={m.id} headers={pv.headers} samples={pv.samples} headerRow={m.headerRow} confirmed={live}
                 importable={pv.missing.length === 0 ? pv.valid : null}
-                map={{ externalId: map.externalId, name: map.name, acquiredAt: map.acquiredAt ?? "", campaign: map.campaign ?? "", source: map.source ?? "", owner: pv.resolved.owner ?? "", sheetStatus: pv.resolved.sheetStatus ?? "", contact: map.contact ?? [] }}
+                map={{ externalId: map.externalId, name: map.name, acquiredAt: map.acquiredAt ?? "", campaign: map.campaign ?? "", source: map.source ?? "", owner: pv.resolved.owner ?? "", sheetStatus: pv.resolved.sheetStatus ?? "", followUp: map.followUp ?? "", notes: map.notes ?? "", summary: map.summary ?? "", contact: map.contact ?? [] }}
               />
             </>
           )}

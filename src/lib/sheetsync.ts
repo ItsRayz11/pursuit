@@ -527,7 +527,10 @@ export async function applyProgress(tx: Tx, conn: typeof schema.spreadsheetConne
   }
 
   // Notes: the sheet's Notes cell and the lead's notes are one text. Whichever side changed since the last look wins; both changed, both kept.
-  const sheetNote = opts.forced || r.progress.notes === null ? undefined : r.progress.notes.trim();
+  // A Notes cell holding the summary Pursuit wrote there is Pursuit's own text, not a note from the team.
+  const ownSummary = typeof cust.summaryText === "string" ? cust.summaryText.trim() : null;
+  const cellNote = opts.forced || r.progress.notes === null ? undefined : r.progress.notes.trim();
+  const sheetNote = cellNote !== undefined && cellNote !== "" && cellNote === ownSummary ? undefined : cellNote;
   const lastNote = typeof cust.sheetNotes === "string" ? cust.sheetNotes : undefined;
   if (sheetNote !== undefined && sheetNote !== lastNote) {
     const app = (lead.notes ?? "").trim();

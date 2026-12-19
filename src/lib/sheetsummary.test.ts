@@ -23,6 +23,12 @@ describe("summaryText", () => {
     expect(summaryText(base, "Asia/Karachi")).toBe("Interested, waiting for reply · Next 18 Dec · 3 tries\n16 Dec · WhatsApp · Seen and replied");
   });
 
+  it("carries the lead's own notes under the status line when given", () => {
+    expect(summaryText({ ...base, notes: "Wants  the card\nfor ads" }, "Asia/Karachi"))
+      .toBe("Interested, waiting for reply · Next 18 Dec · 3 tries\nNotes: Wants the card for ads\n16 Dec · WhatsApp · Seen and replied");
+    expect(summaryText({ ...base, notes: "  " }, "Asia/Karachi")).toBe(summaryText(base, "Asia/Karachi"));
+  });
+
   it("lists actions newest first, with the reply they gave", () => {
     const t = summaryText({ ...base, touches: [
       { text: "No answer (call). Retry scheduled (attempt 1 of 3)", at: new Date("2026-12-14T10:00:00Z"), note: null },

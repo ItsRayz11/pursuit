@@ -5,7 +5,7 @@ import { db, schema } from "@/db";
 import { dbTx, type Tx } from "@/db/tx";
 import { cardDue, cardFlowOf } from "@/lib/journey-db";
 import { normalizePhone } from "@/lib/phone";
-import { indexesOf, parseWorksheet, resolveMap, type ColumnMap, type ParsedRow } from "@/lib/sheetparse";
+import { DEFAULT_COLUMN_MAP, indexesOf, parseWorksheet, resolveMap, type ColumnMap, type ParsedRow } from "@/lib/sheetparse";
 import { parseSheetText } from "@/lib/sheetlabels";
 import { listTabsApi, serviceAccountConfigured } from "@/lib/sheetsapi";
 import { PermanentSyncError, SOURCE_FIELDS, applyProgress, fetchWorksheetCsv, type Base, type SourceField } from "@/lib/sheetsync";
@@ -179,7 +179,10 @@ export async function saveMapping(workspaceId: string, userId: string, mappingId
   // "Status#2" (the second column called Status) counts as present when that column exists.
   const has = (h: string) => indexesOf(rawHeaders, h).length > 0;
   // Phone/email columns are optional hints (a tab may have only some of them); the others must exist.
-  const bad = [input.externalId, input.name, input.acquiredAt, input.campaign, input.source, input.owner, input.sheetStatus]
+  // Stage and Notes keep their usual names when a tab has no such column, so only a name someone picked has to exist.
+  const picked = (v: string | undefined, usual: string | undefined) => (v && v !== usual ? v : undefined);
+  const bad = [input.externalId, input.name, input.acquiredAt, input.campaign, input.source, input.owner, input.sheetStatus,
+    picked(input.followUp, DEFAULT_COLUMN_MAP.followUp), picked(input.notes, DEFAULT_COLUMN_MAP.notes), input.summary]
     .filter((h): h is string => !!h && !has(h));
   if (bad.length) throw new PermanentSyncError(`These columns are not in row ${headerRow} of the sheet: ${bad.join(", ")}`);
   const old = row.m.columnMap as Partial<ColumnMap>;
@@ -192,10 +195,20 @@ export async function saveMapping(workspaceId: string, userId: string, mappingId
   const columnMap: ColumnMap = {
     externalId: input.externalId, name: input.name, acquiredAt: input.acquiredAt || undefined, campaign: input.campaign || undefined,
     source: input.source || undefined, owner: input.owner || undefined, sheetStatus: input.sheetStatus || undefined,
+    followUp: input.followUp || undefined, notes: input.notes || undefined, summary: input.summary || undefined,
     contact: contactPresent,
   };
-  // A changed mapping must be looked at again before it imports anything.
-  await db.update(schema.worksheetMapping).set({ columnMap, headerRow, confirmedAt: null }).where(eq(schema.worksheetMapping.id, row.m.id));
+  // A changed mapping must be looked at again before it imports anything. Columns Pursuit only writes to (stage, notes,
+  // summary) change no lead's identity, so a live tab stays live when only those move.
+  const key = (saved: Partial<ColumnMap>) => {
+    // Compared as the importer reads them: defaults filled in, two "Status" columns split, names without case.
+    const m = resolveMap(rawHeaders, { ...DEFAULT_COLUMN_MAP, ...saved } as ColumnMap);
+    const n = (v?: string) => (v ? norm(v) : "");
+    return JSON.stringify([n(m.externalId), n(m.name), n(m.acquiredAt), n(m.campaign), n(m.source), n(m.owner), n(m.sheetStatus),
+      m.contact.filter(has).map(n).sort()]);
+  };
+  const keepLive = !!row.m.confirmedAt && headerRow === row.m.headerRow && key(old) === key(columnMap);
+  await db.update(schema.worksheetMapping).set({ columnMap, headerRow, ...(keepLive ? {} : { confirmedAt: null }) }).where(eq(schema.worksheetMapping.id, row.m.id));
   await db.insert(schema.auditLog).values({ workspaceId, actorId: userId, action: "sheet.mapping", entity: "worksheet_mapping", entityId: row.m.id, data: { columnMap, headerRow } });
 }
 

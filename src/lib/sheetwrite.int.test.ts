@@ -206,6 +206,70 @@ d("write-back (database, fake Google)", () => {
     expect(grid[1]).toEqual(["Meta", "📄 Owner Name", "⭐ Interested", id, "Two"]);
   });
 
+  it("writes the status of a lead worked here when the sheet's status cell was always blank", async () => {
+    const id = `WB${tag}blank`;
+    grid = [["Channel", "Status", "Status", "Notes", "id", "full_name"], ["Meta", "📄 Fazal", "", "", id, "Azad"]];
+    const l = await mkLead(id, { name: "Azad", status: "contacted", followUpStep: "h24" }, {
+      sheetBase: { name: "Azad", phoneRaw: null, email: null, campaign: null, source: null },
+      sheetProgress: { status: "", stage: "" }, sheetNotes: "", // imported with empty cells: no progressBase was ever recorded
+    });
+    const r = await write.pushConnection(connId, { leadId: l.id });
+    expect(r.errors).toEqual([]);
+    expect(grid[1]).toEqual(["Meta", "📄 Fazal", "💬 WhatsApp", "", id, "Azad"]); // owner untouched
+    expect((await leadOf(l.id)).custom).toMatchObject({ progressBase: { status: "contacted", step: "h24", closed: false } });
+    writes = [];
+    await write.pushConnection(connId, { leadId: l.id });
+    expect(writes).toHaveLength(0);
+
+    // A lead nobody worked yet stays blank.
+    const id2 = `WB${tag}blank2`;
+    grid.push(["Meta", "📄 Fazal", "", "", id2, "Fresh"]);
+    const l2 = await mkLead(id2, { name: "Fresh" }, {
+      sheetBase: { name: "Fresh", phoneRaw: null, email: null, campaign: null, source: null }, sheetProgress: { status: "", stage: "" },
+    });
+    writes = [];
+    await write.pushConnection(connId, { leadId: l2.id });
+    expect(writes).toHaveLength(0);
+  });
+
+  it("writes the summary into a chosen existing column, the team's Notes, carrying the lead's notes", async () => {
+    const id = `WB${tag}inn`;
+    const head = ["Channel", "Status", "Status", "Notes", "id", "full_name"];
+    grid = [[...head], ["Meta", "📄 Fazal", "", "", id, "Inn"]];
+    const sheetparse = await import("@/lib/sheetparse");
+    await db.update(schema.worksheetMapping).set({ valueMaps: { writeProgress: true, writeSummary: true }, columnMap: { ...sheetparse.DEFAULT_COLUMN_MAP, summary: "Notes" } })
+      .where(eq(schema.worksheetMapping.id, mapId));
+    try {
+      const l = await mkLead(id, { name: "Inn", notes: "call after 6pm" }, {
+        sheetBase: { name: "Inn", phoneRaw: null, email: null, campaign: null, source: null }, sheetProgress: { status: "", stage: "" }, sheetNotes: "",
+      });
+      await db.insert(schema.leadActivity).values({ leadId: l.id, workspaceId, type: "contacted", actorId: userId, summary: "Message sent (WhatsApp)" });
+      const r = await write.pushConnection(connId, { leadId: l.id });
+      expect(r.errors).toEqual([]);
+      expect(grid[0]).toEqual(head); // no column added
+      const lines = grid[1][3].split("\n");
+      expect(lines[0]).toBe("New");
+      expect(lines[1]).toBe("Notes: call after 6pm");
+      expect(lines[2]).toMatch(/ · WhatsApp · Message sent$/);
+      expect((await leadOf(l.id)).custom).toMatchObject({ summaryText: grid[1][3] });
+      writes = [];
+      await write.pushConnection(connId, { leadId: l.id });
+      expect(writes).toHaveLength(0); // the notes are not written over the summary on the next run
+
+      // The team typed in the cell since: left alone until a sync has read it into the lead.
+      grid[1][3] = "typed by team";
+      writes = [];
+      await write.pushConnection(connId, { leadId: l.id });
+      expect(grid[1][3]).toBe("typed by team");
+      await db.update(schema.lead).set({ notes: "typed by team", custom: { ...((await leadOf(l.id)).custom as object), sheetNotes: "typed by team" } })
+        .where(eq(schema.lead.id, l.id));
+      await write.pushConnection(connId, { leadId: l.id });
+      expect(grid[1][3].split("\n")[1]).toBe("Notes: typed by team");
+    } finally {
+      await db.update(schema.worksheetMapping).set({ valueMaps: { writeProgress: true }, columnMap: sheetparse.DEFAULT_COLUMN_MAP }).where(eq(schema.worksheetMapping.id, mapId));
+    }
+  });
+
   it("keeps the team's own wording when only the follow-up step moved", async () => {
     const id = `WB${tag}step`;
     grid = [HEADER, row({ id, full_name: "Step", Status: "✅ Onboarded", "Lead Follow Up": "💬 Contact Started" })];

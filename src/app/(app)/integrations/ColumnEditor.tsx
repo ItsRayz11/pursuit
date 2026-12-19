@@ -16,11 +16,17 @@ const FIELDS = [
   { key: "source", label: "Source" },
   { key: "owner", label: "Owner" },
   { key: "sheetStatus", label: "Status" },
+  { key: "followUp", label: "Follow-up stage" },
+  { key: "notes", label: "Notes" },
+  { key: "summary", label: "Pursuit summary" },
 ] as const;
 type FieldKey = (typeof FIELDS)[number]["key"];
 type Row = { id: number; field: FieldKey; column: string };
 
-export type EditableMap = { externalId: string; name: string; acquiredAt: string; campaign: string; source: string; owner: string; sheetStatus: string; contact: string[] };
+export type EditableMap = {
+  externalId: string; name: string; acquiredAt: string; campaign: string; source: string; owner: string; sheetStatus: string;
+  followUp: string; notes: string; summary: string; contact: string[];
+};
 
 const label = (k: FieldKey) => FIELDS.find((f) => f.key === k)!.label;
 const isFixed = (k: FieldKey) => k === "externalId" || k === "name";
